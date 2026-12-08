@@ -8,23 +8,9 @@ using UnityEngine.Rendering;
 
 namespace BasicBuilder.EditorTools
 {
-    /// <summary>How baked parts are merged.</summary>
-    internal enum BakeCombine
-    {
-        /// <summary>Every part keeps its own mesh.</summary>
-        None = 0,
-        /// <summary>One mesh per level (one submesh per material).</summary>
-        PerLevel = 1,
-        /// <summary>One mesh per building.</summary>
-        PerBuilding = 2,
-    }
-
     /// <summary>Options of a bake.</summary>
     internal sealed class BakeOptions
     {
-        public BakeCombine combine = BakeCombine.None;
-        /// <summary>With combining: every part keeps its collider (stairs keep their ramps). Otherwise one collider per combined mesh.</summary>
-        public bool keepPartColliders = true;
         /// <summary>Save the meshes as assets, so prefabs and other scenes can use them.</summary>
         public bool saveAssets;
         public string assetFolder = "Assets/BasicBuilderBaked";
@@ -35,14 +21,14 @@ namespace BasicBuilder.EditorTools
     /// <summary>What a bake did.</summary>
     internal struct BakeReport
     {
-        public int parts, combined, assets;
+        public int parts, assets;
     }
 
     /// <summary>
     /// Bake: walls, floors, columns, stairs and railings keep their current mesh (and collider) as plain objects; their
     /// Basic Builder settings and the opening settings are removed, so they never change again. Window and door models
-    /// stay. Optionally the parts are merged per level or building (one submesh per material), marked static, and their
-    /// meshes saved as assets. A bake is final: it is not recorded for undo, and the baked objects' undo history is
+    /// stay. Every part stays its own object with its own mesh; optionally they are marked static and their meshes saved as
+    /// assets. A bake is final: it is not recorded for undo, and the baked objects' undo history is
     /// cleared, so Ctrl+Z can neither bring the settings back nor reach edits made before the bake. Everything else
     /// in Basic Builder can be undone.
     /// </summary>
@@ -140,9 +126,7 @@ namespace BasicBuilder.EditorTools
             }
             report.parts = parts.Count;
 
-            var results = new List<GameObject>();
-            if (opt.combine != BakeCombine.None) report.combined = Combine(baked, opt, results);
-            else results.AddRange(baked);
+            var results = new List<GameObject>(baked);
 
             if (opt.markStatic)
                 foreach (var go in results.Where(g => g != null))
@@ -185,93 +169,6 @@ namespace BasicBuilder.EditorTools
             }
         }
 
-        // ------------------------------------------------------------------ combine
-
-        /// <summary>
-        /// Merges the baked parts' meshes per level or building into one object with a submesh per material (parts
-        /// outside a building are left alone).
-        /// The parts lose their renderers (and colliders unless kept); empty part objects are removed.
-        /// </summary>
-        static int Combine(List<GameObject> baked, BakeOptions opt, List<GameObject> results)
-        {
-            var groups = new Dictionary<Transform, List<GameObject>>();
-            var order = new List<Transform>();
-            foreach (var go in baked)
-            {
-                Transform root = null;
-                var level = go.GetComponentInParent<BuildingLevel>();
-                var building = go.GetComponentInParent<Building>();
-                if (opt.combine == BakeCombine.PerLevel && level != null) root = level.transform;
-                else if (building != null) root = building.transform;
-                if (root == null) { results.Add(go); continue; } // parts outside a building keep their own mesh
-                if (!groups.TryGetValue(root, out var list)) { groups[root] = list = new List<GameObject>(); order.Add(root); }
-                list.Add(go);
-            }
-
-            int made = 0;
-            foreach (var root in order)
-            {
-                var list = groups[root];
-                var byMaterial = new Dictionary<Material, List<CombineInstance>>();
-                var materials = new List<Material>();
-                Matrix4x4 toRoot = root.worldToLocalMatrix;
-                foreach (var go in list)
-                {
-                    var mf = go.GetComponent<MeshFilter>();
-                    var mr = go.GetComponent<MeshRenderer>();
-                    if (mf == null || mr == null || mf.sharedMesh == null) continue;
-                    var mats = mr.sharedMaterials;
-                    for (int s = 0; s < mf.sharedMesh.subMeshCount; s++)
-                    {
-                        var m = s < mats.Length ? mats[s] : null;
-                        if (m == null) continue;
-                        if (!byMaterial.TryGetValue(m, out var ci)) { byMaterial[m] = ci = new List<CombineInstance>(); materials.Add(m); }
-                        ci.Add(new CombineInstance { mesh = mf.sharedMesh, subMeshIndex = s, transform = toRoot * go.transform.localToWorldMatrix });
-                    }
-                }
-                if (materials.Count == 0) continue;
-
-                // one submesh per material
-                var perMaterial = new List<CombineInstance>();
-                var temp = new List<Mesh>();
-                foreach (var m in materials)
-                {
-                    var part = new Mesh { indexFormat = IndexFormat.UInt32 };
-                    part.CombineMeshes(byMaterial[m].ToArray(), true, true, false);
-                    temp.Add(part);
-                    perMaterial.Add(new CombineInstance { mesh = part, transform = Matrix4x4.identity });
-                }
-                var mesh = new Mesh { name = "Baked Combined " + root.name, indexFormat = IndexFormat.UInt32 };
-                mesh.CombineMeshes(perMaterial.ToArray(), false, false, false);
-                foreach (var t in temp) Object.DestroyImmediate(t);
-                if (BuilderSettings.instance.lightmapUvs) Unwrapping.GenerateSecondaryUVSet(mesh);
-                mesh.RecalculateBounds();
-
-                var combined = new GameObject("Combined Mesh");
-                combined.transform.SetParent(root, false);
-                combined.AddComponent<MeshFilter>().sharedMesh = mesh;
-                combined.AddComponent<MeshRenderer>().sharedMaterials = materials.ToArray();
-                if (!opt.keepPartColliders) combined.AddComponent<MeshCollider>().sharedMesh = mesh;
-                results.Add(combined);
-                made++;
-
-                // the parts keep only what is left (colliders, window models)
-                foreach (var go in list)
-                {
-                    var mr = go.GetComponent<MeshRenderer>();
-                    var mf = go.GetComponent<MeshFilter>();
-                    var mc = go.GetComponent<MeshCollider>();
-                    if (mr != null) Object.DestroyImmediate(mr);
-                    if (mf != null) Object.DestroyImmediate(mf);
-                    if (mc != null && !opt.keepPartColliders) Object.DestroyImmediate(mc);
-                    bool empty = go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1;
-                    if (empty) Object.DestroyImmediate(go);
-                    else results.Add(go);
-                }
-            }
-            return made;
-        }
-
         // ------------------------------------------------------------------ assets
 
         /// <summary>Saves every scene-only mesh used by the objects as an asset. Returns how many were saved.</summary>
@@ -299,7 +196,7 @@ namespace BasicBuilder.EditorTools
         }
     }
 
-    /// <summary>Tools > Basic Builder > Bake...: bake with merging, static flags and mesh assets.</summary>
+    /// <summary>Tools > Basic Builder > Bake...: bake with static flags and mesh assets.</summary>
     internal sealed class BakeWindow : EditorWindow
     {
         const string P = "BasicBuilder.Bake.";
@@ -308,8 +205,6 @@ namespace BasicBuilder.EditorTools
 
         static BakeOptions Load() => new BakeOptions
         {
-            combine = (BakeCombine)EditorPrefs.GetInt(P + "Combine", 0),
-            keepPartColliders = EditorPrefs.GetBool(P + "KeepColliders", true),
             saveAssets = EditorPrefs.GetBool(P + "SaveAssets", false),
             assetFolder = EditorPrefs.GetString(P + "Folder", "Assets/BasicBuilderBaked"),
             markStatic = EditorPrefs.GetBool(P + "Static", true),
@@ -317,8 +212,6 @@ namespace BasicBuilder.EditorTools
 
         static void Store(BakeOptions o)
         {
-            EditorPrefs.SetInt(P + "Combine", (int)o.combine);
-            EditorPrefs.SetBool(P + "KeepColliders", o.keepPartColliders);
             EditorPrefs.SetBool(P + "SaveAssets", o.saveAssets);
             EditorPrefs.SetString(P + "Folder", o.assetFolder);
             EditorPrefs.SetBool(P + "Static", o.markStatic);
@@ -331,9 +224,6 @@ namespace BasicBuilder.EditorTools
             var o = Load();
             EditorGUILayout.LabelField("Baked parts keep their mesh and lose their Basic Builder settings. A bake cannot be undone.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
-            o.combine = (BakeCombine)EditorGUILayout.EnumPopup(new GUIContent("Combine", "Merge the parts' meshes: one per level or one per building, a submesh per material."), o.combine);
-            using (new EditorGUI.DisabledScope(o.combine == BakeCombine.None))
-                o.keepPartColliders = EditorGUILayout.Toggle(new GUIContent("Keep Part Colliders", "Off: one collider on the combined mesh (stairs lose their ramps)."), o.keepPartColliders);
             o.markStatic = EditorGUILayout.Toggle(new GUIContent("Mark Static", "Batching, lightmaps, occlusion and reflection probes."), o.markStatic);
             o.saveAssets = EditorGUILayout.Toggle(new GUIContent("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes."), o.saveAssets);
             using (new EditorGUI.DisabledScope(!o.saveAssets))
@@ -354,7 +244,7 @@ namespace BasicBuilder.EditorTools
         {
             if (!EditorUtility.DisplayDialog("Bake", "Bake now? A bake cannot be undone: Ctrl+Z will not bring the settings back.", "Bake", "Cancel")) return;
             var r = BakeOps.Bake(roots, o);
-            Debug.Log($"[Basic Builder] Baked {r.parts} part(s)" + (r.combined > 0 ? $" into {r.combined} combined mesh(es)" : "") +
+            Debug.Log($"[Basic Builder] Baked {r.parts} part(s)" +
                       (r.assets > 0 ? $", saved {r.assets} mesh asset(s) in {o.assetFolder}." : "."));
         }
     }

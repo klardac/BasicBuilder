@@ -40,7 +40,8 @@ namespace BasicBuilder.EditorTools
             DrawPanel(view);
             int id = GUIUtility.GetControlID(FocusType.Passive);
             if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(id);
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { ToolManager.RestorePreviousPersistentTool(); e.Use(); return; }
+            // Esc or a right click (without dragging the view) leaves the tool
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape || e.type == EventType.ContextClick) { ToolManager.RestorePreviousPersistentTool(); e.Use(); return; }
 
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
             {
@@ -77,7 +78,7 @@ namespace BasicBuilder.EditorTools
                 Section = (ColumnSection)EditorGUILayout.EnumPopup("Section", Section);
                 Preset = (ColumnPreset)EditorGUILayout.EnumPopup("Profile", Preset);
             }
-            GUILayout.Label("Click: place   Ctrl: off the grid   Esc: exit", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.Label("Click: place   Ctrl: off the grid   Esc / right click: exit", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();
             Handles.EndGUI();
         }

@@ -359,5 +359,30 @@ namespace BasicBuilder.Tests
             BuilderSystem.Refresh(w, true);
             Assert.IsTrue(BuilderSystem.OpeningIssues.ContainsKey(o.GetInstanceID()));
         }
-    }
+    
+        [Test]
+        public void RoundColumnCaps_AreQuads()
+        {
+            foreach (var section in new[] { ColumnSection.Round, ColumnSection.Polygon })
+            {
+                var spec = new ColumnSpec { section = section, sides = section == ColumnSection.Round ? 24 : 8, height = 3f };
+                var mb = new MeshBuilder();
+                var res = ColumnMesher.Build(mb, spec);
+                Assert.AreEqual(0, res.triangles, $"{section}: the caps are strips of quads, not a fan of triangles");
+                AssertClosed(ToMesh(mb, created));
+            }
+        }
+
+        [Test]
+        public void SlopedRoof_BackToARectangle()
+        {
+            var r = RoofOps.Create(new[] { new PlanPoint(0, 0), new PlanPoint(6, 0), new PlanPoint(7, 4), new PlanPoint(0, 4) }, Ground.transform, Vector3.up * 3f);
+            Assert.IsFalse(RoofOps.IsRectangle(r));
+            Assert.AreEqual(RoofType.Flat, RoofMesher.Build(new MeshBuilder(), BuilderSystem.Describe(r)).built);
+            RoofOps.MakeRectangle(r);
+            Assert.IsTrue(RoofOps.IsRectangle(r));
+            Assert.IsEmpty(BuilderSystem.Warnings(r));
+            Assert.AreEqual(RoofType.Gable, RoofMesher.Build(new MeshBuilder(), BuilderSystem.Describe(r)).built);
+        }
+}
 }

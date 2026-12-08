@@ -48,35 +48,15 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void CombinePerLevel_MakesOneMeshPerLevel_WithASubmeshPerMaterial()
+        public void EveryPartStaysItsOwnObject()
         {
             int verts = Furnish(Ground);
-            var r = BakeOps.Bake(new[] { b.gameObject }, new BakeOptions { combine = BakeCombine.PerLevel, keepPartColliders = false });
+            int before = Ground.transform.childCount;
+            var r = BakeOps.Bake(new[] { b.gameObject }, new BakeOptions());
             Assert.AreEqual(3, r.parts);
-            Assert.AreEqual(1, r.combined);
-            var combined = Ground.transform.Find("Combined Mesh");
-            Assert.IsNotNull(combined);
-            var mesh = combined.GetComponent<MeshFilter>().sharedMesh;
-            Assert.AreEqual(verts, mesh.vertexCount, "every part's vertices");
-            Assert.AreEqual(2, mesh.subMeshCount, "red and blue");
-            CollectionAssert.AreEquivalent(new[] { red, blue }, combined.GetComponent<MeshRenderer>().sharedMaterials);
-            Assert.IsNotNull(combined.GetComponent<MeshCollider>(), "one collider for the level");
-            Assert.AreEqual(1, Ground.transform.childCount, "the emptied parts are gone");
-        }
-
-        [Test]
-        public void CombinePerBuilding_KeepsPartColliders()
-        {
-            Furnish(Ground);
-            var upper = LevelOps.AddLevel(b, true);
-            Furnish(upper);
-            var r = BakeOps.Bake(new[] { b.gameObject }, new BakeOptions { combine = BakeCombine.PerBuilding, keepPartColliders = true });
-            Assert.AreEqual(6, r.parts);
-            Assert.AreEqual(1, r.combined);
-            Assert.IsNotNull(b.transform.Find("Combined Mesh"));
-            var colliders = b.GetComponentsInChildren<MeshCollider>();
-            Assert.AreEqual(6, colliders.Length, "every part keeps its collider");
-            Assert.AreEqual(1, b.GetComponentsInChildren<MeshRenderer>().Length, "one renderer for the building");
+            Assert.AreEqual(before, Ground.transform.childCount, "no object added or removed");
+            Assert.AreEqual(verts, b.GetComponentsInChildren<MeshFilter>().Sum(mf => mf.sharedMesh.vertexCount));
+            Assert.AreEqual(3, b.GetComponentsInChildren<MeshRenderer>().Length);
         }
 
         [Test]
@@ -94,18 +74,5 @@ namespace BasicBuilder.Tests
             }
         }
 
-        [Test]
-        public void PartsOutsideABuilding_KeepTheirOwnMesh()
-        {
-            var go = ColumnOps.Create(ColumnSection.Rectangle, ColumnPreset.Plain, null, Vector3.zero).gameObject;
-            try
-            {
-                var r = BakeOps.Bake(new[] { go }, new BakeOptions { combine = BakeCombine.PerLevel });
-                Assert.AreEqual(1, r.parts);
-                Assert.AreEqual(0, r.combined);
-                Assert.IsNotNull(go.GetComponent<MeshRenderer>());
-            }
-            finally { Object.DestroyImmediate(go); }
-        }
     }
 }

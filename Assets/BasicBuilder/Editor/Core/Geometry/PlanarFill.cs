@@ -43,26 +43,63 @@ namespace BasicBuilder.EditorTools
             }
 
             List<int> tris;
-            if (outer.Count == 4 && (holeIdx == null || holeIdx.Count == 0) && Convex(pts, outer))
-                tris = new List<int> { outer[0], outer[1], outer[2], outer[0], outer[2], outer[3] };
-            else
-                tris = Poly2D.Triangulate(pts, outer, holeIdx, 1e-7);
+            List<int> quads, singles;
+            if ((holeIdx == null || holeIdx.Count == 0) && Convex(pts, outer, true))
+            {
+                // convex (caps of columns, posts, rails): strips of quads across it, not a fan from one corner
+                Ladder(pts, outer, out quads, out singles);
+                for (int i = 0; i < quads.Count; i += 4)
+                    mb.AddQuad(verts[quads[i]], verts[quads[i + 1]], verts[quads[i + 2]], verts[quads[i + 3]], submesh);
+                for (int i = 0; i < singles.Count; i += 3)
+                    mb.AddTriangle(verts[singles[i]], verts[singles[i + 1]], verts[singles[i + 2]], submesh);
+                return;
+            }
+            tris = Poly2D.Triangulate(pts, outer, holeIdx, 1e-7);
 
-            Pair(pts, tris, out var quads, out var singles);
+            Pair(pts, tris, out quads, out singles);
             for (int i = 0; i < quads.Count; i += 4)
                 mb.AddQuad(verts[quads[i]], verts[quads[i + 1]], verts[quads[i + 2]], verts[quads[i + 3]], submesh);
             for (int i = 0; i < singles.Count; i += 3)
                 mb.AddTriangle(verts[singles[i]], verts[singles[i + 1]], verts[singles[i + 2]], submesh);
         }
 
-        static bool Convex(List<D2> pts, List<int> loop)
+        static bool Convex(List<D2> pts, List<int> loop, bool allowStraight = false)
         {
             for (int i = 0; i < loop.Count; i++)
             {
                 D2 p = pts[loop[i]], q = pts[loop[(i + 1) % loop.Count]], r = pts[loop[(i + 2) % loop.Count]];
-                if (D2.Cross(q - p, r - q) <= 1e-12) return false;
+                double c = D2.Cross(q - p, r - q);
+                if (allowStraight ? c < -1e-12 : c <= 1e-12) return false;
             }
             return true;
+        }
+
+        /// <summary>
+        /// Fills a convex counter-clockwise loop with a ladder of quads: rungs join the two sides walking from the
+        /// loop's start (chosen so the rungs run across its longest extent); an odd count leaves one triangle.
+        /// </summary>
+        internal static void Ladder(List<D2> pts, List<int> loop, out List<int> quads, out List<int> singles)
+        {
+            int n = loop.Count;
+            quads = new List<int>();
+            singles = new List<int>();
+            if (n == 3) { singles.AddRange(loop); return; }
+            // start at one end of the longest diagonal, so the rungs are short
+            int start = 0;
+            double best = -1;
+            for (int i = 0; i < n; i++)
+            {
+                double d = (pts[loop[i]] - pts[loop[(i + n / 2) % n]]).SqrMagnitude;
+                if (d > best) { best = d; start = i; }
+            }
+            int L(int k) => loop[(start + k) % n];
+            int a = 0, b = n - 1;
+            while (b - a >= 3)
+            {
+                quads.Add(L(a)); quads.Add(L(a + 1)); quads.Add(L(b - 1)); quads.Add(L(b));
+                a++; b--;
+            }
+            if (b - a == 2) { singles.Add(L(a)); singles.Add(L(a + 1)); singles.Add(L(b)); }
         }
 
         /// <summary>

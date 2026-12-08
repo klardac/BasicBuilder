@@ -394,13 +394,23 @@ namespace BasicBuilder.EditorTools
             }
             if (targets.Length == 1)
                 foreach (var msg in BuilderSystem.Warnings((BuilderRoof)target)) EditorGUILayout.HelpBox(msg, MessageType.Warning);
-            EditorGUILayout.HelpBox("The origin is on top of the walls. Drag the corners in the Scene view (sloped roofs need 4 corners at square angles).", MessageType.None);
+            if (targets.Cast<BuilderRoof>().Any(r => r.type != RoofType.Flat && !RoofOps.IsRectangle(r)) &&
+                GUILayout.Button("Make The Outline A Rectangle"))
+                foreach (var t in targets) RoofOps.MakeRectangle((BuilderRoof)t);
+            EditorGUILayout.HelpBox("The origin is on top of the walls. Sloped roofs keep a rectangle: drag a corner (the opposite one stays) or a side's middle. " +
+                                    "Flat roofs take any outline.", MessageType.None);
             if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
         void OnSceneGUI()
         {
             var r = (BuilderRoof)target;
+            // a sloped roof keeps its rectangle: corners and sides resize it instead of bending it
+            if (r.type != RoofType.Flat && RoofOps.IsRectangle(r))
+            {
+                if (RoofOps.RectangleHandles(r, HandleColor)) BuilderSystem.Refresh(r);
+                return;
+            }
             if (PlanHandles.Draw(r, r.transform, r.points, true, 0f, HandleColor, 3)) BuilderSystem.Refresh(r);
         }
     }

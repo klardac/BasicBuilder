@@ -2,6 +2,19 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.0.1] - 2026-12-09
+
+### Changed
+- Bake no longer merges parts: every part stays its own object with its own mesh (the Combine option is gone).
+- Sloped roofs keep their rectangle while edited: a corner moves with the opposite one fixed, a side's middle moves
+  that side; a roof whose outline is no longer a rectangle offers **Make The Outline A Rectangle**.
+- Convex caps (round columns, posts, rails, balusters) are filled with strips of quads instead of a fan of triangles.
+- A right click (without dragging the view) leaves the drawing and placing tools; drawing finishes what is drawn first.
+- A column's add-ring dots add a ring with a plain click (Shift is no longer needed).
+
+### Added
+- Wall styles take a texture (a material is made for it); the drawing panel has a material / texture field.
+
 ## [2.0.0] - 2026-12-08
 
 ### Added

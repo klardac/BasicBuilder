@@ -1,4 +1,4 @@
-# Basic Builder 2.0.0
+# Basic Builder 2.0.1
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -28,7 +28,9 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
 
 - **Pencere/kapı stili (Opening Style)** boyutu, şekli, denizlik yüksekliğini, söveyi, denizliği, malzemeleri ve
   modeli (üretilen kasa ve cam ya da prefab) bir arada saklar. **Duvar stili (Wall Style)** kalınlığı,
-  hizalamayı, yüksekliği, malzemeleri ve silmeleri (süpürgelik, korniş) saklar.
+  hizalamayı, yüksekliği, malzemeleri ya da dokuyu (Texture: malzemesi otomatik yapılır) ve silmeleri (süpürgelik,
+  korniş) saklar. Çizim panelindeki **Material / Texture** alanı stil olmadan çizilen duvar, döşeme ve korkuluğa
+  malzeme verir.
 - `Tools > Basic Builder > Styles` penceresi projedeki tüm stilleri listeler:
   - **Place:** stille tıklayarak açıklık yerleştirir.
   - **Draw:** stille duvar çizer.
@@ -68,7 +70,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
 ## Duvar ve zemin
 
 - **Çizim:** `Tools > Basic Builder > Draw Walls` / `Draw Floor`. Seçili binanın aktif katına tıklayarak
-  köşe koyarsınız. İlk köşeye tıklamak ya da Enter çizimi bitirir; Backspace son köşeyi siler, Esc iptal eder.
+  köşe koyarsınız. İlk köşeye tıklamak ya da Enter çizimi bitirir; Backspace son köşeyi siler, Esc iptal eder. Sağ tık (görüntüyü sürüklemeden) çizimi bitirip araçtan çıkar; Place Openings ve Place Columns'tan da sağ tıkla çıkılır.
   Köşeler ızgaraya oturur; Shift basılıyken 45°'lik adımlarla, Ctrl basılıyken serbestçe yerleşir.
   Duvarlar oda gibi kapanırsa altına isteğe bağlı olarak döşeme de eklenir.
 - **Düzenleme (Scene view):**
@@ -150,7 +152,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   - Çokgen: sekizgen gibi düzgün çokgenler.
 - **Halkalar (profil):** kaide ve başlık, profil halkalarından oluşur.
   - Scene view'da turuncu halkaları sürükleyin: yukarı/aşağı yüksekliği, içeri/dışarı taşmayı değiştirir.
-  - İki halka arasındaki noktaya Shift + tıklamak yeni halka ekler. Delete seçili halkayı siler.
+  - İki halka arasındaki noktaya tıklamak yeni halka ekler (nokta üzerine gelince beyazlaşır). Delete seçili halkayı siler.
   - Seçili halkanın yüksekliği, taşması, yuvarlatma yarıçapı ve segment sayısı inspector'da da düzenlenir.
     Yan yana iki halka, aralarındaki mesafenin yarısı kadar yuvarlatılırsa yarım yuvarlak bir silme (torus) oluşur.
   - Her işlem Ctrl+Z ile geri alınır.
@@ -262,7 +264,10 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
 - Türler: **Flat** (her plan şekli), **Shed** (tek eğim), **Gable** (beşik, uçlarda beşik duvarları),
   **Hip** (kırma). Eğimli çatılar dikdörtgen plan ister; başka şekillerde düz çatı yapılır ve uyarı çıkar.
 - Eğim (derece), saçak taşması, kalınlık ve "Ridge Across" (mahyayı kısa kenara çevirir) ayarlanır. Çatı,
-  duvarların üstüne oturur; köşeleri Scene view'da sürüklenir.
+  duvarların üstüne oturur.
+- Eğimli çatının tutamaçları dikdörtgeni korur: köşe sürüklenince karşı köşe sabit kalır, kenar ortası o kenarı
+  dik olarak taşır. Plan dikdörtgen olmaktan çıkmışsa inspector'daki **Make The Outline A Rectangle** düzeltir.
+  Düz çatının köşeleri serbestçe sürüklenir ve yuvarlatılabilir.
 - Malzemeler: çatı yüzü, alt yüz, saçak/kenar ve beşik duvarları.
 
 ## Bake
@@ -272,12 +277,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
 - **Bake kalıcıdır:** Ctrl+Z bake'i geri almaz. Bake edilen objelerin geri alma geçmişi de silinir, yani bake'ten
   önceki düzenlemelere de dönülemez. Basic Builder'daki diğer her işlem (çizim, tutamaç, inspector, kat,
   hazır ayar) Ctrl+Z ile geri alınır ve mesh'ler anında eski haline döner.
-- **Bake penceresi:** `Tools > Basic Builder > Bake...`
-  - **Combine:** None, Per Level ya da Per Building. Parçaların mesh'leri birleştirilir; her malzeme bir
-    submesh olur ve lightmap UV'leri birleşik mesh için yeniden üretilir. Bina dışındaki parçalar
-    birleştirilmez.
-  - **Keep Part Colliders:** açıkken her parça kendi collider'ını korur (merdivenlerin ramp'ı dahil). Kapalıyken
-    birleşik mesh tek bir collider alır.
+- **Bake penceresi:** `Tools > Basic Builder > Bake...` Her parça kendi objesi ve mesh'iyle kalır; birleştirme yapılmaz.
   - **Mark Static:** batching, lightmap, occlusion ve reflection probe bayraklarını işaretler.
   - **Save Mesh Assets:** mesh'leri seçilen klasöre `.asset` olarak kaydeder. Prefab yapmak ya da mesh'i başka
     sahnede kullanmak için gereklidir.

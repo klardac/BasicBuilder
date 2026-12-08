@@ -82,7 +82,8 @@ namespace BasicBuilder.EditorTools
             DrawPanel(view);
             int id = GUIUtility.GetControlID(FocusType.Passive);
             if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(id);
-            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { ToolManager.RestorePreviousPersistentTool(); e.Use(); return; }
+            // Esc or a right click (without dragging the view) leaves the tool
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape || e.type == EventType.ContextClick) { ToolManager.RestorePreviousPersistentTool(); e.Use(); return; }
 
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
             {
@@ -139,7 +140,7 @@ namespace BasicBuilder.EditorTools
                 Step = EditorGUILayout.FloatField("Step", Step);
                 EditorGUIUtility.labelWidth = 0;
             }
-            GUILayout.Label("Click a wall: place   Esc: exit   (Step: snap along the wall, 0 = off)", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.Label("Click a wall: place   Esc / right click: exit   (Step: snap along the wall, 0 = off)", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();
             Handles.EndGUI();
         }

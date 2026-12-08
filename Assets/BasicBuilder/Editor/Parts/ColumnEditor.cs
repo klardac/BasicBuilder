@@ -7,7 +7,7 @@ namespace BasicBuilder.EditorTools
 {
     /// <summary>
     /// Column inspector and Scene view handles: drag a ring (the base and capital mouldings) up, down, in and out,
-    /// Shift + click a dot between two rings to add one, Delete removes the selected ring. The arrows change the
+    /// click a dot between two rings to add one, Delete removes the selected ring. The arrows change the
     /// height (the shaft stretches, base and capital keep their size) and the width / depth.
     /// </summary>
     [CustomEditor(typeof(BuilderColumn)), CanEditMultipleObjects]
@@ -86,7 +86,7 @@ namespace BasicBuilder.EditorTools
                 var pr = ColumnMesher.BuildProfile(BuilderSystem.Describe(c));
                 EditorGUILayout.HelpBox(
                     $"Height {pr.height:0.00} m: base {pr.shaftBottom:0.00} m, shaft {pr.shaftTop - pr.shaftBottom:0.00} m, capital {pr.height - pr.shaftTop:0.00} m.\n" +
-                    "Drag the orange rings in the Scene view (up / down and in / out). Shift + click a dot between two rings adds a ring, " +
+                    "Drag the orange rings in the Scene view (up / down and in / out). Click a dot between two rings to add a ring, " +
                     "Delete removes the selected one. Base rings keep their height above the bottom, capital rings their distance below the top: " +
                     "the shaft stretches. Hold Ctrl to move without snapping.", MessageType.None);
                 if (pr.squeeze < 0.999f)
@@ -175,7 +175,7 @@ namespace BasicBuilder.EditorTools
                         Handles.Label(p, $"  h {c.rings[cp.ring].height:0.000}  off {c.rings[cp.ring].offset:0.000}", EditorStyles.whiteMiniLabel);
                 }
 
-                // between two control points: Shift + click adds a ring
+                // between two control points: a click adds a ring
                 for (int i = 0; i + 1 < pr.control.Count; i++)
                 {
                     Vector2 a = pr.control[i].p, b = pr.control[i + 1].p;
@@ -186,10 +186,13 @@ namespace BasicBuilder.EditorTools
                     if (e.type == EventType.Layout) HandleUtility.AddControl(id, HandleUtility.DistanceToCircle(mid, HandleUtility.GetHandleSize(mid) * 0.04f));
                     if (e.type == EventType.Repaint)
                     {
-                        Handles.color = new Color(1f, 0.85f, 0.4f, 0.8f);
-                        Handles.DotHandleCap(id, mid, Quaternion.identity, HandleUtility.GetHandleSize(mid) * 0.03f, EventType.Repaint);
+                        bool hot = HandleUtility.nearestControl == id;
+                        Handles.color = hot ? Color.white : new Color(1f, 0.85f, 0.4f, 0.8f);
+                        Handles.DotHandleCap(id, mid, Quaternion.identity, HandleUtility.GetHandleSize(mid) * (hot ? 0.045f : 0.03f), EventType.Repaint);
+                        if (hot) Handles.Label(mid, "  click: add a ring here", EditorStyles.whiteMiniLabel);
                     }
-                    if (e.type == EventType.MouseDown && e.button == 0 && e.shift && HandleUtility.nearestControl == id)
+                    if (e.type == EventType.MouseMove) HandleUtility.Repaint();
+                    if (e.type == EventType.MouseDown && e.button == 0 && !e.alt && HandleUtility.nearestControl == id)
                     {
                         int ring = ColumnOps.AddRing(c, m.y, m.x + (m.y > pr.shaftTop - 1e-4f ? spec.taper : 0f));
                         Select(c, ring);

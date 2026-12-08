@@ -50,6 +50,19 @@ namespace BasicBuilder.EditorTools
             set => EditorPrefs.SetString("BasicBuilder.Draw.WallStyle", value != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)) : "");
         }
 
+        /// <summary>The material for what is drawn (walls' front, floors' top, railings): a material or a texture.</summary>
+        static Object Surface
+        {
+            get
+            {
+                string guid = EditorPrefs.GetString("BasicBuilder.Draw.Surface", "");
+                return string.IsNullOrEmpty(guid) ? null : AssetDatabase.LoadAssetAtPath<Object>(AssetDatabase.GUIDToAssetPath(guid));
+            }
+            set => EditorPrefs.SetString("BasicBuilder.Draw.Surface", value != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)) : "");
+        }
+
+        static Material SurfaceMaterial => Surface is Material m ? m : StyleOps.MaterialFor(Surface as Texture2D);
+
         static bool FloorUnderRoom
         {
             get => EditorPrefs.GetBool(FloorPref, true);
@@ -83,6 +96,17 @@ namespace BasicBuilder.EditorTools
             {
                 hoverValid = !panel.Contains(e.mousePosition) && Pick(e.mousePosition, floorY, e, out hover);
                 if (e.type != EventType.MouseDown) view.Repaint();
+            }
+
+            // a right click (without dragging the view) finishes what is drawn, if it is enough, and leaves the tool
+            if (e.type == EventType.ContextClick)
+            {
+                if (points.Count >= (CurrentMode == Mode.Floor ? 3 : 2)) Finish(CurrentMode == Mode.Floor);
+                points.Clear();
+                typed = "";
+                ToolManager.RestorePreviousPersistentTool();
+                e.Use();
+                return;
             }
 
             if (e.type == EventType.KeyDown)
@@ -202,7 +226,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 180, 320, 148);
+            panel = new Rect(10, view.position.height - 200, 320, 168);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
             CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing" });
@@ -213,10 +237,15 @@ namespace BasicBuilder.EditorTools
                     Thickness = EditorGUILayout.FloatField("Thickness (m)", Thickness);
                 FloorUnderRoom = EditorGUILayout.ToggleLeft("Add a floor when the walls form a room", FloorUnderRoom);
             }
+            if (CurrentMode != Mode.Walls || Style == null)
+            {
+                var o = EditorGUILayout.ObjectField(new GUIContent("Material / Texture", "Used for what you draw (a texture gets a material made for it)."), Surface, typeof(Object), false);
+                if (o == null || o is Material || o is Texture2D) Surface = o;
+            }
             var b = LevelOps.FindBuilding();
             string where = b != null && b.ActiveLevel != null ? $"On {b.name} / {b.ActiveLevel.name}" : "No building selected: drawing at height 0";
             GUILayout.Label(where, EditorStyles.miniLabel);
-            GUILayout.Label("Click: corner   Type a length + Enter: exact corner   First corner / Enter: finish   Backspace: undo   Esc: cancel   Shift: 45°   Ctrl: free", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.Label("Click: corner   Type a length + Enter: exact corner   First corner / Enter: finish   Backspace: undo   Esc / right click: leave   Shift: 45°   Ctrl: free", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();
             Handles.EndGUI();
         }
@@ -241,11 +270,14 @@ namespace BasicBuilder.EditorTools
             {
                 var f = PartOps.CreateFloor(local, parent);
                 f.transform.localPosition = new Vector3(0f, y, 0f);
+                if (SurfaceMaterial != null) { f.topMaterial = SurfaceMaterial; BuilderSystem.Refresh(f, true); }
                 created = f.gameObject;
             }
             else if (CurrentMode == Mode.Railing)
             {
-                created = RailingOps.Create(local, closed, parent, new Vector3(0f, y, 0f)).gameObject;
+                var rl = RailingOps.Create(local, closed, parent, new Vector3(0f, y, 0f));
+                if (SurfaceMaterial != null) { rl.railMaterial = SurfaceMaterial; BuilderSystem.Refresh(rl, true); }
+                created = rl.gameObject;
             }
             else
             {
@@ -253,6 +285,7 @@ namespace BasicBuilder.EditorTools
                 var w = PartOps.CreateWall(local, closed, parent, style != null ? style.thickness : Thickness);
                 w.transform.localPosition = new Vector3(0f, y, 0f);
                 if (style != null) StyleOps.Apply(style, w);
+                else if (SurfaceMaterial != null) { w.frontMaterial = SurfaceMaterial; BuilderSystem.Refresh(w, true); }
                 created = w.gameObject;
                 if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
             }

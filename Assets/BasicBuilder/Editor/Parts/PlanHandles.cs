@@ -94,6 +94,8 @@ namespace BasicBuilder.EditorTools
                         return true;
                     }
                     Handles.color = new Color(1f, 0.55f, 0.15f, 1f);
+                    if (e.type == EventType.Repaint && HandleUtility.nearestControl == id && GUIUtility.hotControl == 0)
+                        Handles.Label(mid, "  drag: move the side   Shift + click: add a corner", EditorStyles.whiteMiniLabel);
                     EditorGUI.BeginChangeCheck();
                     Vector3 nm = Handles.Slider2D(id, mid, Vector3.up, Vector3.right, Vector3.forward, size, Handles.DotHandleCap, Vector2.zero);
                     if (EditorGUI.EndChangeCheck())

@@ -2,7 +2,7 @@
 
 An editor-only building tool for Unity 6: walls, floors, doors, windows, niches, columns, stairs, railings, roofs and mouldings built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
 
-Version 2.0.0.
+Version 2.0.1.
 
 ## Features
 
@@ -16,7 +16,7 @@ Version 2.0.0.
 - **More:** stairwells cut into floors, floor holes, wall joins (L and T), generated window and door models, spiral stairs, room detection, and openings in imported meshes.
 - **Workflow:** a Scene view toolbar, shortcuts, a style library (saved windows, doors and walls), material drag and drop onto faces, typed lengths, warnings shown in the Scene view, and a quick start window.
 - **UVs:** metric, unfolded UVs. Textures wrap over edges, around rounded corners and into reveals without jumps or mirroring. Texel density is set per project and per material. Includes a texel density checker and lightmap UVs.
-- **Undo and bake:** every edit can be undone with Ctrl+Z and the meshes follow at once. A bake is final: it keeps the current mesh, removes the settings and cannot be undone. The Bake window can also merge parts per level or building (one submesh per material), mark them static and save the meshes as assets for prefabs.
+- **Undo and bake:** every edit can be undone with Ctrl+Z and the meshes follow at once. A bake is final: it keeps the current mesh, removes the settings and cannot be undone. The Bake window can also mark the parts static and save their meshes as assets for prefabs; every part stays its own object.
 
 ## Install
 

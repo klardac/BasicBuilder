@@ -36,7 +36,8 @@ namespace BasicBuilder.EditorTools
         {
             Undo.RecordObject(w, "Apply Wall Style");
             w.thickness = s.thickness; w.alignment = s.alignment; w.autoHeight = s.autoHeight; w.height = s.height;
-            w.frontMaterial = s.frontMaterial; w.backMaterial = s.backMaterial; w.edgeMaterial = s.edgeMaterial; w.jambMaterial = s.jambMaterial;
+            w.frontMaterial = s.frontMaterial != null ? s.frontMaterial : MaterialFor(s.texture);
+            w.backMaterial = s.backMaterial; w.edgeMaterial = s.edgeMaterial; w.jambMaterial = s.jambMaterial;
             SetMoulding(w, MouldingPreset.Skirting, s.skirting, s);
             SetMoulding(w, MouldingPreset.Cornice, s.cornice, s);
             BuilderSystem.Refresh(w, true);
@@ -85,7 +86,7 @@ namespace BasicBuilder.EditorTools
         {
             var s = ScriptableObject.CreateInstance<WallStyle>();
             s.thickness = w.thickness; s.alignment = w.alignment; s.autoHeight = w.autoHeight; s.height = w.height;
-            s.frontMaterial = w.frontMaterial; s.backMaterial = w.backMaterial; s.edgeMaterial = w.edgeMaterial; s.jambMaterial = w.jambMaterial;
+            s.frontMaterial = w.frontMaterial; s.texture = w.frontMaterial != null ? w.frontMaterial.mainTexture as Texture2D : null; s.backMaterial = w.backMaterial; s.edgeMaterial = w.edgeMaterial; s.jambMaterial = w.jambMaterial;
             foreach (var md in w.GetComponentsInChildren<BuilderMoulding>())
             {
                 if (md.Wall != w) continue;
@@ -96,6 +97,28 @@ namespace BasicBuilder.EditorTools
             AssetDatabase.CreateAsset(s, AssetDatabase.GenerateUniqueAssetPath(path));
             AssetDatabase.SaveAssets();
             return s;
+        }
+
+        /// <summary>A material showing the texture (made once, next to the styles), or null.</summary>
+        public static Material MaterialFor(Texture2D texture)
+        {
+            if (texture == null) return null;
+            const string folder = "Assets/BasicBuilderStyles/Materials";
+            string path = $"{folder}/{texture.name}.mat";
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m != null) return m;
+            UvTestScene.EnsureFolder(folder);
+            var probe = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var baseMat = probe.GetComponent<MeshRenderer>().sharedMaterial;
+            Object.DestroyImmediate(probe);
+            m = baseMat != null ? new Material(baseMat) : new Material(Shader.Find("Standard"));
+            m.name = texture.name;
+            m.mainTexture = texture;
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", Color.white);
+            if (m.HasProperty("_Color")) m.SetColor("_Color", Color.white);
+            AssetDatabase.CreateAsset(m, path);
+            AssetDatabase.SaveAssets();
+            return m;
         }
 
         public static List<T> All<T>() where T : Object

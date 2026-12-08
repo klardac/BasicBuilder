@@ -13,6 +13,8 @@ namespace BasicBuilder
         public WallAlignment alignment = WallAlignment.Center;
         [Tooltip("Height from the level (up to the next slab).")] public bool autoHeight = true;
         [Min(0.05f)] public float height = 2.8f;
+        [Tooltip("A texture for the wall: a material is made for it (used when Front Material is empty).")]
+        public Texture2D texture;
         public Material frontMaterial;
         public Material backMaterial;
         public Material edgeMaterial;
