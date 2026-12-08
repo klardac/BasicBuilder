@@ -1,0 +1,66 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BasicBuilder
+{
+    /// <summary>Which face of the wall lies on the drawn line.</summary>
+    public enum WallAlignment
+    {
+        /// <summary>The line runs through the middle of the wall.</summary>
+        Center = 0,
+        /// <summary>The front face (the right-hand side, walking along the line) is on the line.</summary>
+        Front = 1,
+        /// <summary>The back face (the left-hand side) is on the line.</summary>
+        Back = 2,
+    }
+
+    /// <summary>
+    /// A wall drawn as a line of corners (open or closed). Its mesh is generated in the editor from clean quads,
+    /// with the openings (<see cref="BuilderOpening"/> children) woven into the quad grid. Bake it to keep the
+    /// mesh and drop the settings.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
+    [AddComponentMenu("Basic Builder/Wall")]
+    public sealed class BuilderWall : MonoBehaviour
+    {
+        [SerializeField] internal List<PlanPoint> points = new List<PlanPoint>();
+
+        [SerializeField, Tooltip("Join the last corner to the first one (a room).")]
+        internal bool closed;
+
+        [SerializeField, Min(0.01f)] internal float thickness = 0.2f;
+
+        [SerializeField, Tooltip("Height from the level: up to the underside of the next level's slab.")]
+        internal bool autoHeight = true;
+
+        [SerializeField, Min(0.05f)] internal float height = 2.8f;
+
+        [SerializeField, Tooltip("Raises the wall's bottom above the object's origin (m).")]
+        internal float baseOffset;
+
+        [SerializeField] internal WallAlignment alignment = WallAlignment.Center;
+
+        [SerializeField, Tooltip("Front face (right-hand side walking along the line).")]
+        internal Material frontMaterial;
+
+        [SerializeField, Tooltip("Back face. Empty = front material.")]
+        internal Material backMaterial;
+
+        [SerializeField, Tooltip("Top, bottom and end faces. Empty = front material.")]
+        internal Material edgeMaterial;
+
+        [SerializeField, Tooltip("Inner faces of the openings (reveals). Empty = front material.")]
+        internal Material jambMaterial;
+
+        [SerializeField, Tooltip("Keep a Mesh Collider with the generated mesh.")]
+        internal bool generateCollider = true;
+
+        [SerializeField, HideInInspector] internal string signature = "";
+
+        public IReadOnlyList<PlanPoint> Points => points;
+        public bool Closed => closed;
+        public float Thickness => thickness;
+        public WallAlignment Alignment => alignment;
+    }
+}

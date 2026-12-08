@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>How a surface rule decides the size of one texture tile in the world.</summary>
+    internal enum TileSizeMode
+    {
+        /// <summary>Tile size = texture resolution / texel density, so every material has the same texel density.</summary>
+        TexelDensity = 0,
+        /// <summary>The texture shows a known real-world size (for example a 2 x 2 m brick texture).</summary>
+        RealWorldSize = 1,
+    }
+
+    /// <summary>UV settings for every builder surface that uses one material.</summary>
+    [Serializable]
+    internal sealed class SurfaceRule
+    {
+        [Tooltip("Builder surfaces with this material use this rule.")]
+        public Material material;
+
+        public TileSizeMode mode = TileSizeMode.TexelDensity;
+
+        [Tooltip("Texture resolution in pixels. 0 reads it from the material's main texture.")]
+        public Vector2Int textureSize = Vector2Int.zero;
+
+        [Tooltip("Texel density in pixels per metre. 0 uses the project's density.")]
+        public float texelDensity;
+
+        [Tooltip("Real World Size mode: the area one texture tile covers, in metres.")]
+        public Vector2 worldSize = new Vector2(2f, 2f);
+
+        [Tooltip("Turns the texture on the surface, for example 90 to run planks vertically.")]
+        public float rotation;
+
+        [Tooltip("Moves the texture, in tiles.")]
+        public Vector2 offset;
+    }
+
+    /// <summary>Project-wide settings, stored in ProjectSettings/BasicBuilderSettings.asset.</summary>
+    [FilePath("ProjectSettings/BasicBuilderSettings.asset", FilePathAttribute.Location.ProjectFolder)]
+    internal sealed class BuilderSettings : ScriptableSingleton<BuilderSettings>
+    {
+        [Tooltip("Pixels of texture per metre of surface. Every material without its own rule uses it, so textures look equally sharp everywhere.")]
+        public float texelDensity = 512f;
+
+        [Tooltip("Texture resolution assumed for materials without a main texture.")]
+        public int defaultTextureSize = 1024;
+
+        [Tooltip("Snap step for handles and drawing (metres). Hold Ctrl to move freely.")]
+        public float gridSize = 0.25f;
+
+        [Tooltip("Floor-to-floor height of new levels (metres).")]
+        public float levelHeight = 3f;
+
+        [Tooltip("Slab (floor) thickness of new levels (metres).")]
+        public float slabThickness = 0.2f;
+
+        [Tooltip("Draw the grid of the active level while a building is selected.")]
+        public bool showLevelGrid = true;
+
+        [Tooltip("Thickness of new walls (metres).")]
+        public float wallThickness = 0.2f;
+
+        [Tooltip("Segments of new rounded corners.")]
+        public int cornerSegments = 8;
+
+        [Tooltip("Material of walls without their own. Empty = the render pipeline's default material.")]
+        public Material wallMaterial;
+
+        [Tooltip("Material of floors without their own. Empty = the render pipeline's default material.")]
+        public Material floorMaterial;
+
+        [Tooltip("Generate lightmap UVs (UV2) for builder meshes.")]
+        public bool lightmapUvs = true;
+
+        [Tooltip("Per-material UV settings. Materials without a rule use the project's texel density.")]
+        public List<SurfaceRule> surfaces = new List<SurfaceRule>();
+
+        /// <summary>Raised when a setting that changes generated meshes was edited.</summary>
+        public static event Action Changed;
+
+        public void SaveSettings() => Save(true);
+
+        internal static void RaiseChanged() => Changed?.Invoke();
+
+        public SurfaceRule FindRule(Material m)
+        {
+            if (m == null) return null;
+            foreach (var r in surfaces)
+                if (r != null && r.material == m) return r;
+            return null;
+        }
+
+        /// <summary>Grid step, never zero.</summary>
+        public float SafeGrid => gridSize > 1e-4f ? gridSize : 0.25f;
+    }
+
+    internal static class BuilderSettingsProvider
+    {
+        public const string Path = "Project/Basic Builder";
+
+        static SerializedObject so;
+
+        [SettingsProvider]
+        static SettingsProvider Create()
+        {
+            return new SettingsProvider(Path, SettingsScope.Project)
+            {
+                label = "Basic Builder",
+                keywords = new HashSet<string> { "building", "wall", "floor", "level", "texel", "uv", "density", "grid" },
+                guiHandler = _ =>
+                {
+                    var s = BuilderSettings.instance;
+                    s.hideFlags &= ~HideFlags.NotEditable;
+                    if (so == null || so.targetObject != s) so = new SerializedObject(s);
+                    so.Update();
+                    EditorGUIUtility.labelWidth = 220;
+                    EditorGUI.BeginChangeCheck();
+
+                    EditorGUILayout.LabelField("Texturing", EditorStyles.boldLabel);
+                    Field("texelDensity", "Texel Density (px/m)");
+                    Field("defaultTextureSize", "Default Texture Size (px)");
+                    float tile = s.defaultTextureSize / Mathf.Max(1f, s.texelDensity);
+                    EditorGUILayout.HelpBox($"A {s.defaultTextureSize} px texture covers {tile:0.##} m at {s.texelDensity:0} px/m.", MessageType.None);
+                    Field("lightmapUvs", "Lightmap UVs");
+
+                    EditorGUILayout.Space();
+                    EditorGUILayout.LabelField("Levels and Grid", EditorStyles.boldLabel);
+                    Field("gridSize", "Grid Size (m)");
+                    Field("levelHeight", "Default Level Height (m)");
+                    Field("slabThickness", "Default Slab Thickness (m)");
+                    Field("showLevelGrid", "Show Level Grid");
+
+                    EditorGUILayout.Space();
+                    EditorGUILayout.LabelField("Walls and Floors", EditorStyles.boldLabel);
+                    Field("wallThickness", "New Wall Thickness (m)");
+                    Field("cornerSegments", "Rounded Corner Segments");
+                    Field("wallMaterial", "Default Wall Material");
+                    Field("floorMaterial", "Default Floor Material");
+
+                    EditorGUILayout.Space();
+                    EditorGUILayout.LabelField("Surfaces", EditorStyles.boldLabel);
+                    EditorGUILayout.PropertyField(so.FindProperty("surfaces"), new GUIContent("Material Rules"), true);
+
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        so.ApplyModifiedPropertiesWithoutUndo();
+                        s.texelDensity = Mathf.Max(1f, s.texelDensity);
+                        s.defaultTextureSize = Mathf.Max(1, s.defaultTextureSize);
+                        s.gridSize = Mathf.Max(0.001f, s.gridSize);
+                        s.levelHeight = Mathf.Max(0.5f, s.levelHeight);
+                        s.slabThickness = Mathf.Max(0f, s.slabThickness);
+                        s.wallThickness = Mathf.Max(0.01f, s.wallThickness);
+                        s.cornerSegments = Mathf.Clamp(s.cornerSegments, 1, 64);
+                        s.SaveSettings();
+                        BuilderSettings.RaiseChanged();
+                        SceneView.RepaintAll();
+                    }
+                },
+            };
+
+            void Field(string prop, string label) => EditorGUILayout.PropertyField(so.FindProperty(prop), new GUIContent(label));
+        }
+    }
+}

@@ -1,0 +1,128 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// Fills a flat polygon (a cap, a floor's top) with quads where it can: the polygon is triangulated
+    /// (constrained Delaunay) and neighbouring triangles that form a convex, near-rectangular quad are paired.
+    /// </summary>
+    internal static class PlanarFill
+    {
+        /// <summary>Adds the polygon <paramref name="loop"/> (either winding) facing <paramref name="normal"/>.</summary>
+        public static void Add(MeshBuilder mb, IReadOnlyList<Vector3> loop, Vector3 normal, UvFrame uv, int submesh,
+            IReadOnlyList<IReadOnlyList<Vector3>> holes = null)
+        {
+            if (loop.Count < 3) return;
+            normal = normal.normalized;
+            Vector3 a = Mathf.Abs(normal.y) < 0.9f ? Vector3.Cross(Vector3.up, normal).normalized : Vector3.right;
+            a = (a - normal * Vector3.Dot(a, normal)).normalized;
+            Vector3 b = Vector3.Cross(normal, a); // (a, b) is counter-clockwise seen from the front
+
+            var pts = new List<D2>();
+            var verts = new List<int>();
+            List<int> AddLoop(IReadOnlyList<Vector3> l)
+            {
+                var idx = new List<int>(l.Count);
+                foreach (var p in l)
+                {
+                    idx.Add(pts.Count);
+                    pts.Add(new D2(Vector3.Dot(p, a), Vector3.Dot(p, b)));
+                    verts.Add(mb.AddVertex(p, normal, uv.Map(p)));
+                }
+                return idx;
+            }
+            var outer = AddLoop(loop);
+            if (Poly2D.SignedArea(pts, outer) < 0) outer.Reverse();
+            List<List<int>> holeIdx = null;
+            if (holes != null)
+            {
+                holeIdx = new List<List<int>>();
+                foreach (var h in holes) if (h != null && h.Count >= 3) holeIdx.Add(AddLoop(h));
+            }
+
+            List<int> tris;
+            if (outer.Count == 4 && (holeIdx == null || holeIdx.Count == 0) && Convex(pts, outer))
+                tris = new List<int> { outer[0], outer[1], outer[2], outer[0], outer[2], outer[3] };
+            else
+                tris = Poly2D.Triangulate(pts, outer, holeIdx, 1e-7);
+
+            Pair(pts, tris, out var quads, out var singles);
+            for (int i = 0; i < quads.Count; i += 4)
+                mb.AddQuad(verts[quads[i]], verts[quads[i + 1]], verts[quads[i + 2]], verts[quads[i + 3]], submesh);
+            for (int i = 0; i < singles.Count; i += 3)
+                mb.AddTriangle(verts[singles[i]], verts[singles[i + 1]], verts[singles[i + 2]], submesh);
+        }
+
+        static bool Convex(List<D2> pts, List<int> loop)
+        {
+            for (int i = 0; i < loop.Count; i++)
+            {
+                D2 p = pts[loop[i]], q = pts[loop[(i + 1) % loop.Count]], r = pts[loop[(i + 2) % loop.Count]];
+                if (D2.Cross(q - p, r - q) <= 1e-12) return false;
+            }
+            return true;
+        }
+
+        /// <summary>
+        /// Greedily pairs counter-clockwise triangles that share an edge into convex quads, the most
+        /// rectangular first. Quads come out counter-clockwise with their shared edge as the a-c diagonal.
+        /// </summary>
+        internal static void Pair(IReadOnlyList<D2> pts, List<int> tris, out List<int> quads, out List<int> singles)
+        {
+            int tc = tris.Count / 3;
+            var edgeOwner = new Dictionary<(int, int), int>();
+            for (int t = 0; t < tc; t++)
+                for (int j = 0; j < 3; j++)
+                    edgeOwner[(tris[t * 3 + j], tris[t * 3 + (j + 1) % 3])] = t;
+
+            var candidates = new List<(double score, int t1, int t2, int i, int l, int j, int k)>();
+            for (int t = 0; t < tc; t++)
+                for (int e = 0; e < 3; e++)
+                {
+                    int i = tris[t * 3 + e], j = tris[t * 3 + (e + 1) % 3], k = tris[t * 3 + (e + 2) % 3];
+                    if (!edgeOwner.TryGetValue((j, i), out int o) || o <= t) continue;
+                    int l = -1;
+                    for (int m = 0; m < 3; m++)
+                    {
+                        int x = tris[o * 3 + m];
+                        if (x != i && x != j) { l = x; break; }
+                    }
+                    if (l < 0) continue;
+                    // the quad i, l, j, k (counter-clockwise)
+                    double score = Score(pts, i, l, j, k);
+                    if (score < 0) continue;
+                    candidates.Add((score, t, o, i, l, j, k));
+                }
+            candidates.Sort((x, y) => x.score.CompareTo(y.score));
+            var used = new bool[tc];
+            quads = new List<int>();
+            foreach (var c in candidates)
+            {
+                if (used[c.t1] || used[c.t2]) continue;
+                used[c.t1] = used[c.t2] = true;
+                quads.Add(c.i); quads.Add(c.l); quads.Add(c.j); quads.Add(c.k);
+            }
+            singles = new List<int>();
+            for (int t = 0; t < tc; t++)
+                if (!used[t]) { singles.Add(tris[t * 3]); singles.Add(tris[t * 3 + 1]); singles.Add(tris[t * 3 + 2]); }
+        }
+
+        /// <summary>Largest deviation of a corner from 90 degrees; -1 when the quad is not convex.</summary>
+        static double Score(IReadOnlyList<D2> pts, params int[] q)
+        {
+            double worst = 0;
+            for (int m = 0; m < 4; m++)
+            {
+                D2 p = pts[q[(m + 3) % 4]], c = pts[q[m]], n = pts[q[(m + 1) % 4]];
+                D2 e0 = c - p, e1 = n - c;
+                double cross = D2.Cross(e0, e1);
+                if (cross <= 1e-12) return -1;
+                double ang = Math.Atan2(cross, D2.Dot(e0, e1)); // turning angle, 90 deg for a rectangle
+                worst = Math.Max(worst, Math.Abs(ang - Math.PI * 0.5));
+            }
+            return worst;
+        }
+    }
+}

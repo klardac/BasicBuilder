@@ -1,0 +1,215 @@
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEditor.EditorTools;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// Scene view tool: click corners on the active level to draw a wall line or a floor outline.
+    /// Click the first corner (or press Enter / double-click) to finish; Backspace removes the last corner,
+    /// Esc cancels. Corners snap to the grid (hold Ctrl for free placement, Shift for 45 degree steps).
+    /// </summary>
+    [EditorTool("Draw Walls and Floors")]
+    internal sealed class DrawTool : EditorTool
+    {
+        internal enum Mode { Walls = 0, Floor = 1 }
+
+        const string ModePref = "BasicBuilder.Draw.Mode";
+        const string ThicknessPref = "BasicBuilder.Draw.Thickness";
+        const string FloorPref = "BasicBuilder.Draw.FloorUnderRoom";
+
+        static GUIContent icon;
+        readonly List<Vector3> points = new List<Vector3>();
+        Vector3 hover;
+        bool hoverValid;
+        Rect panel;
+        double lastClick;
+
+        internal static Mode CurrentMode
+        {
+            get => (Mode)EditorPrefs.GetInt(ModePref, 0);
+            set => EditorPrefs.SetInt(ModePref, (int)value);
+        }
+
+        static float Thickness
+        {
+            get => EditorPrefs.GetFloat(ThicknessPref, BuilderSettings.instance.wallThickness);
+            set => EditorPrefs.SetFloat(ThicknessPref, Mathf.Max(0.01f, value));
+        }
+
+        static bool FloorUnderRoom
+        {
+            get => EditorPrefs.GetBool(FloorPref, true);
+            set => EditorPrefs.SetBool(FloorPref, value);
+        }
+
+        public override GUIContent toolbarIcon =>
+            icon ??= new GUIContent(EditorGUIUtility.IconContent("d_editicon.sml").image, "Draw Walls and Floors (Basic Builder)");
+
+        public static void Activate(Mode mode)
+        {
+            CurrentMode = mode;
+            ToolManager.SetActiveTool<DrawTool>();
+            SceneView.lastActiveSceneView?.Focus();
+        }
+
+        public override void OnActivated() => points.Clear();
+
+        public override void OnWillBeDeactivated() => points.Clear();
+
+        public override void OnToolGUI(EditorWindow window)
+        {
+            if (!(window is SceneView view)) return;
+            var e = Event.current;
+            DrawPanel(view);
+            int id = GUIUtility.GetControlID(FocusType.Passive);
+            if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(id);
+
+            PartOps.DefaultParent(out float floorY);
+            if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
+            {
+                hoverValid = !panel.Contains(e.mousePosition) && Pick(e.mousePosition, floorY, e, out hover);
+                if (e.type != EventType.MouseDown) view.Repaint();
+            }
+
+            if (e.type == EventType.KeyDown)
+            {
+                if (e.keyCode == KeyCode.Escape)
+                {
+                    if (points.Count > 0) points.Clear(); else ToolManager.RestorePreviousPersistentTool();
+                    e.Use();
+                }
+                else if (e.keyCode == KeyCode.Backspace && points.Count > 0) { points.RemoveAt(points.Count - 1); e.Use(); }
+                else if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { Finish(CurrentMode == Mode.Floor); e.Use(); }
+            }
+
+            if (e.type == EventType.MouseDown && e.button == 0 && !e.alt && hoverValid)
+            {
+                bool closesLoop = points.Count >= 3 && (HandleUtility.WorldToGUIPoint(points[0]) - e.mousePosition).magnitude < 12f;
+                bool doubleClick = EditorApplication.timeSinceStartup - lastClick < 0.3 && points.Count >= 2;
+                lastClick = EditorApplication.timeSinceStartup;
+                if (closesLoop) Finish(true);
+                else if (doubleClick) Finish(CurrentMode == Mode.Floor);
+                else if (points.Count == 0 || (points[points.Count - 1] - hover).sqrMagnitude > 1e-8f) points.Add(hover);
+                GUIUtility.hotControl = 0;
+                e.Use();
+            }
+
+            if (e.type == EventType.Repaint) DrawPreview();
+        }
+
+        bool Pick(Vector2 mouse, float y, Event e, out Vector3 p)
+        {
+            p = default;
+            var ray = HandleUtility.GUIPointToWorldRay(mouse);
+            var plane = new Plane(Vector3.up, new Vector3(0, y, 0));
+            if (!plane.Raycast(ray, out float t)) return false;
+            p = ray.GetPoint(t);
+            if (e.shift && points.Count > 0)
+            {
+                // 45 degree steps from the last corner
+                Vector3 last = points[points.Count - 1], d = p - last;
+                float ang = Mathf.Round(Mathf.Atan2(d.z, d.x) / (Mathf.PI / 4f)) * (Mathf.PI / 4f);
+                float len = new Vector2(d.x, d.z).magnitude;
+                if (!e.control) len = Mathf.Round(len / BuilderSettings.instance.SafeGrid) * BuilderSettings.instance.SafeGrid;
+                p = last + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * len;
+            }
+            else if (!e.control)
+            {
+                // snap in the parent's space (the building may be rotated)
+                var parent = PartOps.DefaultParent(out _);
+                float g = BuilderSettings.instance.SafeGrid;
+                Vector3 local = parent != null ? parent.InverseTransformPoint(p) : p;
+                local.x = Mathf.Round(local.x / g) * g;
+                local.z = Mathf.Round(local.z / g) * g;
+                p = parent != null ? parent.TransformPoint(local) : local;
+            }
+            p.y = y;
+            return true;
+        }
+
+        void DrawPreview()
+        {
+            var col = CurrentMode == Mode.Walls ? new Color(1f, 0.6f, 0.15f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
+            var line = new List<Vector3>(points);
+            if (hoverValid) line.Add(hover);
+            if (CurrentMode == Mode.Floor && line.Count >= 3) line.Add(line[0]);
+            Handles.color = col;
+            if (line.Count >= 2) Handles.DrawAAPolyLine(4f, line.ToArray());
+            foreach (var p in points)
+                Handles.DotHandleCap(0, p, Quaternion.identity, HandleUtility.GetHandleSize(p) * 0.04f, EventType.Repaint);
+            if (points.Count >= 3)
+            {
+                Handles.color = Color.yellow;
+                Handles.DrawWireDisc(points[0], Vector3.up, HandleUtility.GetHandleSize(points[0]) * 0.12f);
+            }
+            if (hoverValid)
+            {
+                Handles.color = Color.white;
+                Handles.DrawWireDisc(hover, Vector3.up, HandleUtility.GetHandleSize(hover) * 0.06f);
+                if (points.Count > 0)
+                {
+                    float len = (hover - points[points.Count - 1]).magnitude;
+                    Handles.Label((hover + points[points.Count - 1]) * 0.5f, $"{len:0.00} m", EditorStyles.whiteBoldLabel);
+                }
+            }
+        }
+
+        void DrawPanel(SceneView view)
+        {
+            Handles.BeginGUI();
+            panel = new Rect(10, view.position.height - 160, 320, 128);
+            GUILayout.BeginArea(panel, EditorStyles.helpBox);
+            GUILayout.Label("Draw Walls and Floors", EditorStyles.boldLabel);
+            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor" });
+            if (CurrentMode == Mode.Walls)
+            {
+                Thickness = EditorGUILayout.FloatField("Thickness (m)", Thickness);
+                FloorUnderRoom = EditorGUILayout.ToggleLeft("Add a floor when the walls form a room", FloorUnderRoom);
+            }
+            var b = LevelOps.FindBuilding();
+            string where = b != null && b.ActiveLevel != null ? $"On {b.name} / {b.ActiveLevel.name}" : "No building selected: drawing at height 0";
+            GUILayout.Label(where, EditorStyles.miniLabel);
+            GUILayout.Label("Click: corner   First corner / Enter: finish   Backspace: undo corner   Esc: cancel   Shift: 45°   Ctrl: free", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.EndArea();
+            Handles.EndGUI();
+        }
+
+        void Finish(bool closed)
+        {
+            int min = closed ? 3 : 2;
+            if (points.Count < min) return;
+            var parent = PartOps.DefaultParent(out _);
+            var local = new List<PlanPoint>();
+            int seg = BuilderSettings.instance.cornerSegments;
+            foreach (var p in points)
+            {
+                Vector3 l = parent != null ? parent.InverseTransformPoint(p) : p;
+                local.Add(new PlanPoint(l.x, l.z, 0f, seg));
+            }
+            float y = parent != null ? 0f : points[0].y;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            GameObject created;
+            if (CurrentMode == Mode.Floor)
+            {
+                var f = PartOps.CreateFloor(local, parent);
+                f.transform.localPosition = new Vector3(0f, y, 0f);
+                created = f.gameObject;
+            }
+            else
+            {
+                var w = PartOps.CreateWall(local, closed, parent, Thickness);
+                w.transform.localPosition = new Vector3(0f, y, 0f);
+                created = w.gameObject;
+                if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
+            }
+            Undo.SetCurrentGroupName(CurrentMode == Mode.Floor ? "Draw Floor" : "Draw Wall");
+            Undo.CollapseUndoOperations(group);
+            BuilderSystem.MarkDirty();
+            points.Clear();
+            Selection.activeGameObject = created;
+        }
+    }
+}

@@ -1,0 +1,131 @@
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    internal static class BasicBuilderMenu
+    {
+        const string Root = "Tools/Basic Builder/";
+
+        [MenuItem("GameObject/Basic Builder/Building", false, 10)]
+        static void CreateBuildingFromHierarchy(MenuCommand cmd)
+        {
+            var parent = (cmd.context as GameObject)?.transform;
+            var b = LevelOps.CreateBuilding("Building", SpawnPoint(), parent);
+            Selection.activeGameObject = b.gameObject;
+        }
+
+        [MenuItem(Root + "Create Building", false, 0)]
+        static void CreateBuilding()
+        {
+            var b = LevelOps.CreateBuilding("Building", SpawnPoint());
+            Selection.activeGameObject = b.gameObject;
+        }
+
+        [MenuItem(Root + "Add Level Above", false, 20)]
+        static void AddAbove() => Selection.activeGameObject = LevelOps.AddLevel(LevelOps.FindBuilding(), true).gameObject;
+
+        [MenuItem(Root + "Add Basement", false, 21)]
+        static void AddBasement() => Selection.activeGameObject = LevelOps.AddLevel(LevelOps.FindBuilding(), false).gameObject;
+
+        [MenuItem(Root + "Add Level Above", true)]
+        [MenuItem(Root + "Add Basement", true)]
+        static bool HasBuilding() => LevelOps.FindBuilding() != null;
+
+        [MenuItem(Root + "Move Selection To Active Level", false, 22)]
+        static void MoveToActiveLevel()
+        {
+            var b = LevelOps.FindBuilding();
+            var level = b != null ? b.ActiveLevel : null;
+            if (level == null) return;
+            int n = LevelOps.MoveToLevel(Selection.transforms, level);
+            Debug.Log($"[Basic Builder] Moved {n} object(s) to {b.name} / {level.name}.");
+        }
+
+        [MenuItem(Root + "Move Selection To Active Level", true)]
+        static bool CanMoveToActiveLevel()
+        {
+            var b = LevelOps.FindBuilding();
+            return b != null && b.ActiveLevel != null && Selection.transforms.Length > 0;
+        }
+
+        [MenuItem(Root + "Draw Walls", false, 30)]
+        static void DrawWalls() => DrawTool.Activate(DrawTool.Mode.Walls);
+
+        [MenuItem(Root + "Draw Floor", false, 31)]
+        static void DrawFloor() => DrawTool.Activate(DrawTool.Mode.Floor);
+
+        [MenuItem(Root + "Place Openings", false, 32)]
+        static void PlaceOpenings() => PlaceOpeningsTool.Activate();
+
+        [MenuItem("GameObject/Basic Builder/Wall", false, 11)]
+        static void CreateWall(MenuCommand cmd)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
+            var w = PartOps.CreateWall(new[] { new PlanPoint(c.x - 2f, c.z), new PlanPoint(c.x + 2f, c.z) }, false, parent, BuilderSettings.instance.wallThickness);
+            Selection.activeGameObject = w.gameObject;
+        }
+
+        [MenuItem("GameObject/Basic Builder/Floor", false, 12)]
+        static void CreateFloor(MenuCommand cmd)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
+            var f = PartOps.CreateFloor(new[]
+            {
+                new PlanPoint(c.x + 2f, c.z - 2f), new PlanPoint(c.x + 2f, c.z + 2f), new PlanPoint(c.x - 2f, c.z + 2f), new PlanPoint(c.x - 2f, c.z - 2f),
+            }, parent);
+            Selection.activeGameObject = f.gameObject;
+        }
+
+        [MenuItem(Root + "Bake Selection", false, 50)]
+        static void BakeSelection() => BakeOps.BakeWithConfirm(Selection.gameObjects);
+
+        [MenuItem(Root + "Bake Selection", true)]
+        static bool CanBakeSelection() => Selection.gameObjects.Length > 0;
+
+        [MenuItem(Root + "Bake Building", false, 51)]
+        static void BakeBuilding()
+        {
+            var b = LevelOps.FindBuilding();
+            if (b != null) BakeOps.BakeWithConfirm(new[] { b.gameObject });
+        }
+
+        [MenuItem(Root + "Bake Building", true)]
+        static bool CanBakeBuilding() => LevelOps.FindBuilding() != null;
+
+        [MenuItem(Root + "Rebuild All", false, 52)]
+        static void RebuildAll()
+        {
+            var stage = UnityEditor.SceneManagement.StageUtility.GetCurrentStageHandle();
+            foreach (var w in stage.FindComponentsOfType<BuilderWall>()) BuilderSystem.Refresh(w, true);
+            foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) BuilderSystem.Refresh(f, true);
+        }
+
+        [MenuItem(Root + "Texel Density Checker", false, 40)]
+        static void ToggleChecker() => TexelChecker.Enabled = !TexelChecker.Enabled;
+
+        [MenuItem(Root + "Texel Density Checker", true)]
+        static bool ToggleCheckerValidate()
+        {
+            Menu.SetChecked(Root + "Texel Density Checker", TexelChecker.Enabled);
+            return true;
+        }
+
+        [MenuItem(Root + "Create UV Test Scene", false, 60)]
+        static void CreateTestScene() => UvTestScene.Create();
+
+        [MenuItem(Root + "Settings...", false, 100)]
+        static void OpenSettings() => SettingsService.OpenProjectSettings(BuilderSettingsProvider.Path);
+
+        /// <summary>The Scene view's pivot, on the ground and snapped to the grid.</summary>
+        static Vector3 SpawnPoint()
+        {
+            var view = SceneView.lastActiveSceneView;
+            Vector3 p = view != null ? view.pivot : Vector3.zero;
+            float g = BuilderSettings.instance.SafeGrid;
+            return new Vector3(Mathf.Round(p.x / g) * g, 0f, Mathf.Round(p.z / g) * g);
+        }
+    }
+}

@@ -1,0 +1,168 @@
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// Collects quads (and the few triangles that cannot be quads) with metric UVs, then writes a Unity mesh.
+    /// Each quad becomes two triangles that share the a-c diagonal, so the quad layout survives export
+    /// (Blender: Tris to Quads). UVs are stored in metres and turned into texture UVs per submesh
+    /// (<see cref="SurfaceUv"/>), which keeps the texel density the same on every face.
+    /// </summary>
+    internal sealed class MeshBuilder
+    {
+        readonly List<Vector3> positions = new List<Vector3>();
+        readonly List<Vector3> normals = new List<Vector3>();
+        readonly List<Vector2> uvs = new List<Vector2>();
+        readonly List<List<int>> triangles = new List<List<int>>();
+
+        /// <summary>Number of quads added.</summary>
+        public int QuadCount { get; private set; }
+
+        /// <summary>Number of single triangles added (not part of a quad).</summary>
+        public int TriangleCount { get; private set; }
+
+        public int VertexCount => positions.Count;
+        public int SubmeshCount => triangles.Count;
+
+        public Vector3 Position(int i) => positions[i];
+        public Vector2 Uv(int i) => uvs[i];
+        public Vector3 Normal(int i) => normals[i];
+
+        /// <summary>Moves submesh i into submesh map[i] (to merge slots that use the same material).</summary>
+        public void RemapSubmeshes(IReadOnlyList<int> map, int count)
+        {
+            var merged = new List<List<int>>();
+            for (int i = 0; i < count; i++) merged.Add(new List<int>());
+            for (int s = 0; s < triangles.Count; s++)
+            {
+                int to = s < map.Count ? map[s] : 0;
+                merged[Mathf.Clamp(to, 0, count - 1)].AddRange(triangles[s]);
+            }
+            triangles.Clear();
+            triangles.AddRange(merged);
+        }
+
+        /// <summary>Adds a vertex. <paramref name="uvMetres"/> is the surface position in metres.</summary>
+        public int AddVertex(Vector3 position, Vector3 normal, Vector2 uvMetres)
+        {
+            positions.Add(position);
+            normals.Add(normal);
+            uvs.Add(uvMetres);
+            return positions.Count - 1;
+        }
+
+        List<int> Sub(int submesh)
+        {
+            if (submesh < 0) throw new ArgumentOutOfRangeException(nameof(submesh));
+            while (triangles.Count <= submesh) triangles.Add(new List<int>());
+            return triangles[submesh];
+        }
+
+        /// <summary>Makes sure the mesh has at least this many submeshes (empty ones are allowed).</summary>
+        public void EnsureSubmeshes(int count) { if (count > 0) Sub(count - 1); }
+
+        /// <summary>
+        /// Adds the quad a-b-c-d. Corners go clockwise seen from the front (Unity's winding).
+        /// A quad with two equal corners is added as a triangle; a quad with no area is skipped.
+        /// </summary>
+        public void AddQuad(int a, int b, int c, int d, int submesh)
+        {
+            bool ab = Same(a, b), bc = Same(b, c), cd = Same(c, d), da = Same(d, a);
+            int collapsed = (ab ? 1 : 0) + (bc ? 1 : 0) + (cd ? 1 : 0) + (da ? 1 : 0);
+            if (collapsed >= 2) return;
+            if (collapsed == 1)
+            {
+                if (ab) AddTriangle(a, c, d, submesh);
+                else if (bc) AddTriangle(a, b, d, submesh);
+                else if (cd) AddTriangle(a, b, c, submesh);
+                else AddTriangle(a, b, c, submesh);
+                return;
+            }
+            var t = Sub(submesh);
+            t.Add(a); t.Add(b); t.Add(c);
+            t.Add(a); t.Add(c); t.Add(d);
+            QuadCount++;
+        }
+
+        /// <summary>Adds a triangle (clockwise seen from the front). Triangles with no area are skipped.</summary>
+        public void AddTriangle(int a, int b, int c, int submesh)
+        {
+            Vector3 n = Vector3.Cross(positions[b] - positions[a], positions[c] - positions[a]);
+            if (n.sqrMagnitude < 1e-14f) return;
+            var t = Sub(submesh);
+            t.Add(a); t.Add(b); t.Add(c);
+            TriangleCount++;
+        }
+
+        bool Same(int a, int b) => a == b || (positions[a] - positions[b]).sqrMagnitude < 1e-12f;
+
+        /// <summary>
+        /// Writes the mesh. <paramref name="surfaces"/> gives the UV mapping per submesh (missing entries are metric).
+        /// A vertex used by submeshes with different mappings is split.
+        /// </summary>
+        public Mesh ToMesh(string name, IReadOnlyList<SurfaceUv> surfaces, bool lightmapUvs, Mesh reuse = null)
+        {
+            var outPos = new List<Vector3>(positions.Count);
+            var outNrm = new List<Vector3>(positions.Count);
+            var outUv = new List<Vector2>(positions.Count);
+            var remap = new Dictionary<long, int>(positions.Count);
+            var outTris = new List<int>[triangles.Count];
+            for (int s = 0; s < triangles.Count; s++)
+            {
+                var map = surfaces != null && s < surfaces.Count ? surfaces[s] : SurfaceUv.Metric;
+                var src = triangles[s];
+                var dst = new List<int>(src.Count);
+                foreach (int v in src)
+                {
+                    long key = ((long)s << 32) | (uint)v;
+                    if (!remap.TryGetValue(key, out int o))
+                    {
+                        o = outPos.Count;
+                        outPos.Add(positions[v]);
+                        outNrm.Add(normals[v]);
+                        outUv.Add(map.Apply(uvs[v]));
+                        remap.Add(key, o);
+                    }
+                    dst.Add(o);
+                }
+                outTris[s] = dst;
+            }
+
+            var mesh = reuse != null ? reuse : new Mesh();
+            mesh.Clear();
+            mesh.name = name;
+            mesh.indexFormat = outPos.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
+            mesh.SetVertices(outPos);
+            mesh.SetNormals(outNrm);
+            mesh.SetUVs(0, outUv);
+            mesh.subMeshCount = Math.Max(1, outTris.Length);
+            for (int s = 0; s < outTris.Length; s++) mesh.SetTriangles(outTris[s], s, false);
+            mesh.RecalculateBounds();
+            if (outPos.Count > 0)
+            {
+                mesh.RecalculateTangents();
+                if (lightmapUvs) GenerateLightmapUvs(mesh);
+            }
+            return mesh;
+        }
+
+        static void GenerateLightmapUvs(Mesh mesh)
+        {
+            try
+            {
+                var settings = new UnwrapParam();
+                UnwrapParam.SetDefaults(out settings);
+                settings.hardAngle = 88f;
+                Unwrapping.GenerateSecondaryUVSet(mesh, settings);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[Basic Builder] Lightmap UVs could not be generated for " + mesh.name + ": " + e.Message);
+            }
+        }
+    }
+}

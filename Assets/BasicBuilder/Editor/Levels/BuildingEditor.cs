@@ -1,0 +1,144 @@
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    [CustomEditor(typeof(Building))]
+    internal sealed class BuildingEditor : Editor
+    {
+        static readonly string[] VisibilityLabels = { "All Levels", "Active Only", "Active & Below" };
+
+        public override void OnInspectorGUI()
+        {
+            var b = (Building)target;
+            serializedObject.Update();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultLevelHeight"), new GUIContent("New Level Height (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultSlabThickness"), new GUIContent("New Slab Thickness (m)"));
+            serializedObject.ApplyModifiedProperties();
+
+            if (targets.Length > 1) return;
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Levels", EditorStyles.boldLabel);
+            var levels = b.GetLevels();
+            var active = b.ActiveLevel;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(22);
+                GUILayout.Label("Name", EditorStyles.miniLabel);
+                GUILayout.Label("Height", EditorStyles.miniLabel, GUILayout.Width(56));
+                GUILayout.Label("Slab", EditorStyles.miniLabel, GUILayout.Width(48));
+                GUILayout.Label("Floor at", EditorStyles.miniLabel, GUILayout.Width(64));
+                GUILayout.Space(48);
+            }
+            for (int i = levels.Count - 1; i >= 0; i--)
+            {
+                var l = levels[i];
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    bool isActive = l == active;
+                    if (GUILayout.Toggle(isActive, GUIContent.none, EditorStyles.radioButton, GUILayout.Width(18)) && !isActive)
+                        LevelOps.SetActive(b, l);
+                    GUILayout.Label(l.name, isActive ? EditorStyles.boldLabel : EditorStyles.label);
+
+                    EditorGUI.BeginChangeCheck();
+                    float h = EditorGUILayout.DelayedFloatField(l.height, GUILayout.Width(56));
+                    float slab = EditorGUILayout.DelayedFloatField(l.slabThickness, GUILayout.Width(48));
+                    if (EditorGUI.EndChangeCheck())
+                    {
+                        Undo.RecordObject(l, "Change Level");
+                        l.height = Mathf.Max(0.5f, h);
+                        l.slabThickness = Mathf.Max(0f, slab);
+                        LevelOps.Restack(b);
+                    }
+                    if (l.autoElevation) GUILayout.Label($"{l.elevation:+0.00;-0.00;0.00} m", GUILayout.Width(64));
+                    else
+                    {
+                        EditorGUI.BeginChangeCheck();
+                        float e = EditorGUILayout.DelayedFloatField(l.elevation, GUILayout.Width(64));
+                        if (EditorGUI.EndChangeCheck())
+                        {
+                            Undo.RecordObject(l, "Change Level");
+                            l.elevation = e;
+                            LevelOps.Restack(b);
+                        }
+                    }
+                    if (GUILayout.Button("Select", EditorStyles.miniButton, GUILayout.Width(48))) Selection.activeGameObject = l.gameObject;
+                }
+            }
+
+            EditorGUILayout.Space(4);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button("Add Level Above")) Selection.activeGameObject = LevelOps.AddLevel(b, true).gameObject;
+                if (GUILayout.Button("Add Basement")) Selection.activeGameObject = LevelOps.AddLevel(b, false).gameObject;
+                using (new EditorGUI.DisabledScope(active == null || levels.Count <= 1))
+                    if (GUILayout.Button("Remove Active Level") && ConfirmRemove(active))
+                    {
+                        LevelOps.RemoveLevel(active);
+                        GUIUtility.ExitGUI();
+                    }
+            }
+
+            EditorGUILayout.Space();
+            EditorGUILayout.LabelField("Scene View", EditorStyles.boldLabel);
+            var vis = LevelOps.GetVisibility(b);
+            int nv = GUILayout.Toolbar((int)vis, VisibilityLabels);
+            if (nv != (int)vis) LevelOps.ApplyVisibility(b, (LevelVisibility)nv);
+            EditorGUILayout.HelpBox("Levels stack automatically: changing a level's height moves every level above it, with everything on it. " +
+                "Put parts under a level (or use Tools > Basic Builder > Move Selection To Active Level).", MessageType.None);
+        }
+
+        internal static bool ConfirmRemove(BuildingLevel l)
+        {
+            int parts = l.transform.childCount;
+            string msg = parts > 0 ? $"Remove '{l.name}' and the {parts} object(s) on it? (Undo brings them back.)" : $"Remove '{l.name}'?";
+            return EditorUtility.DisplayDialog("Remove Level", msg, "Remove", "Cancel");
+        }
+    }
+
+    [CustomEditor(typeof(BuildingLevel)), CanEditMultipleObjects]
+    internal sealed class BuildingLevelEditor : Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            serializedObject.Update();
+            var l = (BuildingLevel)target;
+            using (new EditorGUI.DisabledScope(true))
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("index"));
+            EditorGUI.BeginChangeCheck();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("height"), new GUIContent("Height (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("slabThickness"), new GUIContent("Slab Thickness (m)"));
+            var auto = serializedObject.FindProperty("autoElevation");
+            EditorGUILayout.PropertyField(auto);
+            using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("elevation"), new GUIContent("Floor Level (m)"));
+            if (EditorGUI.EndChangeCheck())
+            {
+                serializedObject.ApplyModifiedProperties();
+                foreach (var t in targets)
+                {
+                    var lv = (BuildingLevel)t;
+                    lv.height = Mathf.Max(0.5f, lv.height);
+                    lv.slabThickness = Mathf.Max(0f, lv.slabThickness);
+                    LevelOps.Restack(lv.Building);
+                }
+            }
+            if (targets.Length > 1) return;
+
+            EditorGUILayout.LabelField("Room Height", $"{LevelOps.ClearHeight(l):0.00} m (up to the next slab)");
+            var b = l.Building;
+            if (b == null)
+            {
+                EditorGUILayout.HelpBox("A level must be a direct child of a Building.", MessageType.Warning);
+                return;
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                using (new EditorGUI.DisabledScope(b.ActiveLevel == l))
+                    if (GUILayout.Button("Set Active")) LevelOps.SetActive(b, l);
+                if (GUILayout.Button("Select Building")) Selection.activeGameObject = b.gameObject;
+            }
+        }
+    }
+}

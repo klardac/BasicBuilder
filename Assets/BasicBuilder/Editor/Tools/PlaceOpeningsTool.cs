@@ -1,0 +1,207 @@
+using UnityEditor;
+using UnityEditor.EditorTools;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// Scene view tool: click on a Basic Builder wall to add an opening there — a plain hole, or a window /
+    /// door prefab. The opening is put under the wall, centred in its thickness and facing the clicked side;
+    /// a door stands on the wall's bottom, a window gets the sill height.
+    /// </summary>
+    [EditorTool("Place Openings")]
+    internal sealed class PlaceOpeningsTool : EditorTool
+    {
+        const string P = "BasicBuilder.Place.";
+        static GUIContent icon;
+        Rect panel;
+
+        struct Hover
+        {
+            public bool valid;
+            public BuilderWall wall;
+            public BuilderSystem.WallInfo info;
+            public float s, y;
+            public int side;
+        }
+
+        Hover hover;
+
+        public override GUIContent toolbarIcon =>
+            icon ??= new GUIContent(EditorGUIUtility.IconContent("d_Prefab Icon").image, "Place Openings (Basic Builder)\nClick on a wall to add a window, door or niche.");
+
+        static GameObject Prefab
+        {
+            get
+            {
+                string guid = EditorPrefs.GetString(P + "Prefab", "");
+                return string.IsNullOrEmpty(guid) ? null : AssetDatabase.LoadAssetAtPath<GameObject>(AssetDatabase.GUIDToAssetPath(guid));
+            }
+            set => EditorPrefs.SetString(P + "Prefab", value != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)) : "");
+        }
+
+        static OpeningKind Kind { get => (OpeningKind)EditorPrefs.GetInt(P + "Kind", 0); set => EditorPrefs.SetInt(P + "Kind", (int)value); }
+        static OpeningShape Shape { get => (OpeningShape)EditorPrefs.GetInt(P + "Shape", 0); set => EditorPrefs.SetInt(P + "Shape", (int)value); }
+        static float Width { get => EditorPrefs.GetFloat(P + "Width", 1.2f); set => EditorPrefs.SetFloat(P + "Width", Mathf.Max(0.1f, value)); }
+        static float Height { get => EditorPrefs.GetFloat(P + "Height", 1.4f); set => EditorPrefs.SetFloat(P + "Height", Mathf.Max(0.1f, value)); }
+        static float Sill { get => EditorPrefs.GetFloat(P + "Sill", 0.9f); set => EditorPrefs.SetFloat(P + "Sill", Mathf.Max(0f, value)); }
+        static float Step { get => EditorPrefs.GetFloat(P + "Step", 0.25f); set => EditorPrefs.SetFloat(P + "Step", Mathf.Max(0f, value)); }
+
+        public static void Activate()
+        {
+            if (Selection.activeObject is GameObject go && EditorUtility.IsPersistent(go)) Prefab = go;
+            ToolManager.SetActiveTool<PlaceOpeningsTool>();
+            SceneView.lastActiveSceneView?.Focus();
+        }
+
+        public override void OnToolGUI(EditorWindow window)
+        {
+            if (!(window is SceneView view)) return;
+            var e = Event.current;
+            DrawPanel(view);
+            int id = GUIUtility.GetControlID(FocusType.Passive);
+            if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(id);
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { ToolManager.RestorePreviousPersistentTool(); e.Use(); return; }
+
+            if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
+            {
+                hover.valid = !e.alt && !panel.Contains(e.mousePosition) && PickWall(HandleUtility.GUIPointToWorldRay(e.mousePosition), out hover);
+                if (e.type != EventType.MouseDown) view.Repaint();
+            }
+            if (!hover.valid) return;
+
+            Pose(hover, out float s, out float v0, out float w, out float h);
+            if (e.type == EventType.Repaint) Preview(hover, s, v0, w, h);
+            if (e.type == EventType.MouseDown && e.button == 0 && !e.alt)
+            {
+                Place(hover, s, v0);
+                GUIUtility.hotControl = 0;
+                e.Use();
+            }
+        }
+
+        void DrawPanel(SceneView view)
+        {
+            Handles.BeginGUI();
+            panel = new Rect(10, view.position.height - 210, 300, 178);
+            GUILayout.BeginArea(panel, EditorStyles.helpBox);
+            GUILayout.Label("Place Openings", EditorStyles.boldLabel);
+            Prefab = (GameObject)EditorGUILayout.ObjectField("Prefab (optional)", Prefab, typeof(GameObject), false);
+            var preset = Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
+            using (new EditorGUI.DisabledScope(preset != null))
+            {
+                Kind = (OpeningKind)EditorGUILayout.EnumPopup("Kind", Kind);
+                Shape = (OpeningShape)EditorGUILayout.EnumPopup("Shape", Shape);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUIUtility.labelWidth = 50;
+                    Width = EditorGUILayout.FloatField("Width", Width);
+                    Height = EditorGUILayout.FloatField("Height", Height);
+                    EditorGUIUtility.labelWidth = 0;
+                }
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUIUtility.labelWidth = 50;
+                Sill = EditorGUILayout.FloatField("Sill", Sill);
+                Step = EditorGUILayout.FloatField("Step", Step);
+                EditorGUIUtility.labelWidth = 0;
+            }
+            GUILayout.Label("Click a wall: place   Esc: exit   (Step: snap along the wall, 0 = off)", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.EndArea();
+            Handles.EndGUI();
+        }
+
+        static bool PickWall(Ray worldRay, out Hover h)
+        {
+            h = default;
+            float best = float.MaxValue;
+            foreach (var w in UnityEditor.SceneManagement.StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>())
+            {
+                if (w.points.Count < 2 || !w.isActiveAndEnabled) continue;
+                var info = BuilderSystem.Describe(w);
+                var t = w.transform;
+                var ray = new Ray(t.InverseTransformPoint(worldRay.origin), t.InverseTransformDirection(worldRay.direction));
+                if (!info.path.Raycast(ray, info.XFront, info.XBack, info.Bottom, info.Top, out float s, out float y, out int side, out float dist)) continue;
+                float worldDist = (t.TransformPoint(ray.GetPoint(dist)) - worldRay.origin).magnitude;
+                if (worldDist >= best) continue;
+                best = worldDist;
+                h = new Hover { valid = true, wall = w, info = info, s = s, y = y, side = side };
+            }
+            return h.valid;
+        }
+
+        static void Settings(out OpeningKind kind, out OpeningShape shape, out float w, out float h)
+        {
+            var preset = Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
+            if (preset != null) { kind = preset.kind; shape = preset.shape; w = preset.width; h = preset.height; }
+            else { kind = Kind; shape = Shape; w = Width; h = Height; }
+        }
+
+        static void Pose(Hover hv, out float s, out float v0, out float w, out float h)
+        {
+            Settings(out var kind, out _, out w, out h);
+            s = hv.s;
+            if (Step > 0f) s = Mathf.Round(s / Step) * Step;
+            float L = hv.info.path.Length;
+            if (!hv.info.path.closed) s = Mathf.Clamp(s, w * 0.5f + 0.03f, Mathf.Max(w * 0.5f + 0.03f, L - w * 0.5f - 0.03f));
+            v0 = kind == OpeningKind.Door ? hv.info.Bottom : kind == OpeningKind.Window ? hv.info.Bottom + Sill : hv.y - h * 0.5f;
+        }
+
+        static void Preview(Hover hv, float s, float v0, float w, float h)
+        {
+            var path = hv.info.path;
+            float x = hv.side > 0 ? hv.info.XFront : hv.info.XBack;
+            var pts = new[]
+            {
+                path.Position(s - w * 0.5f, x, v0), path.Position(s + w * 0.5f, x, v0),
+                path.Position(s + w * 0.5f, x, v0 + h), path.Position(s - w * 0.5f, x, v0 + h), path.Position(s - w * 0.5f, x, v0),
+            };
+            using (new Handles.DrawingScope(new Color(0.3f, 1f, 0.45f, 1f), hv.wall.transform.localToWorldMatrix))
+            {
+                Handles.DrawAAPolyLine(3f, pts);
+                Handles.Label(pts[3], $" {w:0.00} x {h:0.00} m", EditorStyles.whiteMiniLabel);
+            }
+        }
+
+        static void Place(Hover hv, float s, float v0)
+        {
+            Settings(out var kind, out var shape, out float w, out float h);
+            var wall = hv.wall;
+            var prefab = Prefab;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            GameObject go;
+            if (prefab != null)
+            {
+                go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, wall.gameObject.scene);
+                Undo.RegisterCreatedObjectUndo(go, "Place Opening");
+                OpeningOps.DisableBasicCutter(go);
+            }
+            else
+            {
+                go = new GameObject(kind == OpeningKind.Door ? "Door" : kind == OpeningKind.Niche ? "Niche" : "Window");
+                Undo.RegisterCreatedObjectUndo(go, "Place Opening");
+            }
+            Undo.SetTransformParent(go.transform, wall.transform, "Place Opening");
+            var o = go.GetComponent<BuilderOpening>();
+            if (o == null)
+            {
+                o = Undo.AddComponent<BuilderOpening>(go);
+                o.kind = kind;
+                o.shape = shape;
+                o.width = w;
+                o.height = h;
+                if (prefab != null) OpeningOps.FitToModel(o);
+            }
+            Undo.RecordObject(o, "Place Opening");
+            o.faceBack = hv.side < 0;
+            float y = kind == OpeningKind.Door ? hv.info.Bottom - o.holeOffset.y : v0 - o.holeOffset.y;
+            go.transform.position = wall.transform.TransformPoint(hv.info.path.Position(s, hv.info.spec.offset, y));
+            BuilderSystem.Refresh(wall);
+            Undo.SetCurrentGroupName("Place Opening");
+            Undo.CollapseUndoOperations(group);
+            Selection.activeGameObject = go;
+        }
+    }
+}
