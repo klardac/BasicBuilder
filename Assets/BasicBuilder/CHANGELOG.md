@@ -2,6 +2,21 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.2.0] - 2026-12-09
+
+### Added
+- Library (`Tools > Basic Builder > Library`, toolbar **Library**): installed into `Assets/Basic Builder Library` on
+  first use, for the project's render pipeline (Built-in, URP, HDRP).
+  - 36 materials with procedural 2K textures (512 px/m, 4 m repeats) and normal maps: floor tiles, oak, walnut,
+    herringbone and basket-weave parquet, white and black marble, concrete floor; wall tiles, subway tiles, red and
+    buff brick, formwork concrete, drywall, wood cladding, adobe, painted walls (tint the base colour); clay roof
+    tiles, corrugated metal, metal roof tiles, standing seam, slate; frames, doors, stone trim and glass.
+  - 24 windows, doors and niches as prefabs and styles, varied by shape, trim, sill and model: casement, Georgian,
+    picture, slim, ribbon, floor-to-ceiling, transom, cottage, stone surround, arched, round, bathroom windows;
+    front, arched, interior, glass, French, patio and garage doors, doorways and passages; niches.
+- Drop a window or door prefab on a wall in the Scene view: it becomes that wall's opening, windows at their place
+  height (`BuilderOpening.placeHeight`). The Place Openings tool takes them too.
+
 ## [2.1.0] - 2026-12-09
 
 ### Added

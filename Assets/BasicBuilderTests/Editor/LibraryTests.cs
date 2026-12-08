@@ -1,0 +1,145 @@
+using System.Collections.Generic;
+using System.Linq;
+using BasicBuilder.EditorTools;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.Tests
+{
+    /// <summary>The library: tiling 2K textures, materials, styles, prefabs, icons and dropping a prefab on a wall.</summary>
+    public class LibraryTests
+    {
+        const string Folder = "Assets/__BBLibraryTest";
+        static bool installed;
+        readonly List<Object> created = new List<Object>();
+
+        [OneTimeSetUp]
+        public void Install()
+        {
+            Library.Install(Folder, false);
+            installed = true;
+        }
+
+        [OneTimeTearDown]
+        public void Remove()
+        {
+            if (installed) AssetDatabase.DeleteAsset(Folder);
+            installed = false;
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var o in created) if (o != null) Object.DestroyImmediate(o);
+            created.Clear();
+        }
+
+        static Material Mat(string name) => AssetDatabase.LoadAssetAtPath<Material>($"{Folder}/Materials/{name}.mat");
+
+        [Test]
+        public void EveryMaterial_IsMade_WithA2KTextureAtTheTexelDensity()
+        {
+            foreach (var d in Library.Materials)
+            {
+                var m = Mat(d.name);
+                Assert.IsNotNull(m, d.name);
+                if (d.surface == null && d.sharesTexture == null) continue;
+                var t = m.mainTexture as Texture2D;
+                Assert.IsNotNull(t, d.name + " has no texture");
+                Assert.LessOrEqual(Mathf.Max(t.width, t.height), 2048, d.name);
+                var s = d.surface ?? Library.Materials.First(x => x.name == d.sharesTexture).surface;
+                Assert.AreEqual(Mathf.RoundToInt(s.width * 512f), t.width, d.name + ": the texture's width sets its size in metres");
+                var normal = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Folder}/Textures/{(d.surface != null ? d.name : d.sharesTexture)} Normal.png");
+                Assert.IsNotNull(normal, d.name);
+                Assert.AreEqual(TextureImporterType.NormalMap, ((TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(normal))).textureType);
+            }
+        }
+
+        [Test]
+        public void Textures_Tile_WithoutSeams()
+        {
+            // every surface repeats exactly: a point and the same point one repeat over look the same
+            foreach (var d in Library.Materials.Where(x => x.surface != null))
+            {
+                var s = d.surface;
+                var c = new LibraryTextures.Ctx { W = s.width, H = s.height, seed = 5 };
+                var rnd = new System.Random(1);
+                for (int i = 0; i < 400; i++)
+                {
+                    float x = (float)rnd.NextDouble() * s.width, y = (float)rnd.NextDouble() * s.height;
+                    var a = s.at(c, x, y);
+                    foreach (var (dx, dy) in new[] { (s.width, 0f), (0f, s.height) })
+                    {
+                        var b = s.at(c, x + dx, y + dy);
+                        float diff = Mathf.Abs(a.c.r - b.c.r) + Mathf.Abs(a.c.g - b.c.g) + Mathf.Abs(a.c.b - b.c.b);
+                        Assert.Less(diff, 0.03f, $"{d.name} does not repeat at ({x:0.###}, {y:0.###}) + ({dx}, {dy})");
+                        Assert.AreEqual(a.h, b.h, 2e-4f, $"{d.name}: height does not repeat at ({x:0.###}, {y:0.###}) + ({dx}, {dy})");
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void Glass_IsSeeThrough()
+        {
+            var g = Mat("Glass");
+            Assert.Less(g.GetColor(g.HasProperty("_BaseColor") ? "_BaseColor" : "_Color").a, 0.5f);
+            if (g.HasProperty("_Surface") || g.HasProperty("_Mode")) Assert.GreaterOrEqual(g.renderQueue, 3000);
+        }
+
+        [Test]
+        public void EveryOpening_HasAStyleAndAPrefab()
+        {
+            foreach (var d in Library.Openings)
+            {
+                var s = Library.Style(d.name, Folder);
+                Assert.IsNotNull(s, d.name);
+                var p = Library.Prefab(d.name, Folder);
+                Assert.IsNotNull(p, d.name);
+                var o = p.GetComponent<BuilderOpening>();
+                Assert.IsNotNull(o, d.name);
+                Assert.AreEqual(s.kind, o.kind, d.name);
+                Assert.AreEqual(s.width, o.width, 1e-5f, d.name);
+                Assert.AreEqual(s.model == StyleModel.Generated, p.GetComponent<BuilderOpeningModel>() != null, d.name);
+                if (s.trim) Assert.IsNotNull(o.trimMaterial, d.name);
+            }
+        }
+
+        [Test]
+        public void DroppedPrefab_BecomesTheWallsOpening()
+        {
+            var b = LevelOps.CreateBuilding("Library Test", Vector3.zero);
+            created.Add(b.gameObject);
+            var g = b.GetLevels()[0];
+            g.height = 3f;
+            LevelOps.Restack(b);
+            var w = PartOps.CreateWall(new[] { new PlanPoint(new Vector2(0, 0)), new PlanPoint(new Vector2(6, 0)) }, false, g.transform, 0.25f);
+            BuilderSystem.Refresh(w, true);
+            int whole = w.GetComponent<MeshFilter>().sharedMesh.triangles.Length;
+
+            var prefab = Library.Prefab("Casement Window", Folder);
+            Assert.IsTrue(PlaceOpeningsTool.PickWall(new Ray(new Vector3(3f, 1.5f, -5f), Vector3.forward), out var hover));
+            var go = OpeningDrop.Place(prefab, hover);
+            Assert.AreSame(w.transform, go.transform.parent);
+            var o = go.GetComponent<BuilderOpening>();
+            Assert.AreSame(w, o.Wall);
+            BuilderSystem.Refresh(w, true);
+            Assert.AreNotEqual(whole, w.GetComponent<MeshFilter>().sharedMesh.triangles.Length, "the window cuts the wall");
+            var spec = BuilderSystem.OpeningSpecOf(o, w, BuilderSystem.Describe(w));
+            Assert.AreEqual(o.placeHeight, spec.v0 - BuilderSystem.Describe(w).Bottom, 1e-3f, "at its place height");
+            Assert.AreEqual(3f, (spec.s0 + spec.s1) * 0.5f, 0.05f, "where it was dropped");
+            Assert.IsNotNull(go.GetComponent<MeshFilter>().sharedMesh, "its window model is built");
+        }
+
+        [Test]
+        public void Icon_IsRendered()
+        {
+            LibraryIcons.Render(Folder, "Casement Window", Library.Prefab("Casement Window", Folder));
+            AssetDatabase.Refresh();
+            var icon = AssetDatabase.LoadAssetAtPath<Texture2D>($"{Folder}/Icons/Casement Window.png");
+            Assert.IsNotNull(icon);
+            Assert.AreEqual(LibraryIcons.Width, icon.width);
+        }
+    }
+}

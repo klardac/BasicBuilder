@@ -1,4 +1,4 @@
-# Basic Builder 2.1.0
+# Basic Builder 2.2.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -139,6 +139,19 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## Kütüphane (hazır materyaller, pencere ve kapılar)
+
+- `Tools > Basic Builder > Library` ya da araç çubuğundaki **Library**. İlk açılışta **Install Library** her şeyi
+  `Assets/Basic Builder Library` içine, projenin render pipeline'ına (Built-in / URP / HDRP) uygun üretir.
+- **Materyaller** (2K doku + normal map, 512 px/m, 4 m'de bir tekrar): zemin (fayans, parke tipleri, mermer, beton),
+  duvar (fayans, tuğla, beton, alçıpan, ahşap, kerpiç, boya), çatı (kiremit, sac, metal kiremit, kenet, arduvaz),
+  pencere/kapı (kasa, kapı kanadı, taş söve, cam). Boyalı duvarlarda Base Color değiştirilerek renk verilir.
+  Materyali sahnedeki yüzeye ya da inspector'daki alana sürükle.
+- **Pencere, kapı, niş** (prefab + stil): farklı biçim, pervaz, denizlik ve modellerle 24 tip. Kütüphaneden ya da
+  Project penceresinden bir duvara sürükle: o duvarın açıklığı olur (pencere kendi yüksekliğinde, kapı zeminde).
+  Tıklayınca Place Openings aracıyla yerleştirilir; Styles penceresinde de görünürler.
+- **Update Library** her şeyi yeniden üretir (kütüphane dosyalarındaki değişiklikler gider; kendi kopyanı yap).
 
 ## Boolean Cutter
 

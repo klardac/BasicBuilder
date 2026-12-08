@@ -16,7 +16,7 @@ namespace BasicBuilder.EditorTools
         static GUIContent icon;
         Rect panel;
 
-        struct Hover
+        internal struct Hover
         {
             public bool valid;
             public BuilderWall wall;
@@ -61,6 +61,15 @@ namespace BasicBuilder.EditorTools
         public static void Use(OpeningStyle style)
         {
             Style = style;
+            ToolManager.SetActiveTool<PlaceOpeningsTool>();
+            SceneView.lastActiveSceneView?.Focus();
+        }
+
+        /// <summary>Starts the tool with an opening prefab (a library window or door).</summary>
+        public static void Use(GameObject prefab)
+        {
+            Style = null;
+            Prefab = prefab;
             ToolManager.SetActiveTool<PlaceOpeningsTool>();
             SceneView.lastActiveSceneView?.Focus();
         }
@@ -145,7 +154,7 @@ namespace BasicBuilder.EditorTools
             Handles.EndGUI();
         }
 
-        static bool PickWall(Ray worldRay, out Hover h)
+        internal static bool PickWall(Ray worldRay, out Hover h)
         {
             h = default;
             float best = float.MaxValue;
@@ -180,7 +189,8 @@ namespace BasicBuilder.EditorTools
             if (Step > 0f) s = Mathf.Round(s / Step) * Step;
             float L = hv.info.path.Length;
             if (!hv.info.path.closed) s = Mathf.Clamp(s, w * 0.5f + 0.03f, Mathf.Max(w * 0.5f + 0.03f, L - w * 0.5f - 0.03f));
-            float sill = Style != null ? Style.sillHeight : Sill;
+            var preset = Style == null && Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
+            float sill = Style != null ? Style.sillHeight : preset != null ? preset.placeHeight : Sill;
             v0 = kind == OpeningKind.Door ? hv.info.Bottom : kind == OpeningKind.Window ? hv.info.Bottom + sill : hv.y - h * 0.5f;
         }
 

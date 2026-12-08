@@ -59,6 +59,9 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Position of the hole relative to this object (x along the wall, y up). Set by Fit To Model.")]
         internal Vector2 holeOffset;
 
+        [SerializeField, Min(0f), Tooltip("Window: height of the hole's bottom above the wall's bottom when it is dropped onto a wall from the Project window or the Library.")]
+        internal float placeHeight = 0.9f;
+
         [SerializeField, Tooltip("Keep the opening on the wall: centred in its thickness, facing out, inside the wall.")]
         internal bool snapToWall = true;
 

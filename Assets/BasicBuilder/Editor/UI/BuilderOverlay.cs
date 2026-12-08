@@ -17,7 +17,7 @@ namespace BasicBuilder.EditorTools
 
         BuilderOverlay() : base(
             LevelDropdown.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
-            AddCutter.Id, Styles.Id, Bake.Id, Help.Id)
+            AddCutter.Id, LibraryButton.Id, Styles.Id, Bake.Id, Help.Id)
         { }
     }
 
@@ -147,6 +147,14 @@ namespace BasicBuilder.EditorTools
                 menu.ShowAsContext();
             };
         }
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class LibraryButton : BuilderButton
+    {
+        public const string Id = BuilderOverlay.Id + "/library";
+        public LibraryButton() : base("Library", null, "Ready-made materials, windows and doors: drag them onto walls and faces.") { }
+        protected override void Run() => LibraryWindow.Open();
     }
 
     [EditorToolbarElement(Id, typeof(SceneView))]
