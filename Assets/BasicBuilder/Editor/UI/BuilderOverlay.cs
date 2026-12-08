@@ -17,7 +17,7 @@ namespace BasicBuilder.EditorTools
 
         BuilderOverlay() : base(
             LevelDropdown.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
-            Styles.Id, Bake.Id, Help.Id)
+            AddCutter.Id, Styles.Id, Bake.Id, Help.Id)
         { }
     }
 
@@ -124,6 +124,28 @@ namespace BasicBuilder.EditorTools
             {
                 new PlanPoint(c.x + 3f, c.z - 2f), new PlanPoint(c.x + 3f, c.z + 2f), new PlanPoint(c.x - 3f, c.z + 2f), new PlanPoint(c.x - 3f, c.z - 2f),
             }, parent, new Vector3(0f, 2.8f, 0f)).gameObject;
+        }
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class AddCutter : EditorToolbarButton
+    {
+        public const string Id = BuilderOverlay.Id + "/cutter";
+
+        public AddCutter()
+        {
+            text = "Cutter";
+            tooltip = "A boolean cutter at the view's centre: move it into walls, floors, roofs or meshes to cut them.";
+            clicked += () =>
+            {
+                var menu = new GenericMenu();
+                foreach (var shape in new[] { "Box", "Cylinder", "Sphere" })
+                {
+                    string item = "GameObject/Basic Builder/Boolean Cutter (" + shape + ")";
+                    menu.AddItem(new GUIContent(shape), false, () => EditorApplication.ExecuteMenuItem(item));
+                }
+                menu.ShowAsContext();
+            };
         }
     }
 

@@ -26,6 +26,8 @@ namespace BasicBuilder.EditorTools
         public int? trimSlot;
         public bool sill;
         public float sillDepth, sillOverhang, sillThickness;
+        /// <summary>A free outline (wall space, counter-clockwise, star-shaped around its centroid) instead of the shape: a boolean cutter woven in.</summary>
+        public List<Vector2> polygon;
     }
 
     /// <summary>Everything the wall mesher needs, in the wall object's local space.</summary>
@@ -74,6 +76,8 @@ namespace BasicBuilder.EditorTools
             public float depth;
             public float cs, cv, rx, ry;
             public int seg;
+            /// <summary>A free outline (from a cutter); its ring of quads runs to the bounding box.</summary>
+            public List<Vector2> poly;
 
             public bool Affects(int side) => (sideMask & (side > 0 ? 1 : 2)) != 0;
             public bool InRect(Vector2 c) => !circle && c.x > s0 && c.x < s1 && c.y > v0 && c.y < spring;
@@ -81,6 +85,7 @@ namespace BasicBuilder.EditorTools
 
             public List<Vector2> Arc(bool box)
             {
+                if (poly != null) return box ? PolyBox() : new List<Vector2>(poly);
                 var r = new List<Vector2>();
                 int n = circle ? seg : seg + 1;
                 for (int k = 0; k < n; k++)
@@ -91,6 +96,48 @@ namespace BasicBuilder.EditorTools
                     if (Mathf.Abs(s) < 1e-6f) s = 0f;
                     float f = box ? 1f / Mathf.Max(Mathf.Abs(c), Mathf.Abs(s)) : 1f;
                     r.Add(new Vector2(cs + rx * c * f, cv + ry * s * f));
+                }
+                return r;
+            }
+
+            /// <summary>Position of a point on the bounding box, counter-clockwise from its bottom left corner (0 to 4).</summary>
+            float Around(Vector2 p)
+            {
+                float w = Mathf.Max(1e-6f, s1 - s0), hh = Mathf.Max(1e-6f, v1 - v0);
+                const float e = 1e-4f;
+                if (Mathf.Abs(p.y - v0) < e) return Mathf.Clamp01((p.x - s0) / w) % 4f;
+                if (Mathf.Abs(p.x - s1) < e) return 1f + Mathf.Clamp01((p.y - v0) / hh);
+                if (Mathf.Abs(p.y - v1) < e) return 2f + Mathf.Clamp01((s1 - p.x) / w);
+                return (3f + Mathf.Clamp01((v1 - p.y) / hh)) % 4f;
+            }
+
+            /// <summary>The box corners passed going counter-clockwise from a to b along the box.</summary>
+            public List<Vector2> CornersBetween(Vector2 a, Vector2 b)
+            {
+                var r = new List<Vector2>();
+                float ta = Around(a), tb = Around(b);
+                if (tb < ta - 1e-5f) tb += 4f;
+                var corners = new[] { new Vector2(s0, v0), new Vector2(s1, v0), new Vector2(s1, v1), new Vector2(s0, v1) };
+                for (int c = 1; c <= 8; c++)
+                {
+                    float tc = c;
+                    if (tc > ta + 1e-5f && tc < tb - 1e-5f) r.Add(corners[c % 4]);
+                }
+                return r;
+            }
+
+            /// <summary>Each outline point pushed out from the centroid to the bounding box.</summary>
+            List<Vector2> PolyBox()
+            {
+                var r = new List<Vector2>(poly.Count);
+                var c = new Vector2(cs, cv);
+                foreach (var p in poly)
+                {
+                    Vector2 d = p - c;
+                    float t = float.MaxValue;
+                    if (d.x > 1e-7f) t = Mathf.Min(t, (s1 - c.x) / d.x); else if (d.x < -1e-7f) t = Mathf.Min(t, (s0 - c.x) / d.x);
+                    if (d.y > 1e-7f) t = Mathf.Min(t, (v1 - c.y) / d.y); else if (d.y < -1e-7f) t = Mathf.Min(t, (v0 - c.y) / d.y);
+                    r.Add(t < float.MaxValue ? c + d * t : p);
                 }
                 return r;
             }
@@ -159,7 +206,12 @@ namespace BasicBuilder.EditorTools
                     for (int k = 0; k < n; k++)
                     {
                         int k1 = (k + 1) % a.Count;
-                        polys.Add(new List<Vector2> { a[k], b[k], b[k1], a[k1] });
+                        var cell = new List<Vector2> { a[k], b[k] };
+                        // the box's corners between the two rays (a free outline does not always reach them)
+                        if (h.poly != null) cell.AddRange(h.CornersBetween(b[k], b[k1]));
+                        cell.Add(b[k1]);
+                        cell.Add(a[k1]);
+                        polys.Add(cell);
                     }
                 }
                 Conform(polys);
@@ -208,6 +260,35 @@ namespace BasicBuilder.EditorTools
                     Refuse(res, o.source, name, "too close to a sharp corner of the wall.");
                     continue;
                 }
+                if (o.polygon != null)
+                {
+                    // a free outline: it must stay inside the wall's height
+                    if (o.v0 < bottom + Margin - 1e-4f || o.v1 > top - Margin + 1e-4f) { Refuse(res, o.source, name, "reaches the wall's top or bottom (only rectangular cuts can make doors)."); continue; }
+                    h.v0 = o.v0; h.v1 = o.v1;
+                    // points a hair away from the bounding box sit on it (no sliver cells)
+                    const float snap = 2e-3f;
+                    h.poly = o.polygon.ConvertAll(p => new Vector2(
+                        Mathf.Abs(p.x - h.s0) < snap ? h.s0 : Mathf.Abs(p.x - h.s1) < snap ? h.s1 : p.x,
+                        Mathf.Abs(p.y - h.v0) < snap ? h.v0 : Mathf.Abs(p.y - h.v1) < snap ? h.v1 : p.y));
+                    for (int i = h.poly.Count - 1; i >= 0 && h.poly.Count > 3; i--)
+                        if ((h.poly[i] - h.poly[(i + 1) % h.poly.Count]).sqrMagnitude < 1e-8f) h.poly.RemoveAt(i);
+                    h.curved = h.circle = true;
+                    h.spring = h.v0;
+                    Vector2 c = Vector2.zero;
+                    foreach (var p in h.poly) c += p;
+                    c /= h.poly.Count;
+                    h.cs = c.x; h.cv = c.y;
+                    h.rx = (h.s1 - h.s0) * 0.5f; h.ry = (h.v1 - h.v0) * 0.5f;
+                    h.seg = h.poly.Count;
+                    if (h.niche)
+                    {
+                        h.nicheSide = o.back ? -1 : 1;
+                        h.sideMask = o.back ? 2 : 1;
+                        h.depth = Mathf.Clamp(o.nicheDepth, 0.005f, t - 0.01f);
+                    }
+                    else h.sideMask = 3;
+                    goto Overlap;
+                }
                 h.v0 = h.door ? bottom : Mathf.Max(o.v0, bottom + Margin);
                 h.v1 = Mathf.Min(h.v0 + hgt, top - Margin);
                 if (h.v1 - h.v0 < 0.05f) { Refuse(res, o.source, name, "does not fit under the wall's top."); continue; }
@@ -245,6 +326,7 @@ namespace BasicBuilder.EditorTools
                 }
                 else h.sideMask = 3;
 
+                Overlap:
                 bool overlap = false;
                 foreach (var other in holes)
                     if ((other.sideMask & h.sideMask) != 0 && h.s0 < other.s1 + 0.01f && other.s0 < h.s1 + 0.01f &&
@@ -819,6 +901,31 @@ namespace BasicBuilder.EditorTools
         {
             var r = new List<Vector2>();
             closedLoop = !h.door;
+            if (h.poly != null)
+            {
+                // a free outline: where a side lies on the bounding box, the face's grid lines meet it there too
+                int n = h.poly.Count;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector2 p = h.poly[i], q = h.poly[(i + 1) % n];
+                    r.Add(p);
+                    bool vertical = Mathf.Abs(p.x - q.x) < 1e-4f && (Mathf.Abs(p.x - h.s0) < 1e-4f || Mathf.Abs(p.x - h.s1) < 1e-4f);
+                    bool horizontal = Mathf.Abs(p.y - q.y) < 1e-4f && (Mathf.Abs(p.y - h.v0) < 1e-4f || Mathf.Abs(p.y - h.v1) < 1e-4f);
+                    if (vertical)
+                    {
+                        var cuts = vs.FindAll(v => v > Mathf.Min(p.y, q.y) + 1e-4f && v < Mathf.Max(p.y, q.y) - 1e-4f);
+                        if (q.y < p.y) cuts.Reverse();
+                        foreach (float v in cuts) r.Add(new Vector2(p.x, v));
+                    }
+                    else if (horizontal)
+                    {
+                        var cuts = us.FindAll(u => u > Mathf.Min(p.x, q.x) + 1e-4f && u < Mathf.Max(p.x, q.x) - 1e-4f);
+                        if (q.x < p.x) cuts.Reverse();
+                        foreach (float u in cuts) r.Add(new Vector2(u, p.y));
+                    }
+                }
+                return r;
+            }
             if (h.circle)
             {
                 r.AddRange(h.Arc(false));

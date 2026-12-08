@@ -1,4 +1,4 @@
-# Basic Builder 2.0.1
+# Basic Builder 2.1.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -139,6 +139,24 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## Boolean Cutter
+
+- `GameObject > Basic Builder > Boolean Cutter (Box / Cylinder / Sphere)` bir kesici ekler. Kesici kendi mesh'inin
+  (MeshFilter) şeklini dokunduğu duvar, zemin, çatı, diğer parçalar ve Cut Target'lardan çıkarır. Taşı, döndür,
+  ölçekle: parçalar anında güncellenir, Ctrl+Z ile geri alınır. Kendi mesh'in de olabilir (kapalı ve Read/Write açık).
+- **Mode:**
+  - **Auto** (varsayılan): duvardan ya da zeminden dik geçen prizmalar (kutu, döndürülmüş kutu, silindir, herhangi
+    bir ekstrüzyon) **örülür**; gerisi **boolean** olur.
+  - **Woven:** her zaman örülür. Duvar ya da zemine dik bakıldığında görünen siluet açıklık olur: pencere, kapı
+    (alta değince), niş (bir yüze değince) ve zemin deliği. Etrafında quad halkası oluşur, quad düzeni bozulmaz.
+  - **Boolean:** gerçek boolean. Küre, eğik kutu, köşe, çatı, kolon ve içe aktarılmış mesh'ler için. Kesilen düz
+    yüzler yeniden quad'larla doldurulur; kesiğin iç yüzleri parçanın reveal (jamb/kenar) malzemesini alır.
+- **Cuts:** hangi parçaları keseceği (Walls, Floors, Roofs, Other Parts, Imported Meshes).
+- **Reveal Material:** örülen kesiğin iç yüzlerinin malzemesi (boşsa parçanınki).
+- Inspector, kesicinin hangi parçayı nasıl kestiğini listeler (woven / boolean / değmiyor). Izgaranın alamadığı
+  örülü kesik (köşe, başka açıklıkla çakışma) otomatik olarak boolean'a düşer.
+- Bake kesikleri korur, bake edilen objelerin altındaki kesicileri siler.
 
 ## Kolon ve sütun
 
@@ -314,6 +332,9 @@ UV kuralları:
 - Merdiven korkuluğunda alt ray kapalıysa balüsterler basamağa oturur, ama küpeşte ile aralarındaki
   mesafe basamak boyunca değişir.
 - Eğimli çatılar yalnızca dikdörtgen planda yapılır.
+- Boolean Cutter: örülen kesiğin silueti merkezinden yıldız biçimli olmalıdır (kutu, silindir, çokgen). Boolean
+  kesikte kesilen düz yüz yeniden quad'larla dolar ama eğri kenarlara yakın uzun üçgenler kalabilir. Zemin
+  delikleri dışbükey (convex) planlı zeminlerde halka + ızgara quad'larıyla, diğerlerinde üçgenleme ile dolar.
 - Silmelerin profili bir duvar boyunca sabittir; birleşen iki duvarın silmeleri kendi duvarlarının uç kesimine göre
   biter.
 

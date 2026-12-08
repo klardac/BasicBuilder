@@ -125,6 +125,10 @@ namespace BasicBuilder.EditorTools
                 Object.DestroyImmediate(p);
             }
             report.parts = parts.Count;
+            // the cutters under the baked roots have done their work (their cuts are in the baked meshes)
+            foreach (var r in roots.Where(r => r != null))
+                foreach (var c in r.GetComponentsInChildren<BuilderBooleanCutter>(true))
+                    if (c != null) Object.DestroyImmediate(c.gameObject);
 
             var results = new List<GameObject>(baked);
 

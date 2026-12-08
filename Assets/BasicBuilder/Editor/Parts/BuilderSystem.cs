@@ -193,17 +193,42 @@ namespace BasicBuilder.EditorTools
                 }
                 info.spec.openings.Add(os);
             }
+            // boolean cutters: woven into the grid where they can be, a boolean afterwards where not
+            var cutters = BooleanOps.Touching(BooleanOps.PartBounds(w), CutterTargets.Walls);
+            var booleans = new List<BuilderBooleanCutter>();
+            foreach (var c in cutters)
+            {
+                OpeningSpec cs = default;
+                var outcome = c.mode == CutterMode.Boolean ? CutterWeave.Outcome.Boolean : CutterWeave.ForWall(c, w, info, out cs);
+                if (outcome == CutterWeave.Outcome.Woven)
+                {
+                    cs.jambSlot = SlotOf(c.revealMaterial, c, "revealMaterial");
+                    info.spec.openings.Add(cs);
+                }
+                else if (outcome == CutterWeave.Outcome.Boolean) booleans.Add(c);
+                Report(c, w, outcome == CutterWeave.Outcome.Nothing ? "does not reach a face" : outcome.ToString().ToLowerInvariant());
+            }
 
-            string sig = WallSignature(w, info.spec, mats.ToArray());
+            string sig = WallSignature(w, info.spec, mats.ToArray(), cutters);
             var mf = w.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, w, sig, w.signature)) return false;
 
             var mb = new MeshBuilder();
             var res = WallMesher.Build(mb, info.spec);
-            warnings[w.GetInstanceID()] = res.warnings;
             foreach (var o in info.openings) issues.Remove(o.GetInstanceID());
-            foreach (var (source, reason) in res.refused) if (source != null) issues[source.GetInstanceID()] = reason;
-            Apply(w, mb, mats.ToArray(), mats.Count, w.generateCollider, "Wall", wallFields.ToArray());
+            foreach (var (source, reason) in res.refused)
+            {
+                if (source is BuilderBooleanCutter rc)
+                {
+                    // a cutter the grid could not take (a corner, an overlap...) is cut with a boolean instead
+                    if (!booleans.Contains(rc)) booleans.Add(rc);
+                    Report(rc, w, "boolean (" + reason.TrimEnd('.') + ")");
+                    continue;
+                }
+                if (source != null) issues[source.GetInstanceID()] = reason;
+            }
+            warnings[w.GetInstanceID()] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
+            Apply(w, mb, mats.ToArray(), mats.Count, w.generateCollider, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -222,9 +247,10 @@ namespace BasicBuilder.EditorTools
             };
         }
 
-        static string WallSignature(BuilderWall w, WallSpec spec, Material[] mats)
+        static string WallSignature(BuilderWall w, WallSpec spec, Material[] mats, List<BuilderBooleanCutter> cutters)
         {
             var sb = new StringBuilder("W");
+            BooleanOps.Sign(sb, w.transform, cutters);
             foreach (var p in w.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, spec.closed ? 1 : 0, spec.thickness, spec.bottom, spec.top, spec.offset, w.generateCollider ? 1 : 0);
             if (spec.path.Count > 0)
@@ -256,8 +282,9 @@ namespace BasicBuilder.EditorTools
             var top = f.topMaterial != null ? f.topMaterial : DefaultMaterial(s.floorMaterial);
             var mats = new[] { top, f.bottomMaterial != null ? f.bottomMaterial : top, f.edgeMaterial != null ? f.edgeMaterial : top };
             float thick = FloorThickness(f);
-            var holes = FloorHoles.Collect(f, thick);
+            var holes = FloorHoles.Collect(f, thick, out var cutters, out var booleans);
             var sb = new StringBuilder("F");
+            BooleanOps.Sign(sb, f.transform, cutters);
             foreach (var p in f.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, thick, f.topOffset, f.generateCollider ? 1 : 0);
             foreach (var h in holes) { sb.Append('H'); foreach (var n in h.outline) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0); }
@@ -271,9 +298,13 @@ namespace BasicBuilder.EditorTools
             var refused = new List<int>();
             Shapes.Slab(mb, PlanOps.ToNodes(f.points, true), holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused);
             var msgs = new List<string>();
-            foreach (int i in refused) msgs.Add($"{holes[i].name}: does not fit inside the floor, or overlaps another hole.");
+            foreach (int i in refused)
+            {
+                if (holes[i].cutter != null) { if (!booleans.Contains(holes[i].cutter)) booleans.Add(holes[i].cutter); Report(holes[i].cutter, f, "boolean"); continue; }
+                msgs.Add($"{holes[i].name}: does not fit inside the floor, or overlaps another hole.");
+            }
             warnings[f.GetInstanceID()] = msgs;
-            Apply(f, mb, mats, 3, f.generateCollider, "Floor", Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"));
+            Apply(f, mb, mats, 3, f.generateCollider, "Floor", Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"), booleans, 2);
             f.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(f);
@@ -318,13 +349,14 @@ namespace BasicBuilder.EditorTools
                 spec.taper, spec.entasis, spec.shaftSegments, spec.capBottom ? 1 : 0, c.generateCollider ? 1 : 0);
             foreach (var r in spec.rings) Add(sb, (int)r.anchor, r.height, r.offset, r.radius, r.segments);
             AddCommon(sb, mats);
+            var booleans = Booleans(c, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = c.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, c, sig, c.signature)) return false;
 
             var mb = new MeshBuilder();
             ColumnMesher.Build(mb, spec);
-            Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column", Fields(c, "material", "trimMaterial", "capMaterial"));
+            Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column", Fields(c, "material", "trimMaterial", "capMaterial"), booleans, 1);
             c.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(c);
@@ -370,6 +402,7 @@ namespace BasicBuilder.EditorTools
             Add(sb, spec.width, spec.going, spec.rise, spec.autoSteps ? 1 : 0, spec.targetRiser, (int)spec.style, spec.slabThickness,
                 spec.nosing, spec.nosingThickness, spec.uTurnGap, (int)st.colliderMode);
             AddCommon(sb, mats);
+            var booleans = Booleans(st, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = st.GetComponent<MeshFilter>();
             var mc = st.GetComponent<MeshCollider>();
@@ -378,7 +411,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             StairMesher.Build(mb, spec);
-            Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs", Fields(st, "stepMaterial", "sideMaterial", "undersideMaterial"));
+            Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs", Fields(st, "stepMaterial", "sideMaterial", "undersideMaterial"), booleans, 2);
             if (st.colliderMode == StairCollider.Ramp)
             {
                 // a smooth collider over the flights, in its own mesh
@@ -450,13 +483,14 @@ namespace BasicBuilder.EditorTools
                 spec.bottomRailHeight, spec.postSize, spec.postSpacing, (int)spec.infill, (int)spec.balusterShape, spec.balusterSize,
                 spec.balusterGap, spec.panelThickness, spec.barCount, spec.going, rl.generateCollider ? 1 : 0);
             AddCommon(sb, mats);
+            var booleans = Booleans(rl, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = rl.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, rl, sig, rl.signature)) return false;
 
             var mb = new MeshBuilder();
             RailingMesher.Build(mb, spec);
-            Apply(rl, mb, mats, RailingMesher.SlotCount, rl.generateCollider, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"));
+            Apply(rl, mb, mats, RailingMesher.SlotCount, rl.generateCollider, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"), booleans, 0);
             rl.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(rl);
@@ -491,6 +525,7 @@ namespace BasicBuilder.EditorTools
             foreach (var p in r.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, (int)spec.type, spec.pitch, spec.overhang, spec.thickness, spec.gableThickness, spec.turn ? 1 : 0, spec.fillGables ? 1 : 0, r.generateCollider ? 1 : 0);
             AddCommon(sb, mats);
+            var booleans = Booleans(r, CutterTargets.Roofs, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = r.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, r, sig, r.signature)) return false;
@@ -498,7 +533,7 @@ namespace BasicBuilder.EditorTools
             var mb = new MeshBuilder();
             var res = RoofMesher.Build(mb, spec);
             warnings[r.GetInstanceID()] = res.warnings;
-            Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial"));
+            Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial"), booleans, 2);
             r.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(r);
@@ -542,13 +577,14 @@ namespace BasicBuilder.EditorTools
             foreach (var n in section) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0);
             foreach (var c in cuts) Add(sb, c.Item1, c.Item2);
             AddCommon(sb, mats);
+            var booleans = Booleans(md, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = md.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, md, sig, md.signature)) return false;
 
             var mb = new MeshBuilder();
             MouldingMesher.Build(mb, info.path, info.XFront, info.XBack, md.sides, section, y0, cuts, 0, info.spec.startCap, info.spec.endCap);
-            Apply(md, mb, mats, 1, md.generateCollider, "Moulding", Fields(md, "material"));
+            Apply(md, mb, mats, 1, md.generateCollider, "Moulding", Fields(md, "material"), booleans, 0);
             md.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(md);
@@ -595,12 +631,13 @@ namespace BasicBuilder.EditorTools
             Add(sb, (int)spec.shape, spec.door ? 1 : 0, spec.x0, spec.x1, spec.y0, spec.y1, spec.rise, spec.quarterSegments, (int)spec.style, spec.frameWidth,
                 spec.frameDepth, spec.z, spec.barWidth, spec.glass, spec.leaf, spec.columns, spec.rows);
             AddCommon(sb, mats);
+            var booleans = Booleans(m, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = m.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, m, sig, m.signature)) return false;
             var mb = new MeshBuilder();
             OpeningModelMesher.Build(mb, spec);
-            Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial"));
+            Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial"), booleans, 0);
             m.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(m);
@@ -642,12 +679,13 @@ namespace BasicBuilder.EditorTools
             Add(sb, spec.columnRadius, spec.radius, spec.turn, spec.rise, spec.targetRiser, spec.thickness, spec.railingHeight,
                 spec.clockwise ? 1 : 0, spec.column ? 1 : 0, spec.railing ? 1 : 0, st.generateCollider ? 1 : 0);
             AddCommon(sb, mats);
+            var booleans = Booleans(st, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = st.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, st, sig, st.signature)) return false;
             var mb = new MeshBuilder();
             SpiralMesher.Build(mb, spec);
-            Apply(st, mb, mats, SpiralMesher.SlotCount, st.generateCollider, "Spiral Stairs", Fields(st, "stepMaterial", "columnMaterial", "railingMaterial"));
+            Apply(st, mb, mats, SpiralMesher.SlotCount, st.generateCollider, "Spiral Stairs", Fields(st, "stepMaterial", "columnMaterial", "railingMaterial"), booleans, 0);
             st.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(st);
@@ -667,12 +705,14 @@ namespace BasicBuilder.EditorTools
             if (orig == null) return false;
             var openings = new List<BuilderOpening>();
             foreach (var o in t.GetComponentsInChildren<BuilderOpening>()) if (o.isActiveAndEnabled && o.CutTarget == t) openings.Add(o);
+            var tt = t.transform;
+            var cutters = BooleanOps.Touching(BooleanOps.PartBounds(t), CutterTargets.ImportedMeshes);
             var mc = t.GetComponent<MeshCollider>();
             var msgs = new List<string>();
             warnings[t.GetInstanceID()] = msgs;
-            if (openings.Count == 0 || !orig.isReadable)
+            if (openings.Count + cutters.Count == 0 || !orig.isReadable)
             {
-                if (!orig.isReadable && openings.Count > 0) msgs.Add($"'{orig.name}' cannot be read: turn on Read/Write in its import settings.");
+                if (!orig.isReadable && openings.Count + cutters.Count > 0) msgs.Add($"'{orig.name}' cannot be read: turn on Read/Write in its import settings.");
                 if (mf.sharedMesh == orig) return false;
                 mf.sharedMesh = orig;
                 if (mc != null && mc.sharedMesh != orig) mc.sharedMesh = orig;
@@ -680,7 +720,6 @@ namespace BasicBuilder.EditorTools
                 EditorUtility.SetDirty(t);
                 return true;
             }
-            var tt = t.transform;
             float depth = orig.bounds.size.magnitude * Mathf.Max(1f, tt.lossyScale.magnitude) + 1f;
             var volumes = new List<List<VolumeTri>>();
             var sb = new StringBuilder("X");
@@ -697,11 +736,15 @@ namespace BasicBuilder.EditorTools
                 foreach (var p in back) Add(sb, p.x, p.y, p.z);
                 volumes.Add(Prism(front, back));
             }
+            BooleanOps.Sign(sb, tt, cutters);
+            foreach (var c in cutters) volumes.Add(BooleanOps.Volume(BooleanOps.Triangles(c, tt)));
             string sig = Hash128.Compute(sb.ToString()).ToString();
             if (!force && UpToDate(mf.sharedMesh, t, sig, t.signature)) return false;
             var source = SourceMesh.Get(orig);
             var cut = CutEngine.Cut(source, volumes);
             var mesh = Owns(mf.sharedMesh, t) ? mf.sharedMesh : new Mesh();
+            // the flat areas a cutter touched are filled again from quads where they can be
+            if (cutters.Count > 0 && cut.AffectedCount > 0) BooleanOps.Requad(cut, source, out _);
             cut.WriteTo(mesh, source);
             mesh.name = MeshPrefix + "Cut " + orig.name;
             owners[mesh] = t;
@@ -710,6 +753,12 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < openings.Count; i++)
                 if (cut.cutterAffected != null && i < cut.cutterAffected.Length && !cut.cutterAffected[i])
                     msgs.Add($"{openings[i].name}: does not go through the mesh (or the mesh is not closed).");
+            for (int i = 0; i < cutters.Count; i++)
+            {
+                int k = openings.Count + i;
+                bool hit = cut.cutterAffected == null || k >= cut.cutterAffected.Length || cut.cutterAffected[k];
+                Report(cutters[i], t, hit ? "boolean" : "does not cut it");
+            }
             t.signature = sig;
             built[mesh] = sig;
             EditorUtility.SetDirty(t);
@@ -830,7 +879,34 @@ namespace BasicBuilder.EditorTools
             else if (go.TryGetComponent<BuilderOpeningModel>(out var om)) Refresh(om, true);
         }
 
-        static void Apply(Component part, MeshBuilder mb, Material[] slotMaterials, int slots, bool collider, string kind, (Object, string)[] fields = null)
+        /// <summary>The cutters that cut this part with a boolean (all of them touch it), signed into its signature.</summary>
+        static List<BuilderBooleanCutter> Booleans(Component part, CutterTargets kind, StringBuilder sb)
+        {
+            var cutters = BooleanOps.Touching(BooleanOps.PartBounds(part), kind);
+            BooleanOps.Sign(sb, part.transform, cutters);
+            foreach (var c in cutters) Report(c, part, "boolean");
+            return cutters;
+        }
+
+        /// <summary>What every cutter did to every part it touched (shown in the cutter's inspector).</summary>
+        static readonly Dictionary<int, Dictionary<int, (Object part, string how)>> reports = new Dictionary<int, Dictionary<int, (Object, string)>>();
+
+        internal static void ReportCut(BuilderBooleanCutter c, Object part, string how) => Report(c, part, how);
+
+        static void Report(BuilderBooleanCutter c, Object part, string how)
+        {
+            if (!reports.TryGetValue(c.GetInstanceID(), out var d)) reports[c.GetInstanceID()] = d = new Dictionary<int, (Object, string)>();
+            d[part.GetInstanceID()] = (part, how);
+        }
+
+        internal static IEnumerable<(Object part, string how)> ReportOf(BuilderBooleanCutter c)
+        {
+            if (!reports.TryGetValue(c.GetInstanceID(), out var d)) yield break;
+            foreach (var kv in d) if (kv.Value.part != null) yield return kv.Value;
+        }
+
+        static void Apply(Component part, MeshBuilder mb, Material[] slotMaterials, int slots, bool collider, string kind, (Object, string)[] fields = null,
+            List<BuilderBooleanCutter> booleans = null, int revealSlot = 0)
         {
             var counts = new int[slots];
             for (int i = 0; i < slots; i++) counts[i] = mb.TrianglesIn(i);
@@ -866,6 +942,7 @@ namespace BasicBuilder.EditorTools
                 }
                 slotMaps[mesh] = sm;
             }
+            if (booleans != null && booleans.Count > 0) CutWithBooleans(part, mesh, booleans, fields, revealSlot, revealSlot < slots ? map[revealSlot] : -1);
             if (mf.sharedMesh != mesh) mf.sharedMesh = mesh;
 
             var r = part.GetComponent<MeshRenderer>();
@@ -882,6 +959,50 @@ namespace BasicBuilder.EditorTools
                 mc.sharedMesh = mesh;
             }
             if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
+        }
+
+        /// <summary>
+        /// Subtracts the cutters from the part's mesh (in place) and rebuilds the cut flat areas from quads; the slot
+        /// map follows every triangle back to the face it came from (the cut's inner faces use the reveal slot).
+        /// </summary>
+        static void CutWithBooleans(Component part, Mesh mesh, List<BuilderBooleanCutter> booleans, (Object, string)[] fields, int revealSlot, int revealSubmesh)
+        {
+            var volumes = booleans.ConvertAll(c => BooleanOps.Volume(BooleanOps.Triangles(c, part.transform)));
+            var before = SlotsOf(mesh);
+            var fieldOf = new List<(Object, string)>();
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                int n = (int)mesh.GetIndexCount(s) / 3;
+                for (int t = 0; t < n; t++)
+                    fieldOf.Add(before != null && before.Find(s, t, out var o, out string f) ? (o, f) : (null, null));
+            }
+            if (!BooleanOps.Cut(mesh, mesh, volumes, out bool[] affected, out int[] origin, revealSubmesh))
+            {
+                foreach (var c in booleans) Report(c, part, "does not cut it");
+                return;
+            }
+            for (int i = 0; i < booleans.Count; i++)
+                if (i < affected.Length && !affected[i]) Report(booleans[i], part, "does not cut it");
+            if (BuilderSettings.instance.lightmapUvs) Unwrapping.GenerateSecondaryUVSet(mesh);
+            if (fields == null) return;
+            var reveal = revealSlot < fields.Length ? fields[revealSlot] : fields[0];
+            var sm = new SlotMap();
+            int k = 0;
+            for (int s = 0; s < mesh.subMeshCount; s++)
+            {
+                int n = (int)mesh.GetIndexCount(s) / 3;
+                int start = 0;
+                (Object, string) run = default;
+                for (int t = 0; t < n; t++, k++)
+                {
+                    int o = origin != null && k < origin.Length ? origin[k] : -1;
+                    var field = o >= 0 && o < fieldOf.Count && fieldOf[o].Item1 != null ? fieldOf[o] : reveal;
+                    if (t > 0 && field != run) { sm.runs.Add((s, start, t - start, run.Item1, run.Item2)); start = t; }
+                    run = field;
+                }
+                if (n > 0) sm.runs.Add((s, start, n - start, run.Item1, run.Item2));
+            }
+            slotMaps[mesh] = sm;
         }
 
         /// <summary>The material for empty slots: the project's default, else the render pipeline's default.</summary>

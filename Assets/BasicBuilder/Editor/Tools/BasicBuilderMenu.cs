@@ -150,6 +150,31 @@ namespace BasicBuilder.EditorTools
             Selection.activeGameObject = StairOps.CreateSpiral(parent, c).gameObject;
         }
 
+        [MenuItem("GameObject/Basic Builder/Boolean Cutter (Box)", false, 40)]
+        static void CreateCutterBox(MenuCommand cmd) => CreateCutter(cmd, PrimitiveType.Cube, new Vector3(1f, 1.2f, 1f));
+
+        [MenuItem("GameObject/Basic Builder/Boolean Cutter (Cylinder)", false, 41)]
+        static void CreateCutterCylinder(MenuCommand cmd) => CreateCutter(cmd, PrimitiveType.Cylinder, new Vector3(1f, 0.6f, 1f));
+
+        [MenuItem("GameObject/Basic Builder/Boolean Cutter (Sphere)", false, 42)]
+        static void CreateCutterSphere(MenuCommand cmd) => CreateCutter(cmd, PrimitiveType.Sphere, Vector3.one);
+
+        static void CreateCutter(MenuCommand cmd, PrimitiveType shape, Vector3 scale)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            var go = GameObject.CreatePrimitive(shape);
+            go.name = "Boolean Cutter (" + (shape == PrimitiveType.Cube ? "Box" : shape.ToString()) + ")";
+            Object.DestroyImmediate(go.GetComponent<Collider>());
+            Object.DestroyImmediate(go.GetComponent<MeshRenderer>()); // the cutter is drawn as a gizmo
+            go.transform.SetParent(parent, false);
+            go.transform.position = SpawnPoint() + Vector3.up * 1.2f;
+            go.transform.localScale = scale;
+            go.AddComponent<BuilderBooleanCutter>();
+            Undo.RegisterCreatedObjectUndo(go, "Create Boolean Cutter");
+            Selection.activeGameObject = go;
+            BuilderSystem.MarkDirty();
+        }
+
         [MenuItem("GameObject/Basic Builder/Wall", false, 11)]
         static void CreateWall(MenuCommand cmd)
         {

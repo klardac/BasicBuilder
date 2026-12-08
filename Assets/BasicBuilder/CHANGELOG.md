@@ -2,6 +2,25 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.1.0] - 2026-12-09
+
+### Added
+- Boolean Cutter (`BuilderBooleanCutter`, `GameObject > Basic Builder > Boolean Cutter (Box / Cylinder / Sphere)`):
+  any closed mesh cuts the walls, floors, roofs, other parts and Cut Targets it touches, and follows when it is moved,
+  turned or scaled. Two ways, chosen per cutter (Auto picks):
+  - **Woven:** a prism that goes square through a wall or a floor (a box, a turned box, a cylinder, any extruded
+    outline) is woven into the part's quad grid like an opening: windows, doors, niches and floor holes of any
+    star-shaped outline, with rings of quads around them.
+  - **Boolean:** any other shape (spheres, slanted boxes, wall corners, roofs, columns, imported meshes) is a true
+    boolean; the flat faces it cuts are filled with quads again and the cut's faces take the part's reveal material.
+  The inspector lists what each cutter cuts and how; the Cuts flags pick the kinds of parts. Bake keeps the cuts and
+  removes the cutters under the baked objects.
+- Floor holes (by hand, stairwells and cutters) are laid out like a wall's openings: a ring of quads around each hole
+  and rectangles around it, instead of a fan of triangles.
+
+### Changed
+- Cut meshes share their vertices again (quads stay quads for exporters and tools that read the index buffer).
+
 ## [2.0.1] - 2026-12-09
 
 ### Changed

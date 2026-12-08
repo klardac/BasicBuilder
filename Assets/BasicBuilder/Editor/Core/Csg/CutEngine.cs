@@ -19,6 +19,7 @@ namespace BasicBuilder.EditorTools
 
         public void WriteTo(Mesh mesh, SourceMesh source)
         {
+            Weld();
             mesh.Clear();
             mesh.indexFormat = positions.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16;
             mesh.SetVertices(positions);
@@ -33,6 +34,40 @@ namespace BasicBuilder.EditorTools
         }
 
         public int TriangleCount { get { int c = 0; foreach (var s in submeshes) c += s.Count / 3; return c; } }
+
+        /// <summary>
+        /// Merges the vertices that are the same in every stream (position, normal, uvs, colour), so the triangles of a
+        /// face share their corners again (quads stay quads for exporters and tools that read the index buffer).
+        /// </summary>
+        public void Weld()
+        {
+            const float q = 1e5f;
+            long R(float f) => (long)Math.Round(f * q);
+            var index = new Dictionary<string, int>();
+            var remap = new int[positions.Count];
+            var keep = new List<int>();
+            var sb = new System.Text.StringBuilder();
+            for (int i = 0; i < positions.Count; i++)
+            {
+                sb.Clear();
+                Vector3 p = positions[i], n = normals[i];
+                sb.Append(R(p.x)).Append(',').Append(R(p.y)).Append(',').Append(R(p.z)).Append('|')
+                  .Append(R(n.x)).Append(',').Append(R(n.y)).Append(',').Append(R(n.z));
+                for (int c = 0; c < uvs.Length; c++)
+                    if (uvs[c] != null) sb.Append('|').Append(R(uvs[c][i].x)).Append(',').Append(R(uvs[c][i].y));
+                if (colors != null) { var col = colors[i]; sb.Append('|').Append(R(col.r)).Append(',').Append(R(col.g)).Append(',').Append(R(col.b)).Append(',').Append(R(col.a)); }
+                string key = sb.ToString();
+                if (!index.TryGetValue(key, out int k)) { k = keep.Count; index[key] = k; keep.Add(i); }
+                remap[i] = k;
+            }
+            if (keep.Count == positions.Count) return;
+            List<T> Pick<T>(List<T> l) { var r = new List<T>(keep.Count); foreach (int i in keep) r.Add(l[i]); return r; }
+            positions = Pick(positions);
+            normals = Pick(normals);
+            for (int c = 0; c < uvs.Length; c++) if (uvs[c] != null) uvs[c] = Pick(uvs[c]);
+            if (colors != null) colors = Pick(colors);
+            foreach (var l in submeshes) for (int i = 0; i < l.Count; i++) l[i] = remap[l[i]];
+        }
     }
 
     /// <summary>

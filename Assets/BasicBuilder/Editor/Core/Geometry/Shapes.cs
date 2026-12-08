@@ -183,7 +183,6 @@ namespace BasicBuilder.EditorTools
             int sideSubmesh, int topSubmesh, int bottomSubmesh, List<int> refused = null)
         {
             var loop = StartAtHardNode(Polyline.EnsureCounterClockwise(new List<Node2>(outline)));
-            Sides(mb, loop, bottom, top, sideSubmesh);
             var kept = new List<List<Node2>>();
             for (int i = 0; i < holes.Count; i++)
             {
@@ -193,6 +192,9 @@ namespace BasicBuilder.EditorTools
                 if (!ok) { refused?.Add(i); continue; }
                 kept.Add(h);
             }
+            // holes laid out like a wall's openings (rings of quads, rectangles around them) where they can be
+            bool grid = SlabGrid.TryBuild(loop, kept, out var gridLoop, out var faces);
+            Sides(mb, grid ? gridLoop : loop, bottom, top, sideSubmesh);
             var holeTop = new List<IReadOnlyList<Vector3>>();
             var holeBottom = new List<IReadOnlyList<Vector3>>();
             foreach (var h in kept)
@@ -204,6 +206,15 @@ namespace BasicBuilder.EditorTools
                 Sides(mb, StartAtHardNode(cw), bottom, top, sideSubmesh);
                 holeTop.Add(h.ConvertAll(n => new Vector3(n.p.x, top, n.p.y)));
                 holeBottom.Add(h.ConvertAll(n => new Vector3(n.p.x, bottom, n.p.y)));
+            }
+            if (grid)
+            {
+                foreach (var f in faces)
+                {
+                    PlanarFill.Add(mb, f.ConvertAll(p => new Vector3(p.x, top, p.y)), Vector3.up, UvFrame.Planar(Vector3.up), topSubmesh);
+                    PlanarFill.Add(mb, f.ConvertAll(p => new Vector3(p.x, bottom, p.y)), Vector3.down, UvFrame.Planar(Vector3.down), bottomSubmesh);
+                }
+                return;
             }
             var topLoop = loop.ConvertAll(n => new Vector3(n.p.x, top, n.p.y));
             var bottomLoop = loop.ConvertAll(n => new Vector3(n.p.x, bottom, n.p.y));

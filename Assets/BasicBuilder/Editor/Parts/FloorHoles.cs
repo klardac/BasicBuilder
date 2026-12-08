@@ -14,11 +14,30 @@ namespace BasicBuilder.EditorTools
         {
             public List<Node2> outline;
             public string name;
+            /// <summary>The boolean cutter this hole comes from (if the slab refuses it, the cutter cuts with a boolean).</summary>
+            public BuilderBooleanCutter cutter;
         }
 
-        public static List<Hole> Collect(BuilderFloor f, float thickness)
+        public static List<Hole> Collect(BuilderFloor f, float thickness) => Collect(f, thickness, out _, out _);
+
+        /// <summary>
+        /// The holes, with the cutters that touch the floor: a cutter that goes straight down through the slab is a
+        /// hole (<paramref name="cutters"/>), any other is cut with a boolean afterwards (<paramref name="booleans"/>).
+        /// </summary>
+        public static List<Hole> Collect(BuilderFloor f, float thickness, out List<BuilderBooleanCutter> cutters, out List<BuilderBooleanCutter> booleans)
         {
             var holes = new List<Hole>();
+            cutters = BooleanOps.Touching(BooleanOps.PartBounds(f), CutterTargets.Floors);
+            booleans = new List<BuilderBooleanCutter>();
+            foreach (var c in cutters)
+            {
+                List<Node2> outline = null;
+                var outcome = c.mode == CutterMode.Boolean ? CutterWeave.Outcome.Boolean
+                    : CutterWeave.ForFloor(c, f, f.topOffset - thickness, f.topOffset, out outline);
+                if (outcome == CutterWeave.Outcome.Woven) holes.Add(new Hole { outline = outline, name = c.name, cutter = c });
+                else if (outcome == CutterWeave.Outcome.Boolean) booleans.Add(c);
+                BuilderSystem.ReportCut(c, f, outcome == CutterWeave.Outcome.Nothing ? "does not reach a face" : outcome.ToString().ToLowerInvariant());
+            }
             var ft = f.transform;
             foreach (var h in f.GetComponentsInChildren<BuilderFloorHole>())
             {
