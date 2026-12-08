@@ -1,9 +1,38 @@
-# Basic Builder (0.4.0 — önizleme)
+# Basic Builder 1.0.0
 
-Unity 6 için editör aracı: duvar, zemin, kapı, pencere, kolon, sütun, korkuluk ve merdiveni temiz quad
-mesh'lerden ve texel density'si doğru UV'lerle üretir. Basic Cutter kurulu olmadan da çalışır.
+Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
+mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
+Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir. Basic Cutter kurulu olmadan da çalışır.
 
-## Duvar ve zemin (Faz 2)
+## Hızlı başlangıç
+
+1. `Tools > Basic Builder > Create Building` ile bina oluşturun. Building inspector'ında katları ayarlayın.
+2. `Draw Walls` ile duvarları çizin; oda kapanınca altına döşeme eklenir.
+3. `Place Openings` ile duvarlara kapı ve pencere koyun.
+4. `Place Columns`, `GameObject > Basic Builder > Stairs` ve `Draw Railing` ile kolon, merdiven ve korkuluk ekleyin.
+5. Malzemeleri verin; doku ölçeğini `Project Settings > Basic Builder` içinden ayarlayın.
+6. Bitince `Tools > Basic Builder > Bake...` ile bake edin.
+
+Örnek için `Tools > Basic Builder > Create UV Test Scene`.
+
+## Kat sistemi ve araçlar
+
+- **Kat sistemi:** `Tools > Basic Builder > Create Building` (ya da Hierarchy'de sağ tık > Basic Builder > Building).
+  Building inspector'ında katlar listelenir: yükseklik, döşeme kalınlığı, aktif kat, `Add Level Above` /
+  `Add Basement` / `Remove Active Level`. Katlar otomatik üst üste dizilir; bir katın yüksekliğini değiştirince
+  üstündeki katlar, üzerlerindeki her şeyle birlikte kayar. Scene view'da yalnızca aktif kat ya da aktif kat ve
+  altı gösterilebilir (oyunu etkilemez). Seçili binanın aktif katının ızgarası Scene view'da çizilir.
+  `Move Selection To Active Level`, seçili objeleri kattaki yüksekliklerini koruyarak aktif kata taşır.
+- **Mesh ve UV çekirdeği:** düzenli quad'lar, metrik UV'ler, malzeme başına doku ölçeği, kenarlardan ve
+  yuvarlatılmış köşelerden kesintisiz geçen UV'ler, isteğe bağlı lightmap UV'leri.
+- **Texel Density Checker:** `Tools > Basic Builder > Texel Density Checker`. Bina mesh'lerini ve seçili objeleri
+  dama tahtası deseniyle gösterir: her kare dokunun 64 pikseli, her doku karosu ayrı renk tonundadır. Karonun ilk
+  satırı kırmızı, ilk sütunu yeşildir. Seçili objenin ölçülen texel density'si sol üstte yazar.
+- **UV test sahnesi:** `Tools > Basic Builder > Create UV Test Scene`. Üzerinde "F" harfi olan plank ve fayans test
+  dokularıyla iki katlı bir sahne kurar. İçinde her parça türünden düzenlenebilir örnekler bulunur: duvarlar,
+  döşemeler, dört tür açıklık, üç kolon, U ve L merdiven ve korkuluklar.
+
+## Duvar ve zemin
 
 - **Çizim:** `Tools > Basic Builder > Draw Walls` / `Draw Floor`. Seçili binanın aktif katına tıklayarak
   köşe koyarsınız. İlk köşeye tıklamak ya da Enter çizimi bitirir; Backspace son köşeyi siler, Esc iptal eder.
@@ -24,11 +53,10 @@ mesh'lerden ve texel density'si doğru UV'lerle üretir. Basic Cutter kurulu olm
   - "Reverse Direction" duvarın ön ve arka yüzünü değiştirir. "Add Floor Under Loop", kapalı duvarın dış
     yüzüne kadar uzanan bir döşeme ekler.
 - **Döşeme:** kalınlık varsayılan olarak katın döşeme kalınlığıdır; üst, alt ve kenar malzemeleri ayrı ayrı verilir.
-- **Bake:** `Tools > Basic Builder > Bake Selection` / `Bake Building` ya da inspector'daki Bake düğmesi.
-  Mesh olduğu gibi kalır, Basic Builder ayarları silinir. Pencere ve kapı modelleri yerinde kalır. Bake'in
-  hemen ardından Ctrl+Z ayarları geri getirir.
+- **Döşemeye korkuluk:** döşeme inspector'ındaki "Add Railing Along The Edge" düğmesi, döşemenin kenarından
+  5 cm içeride kapalı bir korkuluk ekler (balkon, galeri).
 
-## Açıklıklar (Faz 3)
+## Açıklıklar (kapı, pencere, niş)
 
 - `Tools > Basic Builder > Place Openings`: duvara tıklayarak pencere, kapı ya da niş eklenir. Şekil
   dikdörtgen, kemer ya da daire olabilir. İsteğe bağlı olarak bir prefab da seçilebilir; delik prefab'ın
@@ -45,7 +73,7 @@ mesh'lerden ve texel density'si doğru UV'lerle üretir. Basic Cutter kurulu olm
   - Bir açıklık keskin bir duvar köşesinin üzerinden geçemez; yuvarlatılmış köşede açıklık olabilir.
   - Üst üste binen iki açıklıktan ikincisi yok sayılır. Her iki durumda da inspector'da uyarı çıkar.
 
-## Kolon ve sütun (Faz 4)
+## Kolon ve sütun
 
 - **Oluşturma:** `GameObject > Basic Builder > Column (Square)` ya da `Column (Round, Classical)`. Art arda
   yerleştirmek için `Tools > Basic Builder > Place Columns` kullanılır: aktif katın zeminine tıkladıkça kolon
@@ -81,22 +109,72 @@ mesh'lerden ve texel density'si doğru UV'lerle üretir. Basic Cutter kurulu olm
 - **Malzemeler:** gövde, kaide/başlık ve üst/alt yüzler için ayrı ayrı.
 - Mesh Collider otomatik eklenir. Bake, duvar ve zeminde olduğu gibi çalışır.
 
-## Kat sistemi ve çekirdek (Faz 0–1)
+## Merdiven
 
-- **Kat sistemi:** `Tools > Basic Builder > Create Building` (ya da Hierarchy'de sağ tık > Basic Builder > Building).
-  Building inspector'ında katlar listelenir: yükseklik, döşeme kalınlığı, aktif kat, `Add Level Above` /
-  `Add Basement` / `Remove Active Level`. Katlar otomatik üst üste dizilir; bir katın yüksekliğini değiştirince
-  üstündeki katlar, üzerlerindeki her şeyle birlikte kayar. Scene view'da yalnızca aktif kat ya da aktif kat ve
-  altı gösterilebilir (oyunu etkilemez). Seçili binanın aktif katının ızgarası Scene view'da çizilir.
-  `Move Selection To Active Level`, seçili objeleri kattaki yüksekliklerini koruyarak aktif kata taşır.
-- **Mesh ve UV çekirdeği:** düzenli quad'lar, metrik UV'ler, malzeme başına doku ölçeği, kenarlardan ve
-  yuvarlatılmış köşelerden kesintisiz geçen UV'ler, isteğe bağlı lightmap UV'leri.
-- **Texel Density Checker:** `Tools > Basic Builder > Texel Density Checker`. Bina mesh'lerini ve seçili objeleri
-  dama tahtası deseniyle gösterir: her kare dokunun 64 pikseli, her doku karosu ayrı renk tonundadır. Karonun ilk
-  satırı kırmızı, ilk sütunu yeşildir. Seçili objenin ölçülen texel density'si sol üstte yazar.
-- **UV test sahnesi:** `Tools > Basic Builder > Create UV Test Scene`. Üzerinde "F" harfi olan plank ve fayans test
-  dokularıyla iki katlı bir sahne kurar. İçinde düzenlenebilir duvarlar, döşemeler ve dört tür açıklık bulunur.
-  Kolon ve sütun şimdilik düz mesh; Faz 4'te düzenlenebilir parçaya dönüşecek.
+- **Oluşturma:** `GameObject > Basic Builder > Stairs (Straight)`, `Stairs (L)` ya da `Stairs (U)`. Merdivenin
+  orijini ilk basamağın ön kenarının ortasıdır ve merdiven +Z yönünde çıkar.
+- **Modüller:** merdiven, sırayla dizilen kol (Flight) ve sahanlık (Landing) modüllerinden oluşur. Böylece düz,
+  L, U ya da daha uzun dizilimler kurulur.
+  - Sahanlık düz devam edebilir, sola ya da sağa 90° dönebilir veya U dönüşü yapabilir.
+  - Inspector'daki "+ Flight" ve "+ Landing" düğmeleri modül ekler; ▲ ▼ sırayı değiştirir, ✕ siler.
+    Merdivende en az bir kol kalır.
+- **Yükseklik ve basamaklar:**
+  - Toplam yükseklik varsayılan olarak kattan gelir: bir sonraki katın döşeme üstüne kadar uzanır.
+  - Auto Steps açıkken basamak sayısı, toplam yükseklik ve tercih edilen rıht yüksekliğinden hesaplanır
+    (3 m için 17 basamak). Kollar bu basamakları "Share" oranlarına göre paylaşır.
+  - Tüm rıhtlar eşit yüksekliktedir. Rıht 21 cm'den yüksekse ya da 2 rıht + 1 basamak 60–66 cm aralığının
+    dışında kalıyorsa inspector'da uyarı çıkar.
+- **Stil:** Solid merdiven tabana kadar doludur. Slab merdivenin altında, eğime dik ölçülen eşit kalınlıkta bir
+  plak bulunur. Nosing, basamağın alttaki rıhtın üzerine taşmasıdır.
+- **Scene view:** yeşil ok toplam yüksekliği, küp genişliği değiştirir. Kolun sonundaki nokta basamak
+  derinliğini, düz sahanlığın sonundaki nokta sahanlık derinliğini ayarlar.
+- **UV:**
+  - V profili takip eder: doku rıhttan yukarı çıkar, nosing'in üzerinden dönüp basamak boyunca dikişsiz ilerler.
+  - U merdivenin genişliği boyunca uzanır.
+  - Yan yüzler ilk rıhttan açılarak devam eder.
+- **Malzemeler:** basamak/rıht, yanlar ve alt yüz için ayrı ayrı.
+- **Collider:** Mesh basamakları birebir izler. Ramp, kolların üzerinde düz bir eğim oluşturur; karakter
+  kontrolcüsü için daha uygundur. Bake, ramp collider'ı da korur.
+- **Korkuluk:** inspector'daki "Add Railing: Left / Right / Both" düğmeleri merdivenin kenarını izleyen
+  korkuluk ekler (bkz. Korkuluk).
+
+## Korkuluk
+
+- **Oluşturma:**
+  - `Tools > Basic Builder > Draw Railing`: aktif katta köşelere tıklayarak çizilir (duvar çizimiyle aynı
+    kısayollar). İlk köşeye tıklamak kapalı korkuluk yapar.
+  - `GameObject > Basic Builder > Railing` 3 m'lik düz bir korkuluk ekler.
+  - Merdiven inspector'ındaki "Add Railing" düğmeleri ve döşeme inspector'ındaki "Add Railing Along The Edge".
+- **Düzenleme:** köşeler duvardaki gibi sürüklenir, eklenir, silinir ve yuvarlatılır. Yeşil ok yüksekliği
+  değiştirir. Yuvarlatılmış köşelerde küpeşte ve barlar yayı izler; dikmeler yalnızca keskin köşelerde ve
+  aralarda durur.
+- **Merdiveni izleme:** Follow Stairs dolu olan korkuluk çizgisini merdivenden alır. Merdiven değişince
+  (genişlik, basamak, modül) korkuluk da güncellenir.
+  - Kollarda küpeşte nosing hattını izler, yani yükseklik her basamağın ucundan ölçülür.
+  - Dönen sahanlıklarda dış taraf sahanlığın kenarlarını dolaşır. Sonraki kola bir basamak önce yükselmeye
+    başlar, böylece eğim bozulmaz. İç tarafta küpeşte köşeyi çaprazlama keser.
+  - Dikmeler ve (alt ray yoksa) balüsterler basamakların üzerine oturur.
+- **Parçalar:**
+  - Küpeşte: kare ya da yuvarlak. Alt ray isteğe bağlıdır.
+  - Dikmeler: her keskin köşede ve en fazla "Max Post Spacing" aralıkla.
+  - Dolgu: Balusters (aralık hiçbir yerde "Max Gap" değerini geçmez; varsayılan 11 cm), Panel (cam, ahşap
+    ya da sac), Bars (yatay çubuklar) ya da None.
+- **Malzemeler:** küpeşte/raylar, dikmeler ve dolgu için ayrı ayrı. Mesh Collider otomatik eklenir.
+
+## Bake
+
+- **Hızlı bake:** `Tools > Basic Builder > Bake Selection` / `Bake Building` ya da inspector'daki Bake düğmesi.
+  Mesh olduğu gibi kalır, Basic Builder ayarları silinir. Pencere ve kapı modelleri yerinde kalır. Bake'in
+  hemen ardından Ctrl+Z ayarları geri getirir.
+- **Bake penceresi:** `Tools > Basic Builder > Bake...`
+  - **Combine:** None, Per Level ya da Per Building. Parçaların mesh'leri birleştirilir; her malzeme bir
+    submesh olur ve lightmap UV'leri birleşik mesh için yeniden üretilir. Bina dışındaki parçalar
+    birleştirilmez.
+  - **Keep Part Colliders:** açıkken her parça kendi collider'ını korur (merdivenlerin ramp'ı dahil). Kapalıyken
+    birleşik mesh tek bir collider alır.
+  - **Mark Static:** batching, lightmap, occlusion ve reflection probe bayraklarını işaretler.
+  - **Save Mesh Assets:** mesh'leri seçilen klasöre `.asset` olarak kaydeder. Prefab yapmak ya da mesh'i başka
+    sahnede kullanmak için gereklidir. Kaydedilen dosyalar Undo'dan sonra diskte kalır.
 
 ## Texel density ve doku ölçeği
 
@@ -116,12 +194,27 @@ UV kuralları:
   yüzde sünmez.
 - Duvar uçlarındaki kapaklar ön yüzden açılır; doku köşeden kapağa devam eder.
 - Döşeme üstleri X/Z düzleminde planar eşlenir. Böylece komşu döşemeler aynı hizada birleşir.
+- Kolon ve merdivenlerde V profil boyunca ilerler: doku silmelerin, nosing'in ve basamakların üzerinden
+  kesintisiz geçer. Korkuluk küpeştesi ve barları yol boyunca, dikmeler ve balüsterler yukarı doğru eşlenir.
 - Hiçbir yüzde doku aynalanmaz.
 
+## Sınırlamalar
+
+- Bake edilmemiş parçalar mesh'lerini sahnede tutar. Prefab asset'in içinde mesh saklanmaz; prefab sahneye
+  konunca yeniden üretilir. Kalıcı bir prefab için Bake penceresinde "Save Mesh Assets" kullanın.
+- Bir açıklık keskin bir duvar köşesinin üzerinden geçemez. Üst üste binen iki açıklıktan ikincisi yok sayılır.
+- Slab merdivenin yan yüzlerinde her basamakta bir üçgen kalır (eğik plak ile basamak dişi). Solid
+  merdivenler tamamen quad'dır.
+- Merdiven korkuluğunda alt ray kapalıysa balüsterler basamağa oturur, ama küpeşte ile aralarındaki
+  mesafe basamak boyunca değişir.
+- Döner (spiral) merdiven henüz yok.
+
 ## Kurulum
+
+`Window > Package Manager > + > Install package from git URL...`
 
 ```
 https://github.com/klardac/BasicBuilder.git?path=/Assets/BasicBuilder
 ```
 
-Unity 6 gerektirir (6000.3 ile test edildi).
+Unity 6 gerektirir (6000.3 ile test edildi). Built-in, URP ve HDRP ile çalışır; yalnızca mesh üretir.

@@ -8,7 +8,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Keeps the meshes of walls, floors and columns in step with their settings. Any change in the editor (including
+    /// Keeps the meshes of walls, floors, columns, stairs and railings in step with their settings. Any change in the editor (including
     /// undo / redo and level heights) is noticed; a part is rebuilt only when its signature changed, so
     /// opening a scene never rewrites it. Openings are kept on their walls while they are moved.
     /// </summary>
@@ -46,6 +46,8 @@ namespace BasicBuilder.EditorTools
             foreach (var w in stage.FindComponentsOfType<BuilderWall>()) any |= Refresh(w);
             foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) any |= Refresh(f);
             foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) any |= Refresh(c);
+            foreach (var st in stage.FindComponentsOfType<BuilderStairs>()) any |= Refresh(st);
+            foreach (var rl in stage.FindComponentsOfType<BuilderRailing>()) any |= Refresh(rl);
             if (any) SceneView.RepaintAll();
         }
 
@@ -266,6 +268,136 @@ namespace BasicBuilder.EditorTools
             Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column");
             c.signature = sig;
             EditorUtility.SetDirty(c);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ stairs
+
+        /// <summary>The stairs' rise: from its foot up to the next level's floor (or its own setting).</summary>
+        public static float StairRise(BuilderStairs st)
+        {
+            var level = st.GetComponentInParent<BuildingLevel>();
+            if (!st.autoRise || level == null) return Mathf.Max(0.05f, st.rise);
+            float above = level.transform.InverseTransformPoint(st.transform.position).y;
+            return Mathf.Max(0.05f, level.height - above);
+        }
+
+        public static StairSpec Describe(BuilderStairs st) => new StairSpec
+        {
+            modules = new List<StairModule>(st.modules),
+            width = Mathf.Max(0.3f, st.width),
+            going = Mathf.Max(0.1f, st.going),
+            rise = StairRise(st),
+            autoSteps = st.autoSteps,
+            targetRiser = Mathf.Max(0.05f, st.targetRiser),
+            style = st.style,
+            slabThickness = Mathf.Max(0.02f, st.slabThickness),
+            nosing = Mathf.Max(0f, st.nosing),
+            nosingThickness = Mathf.Max(0.005f, st.nosingThickness),
+            uTurnGap = Mathf.Max(0f, st.uTurnGap),
+        };
+
+        public static bool Refresh(BuilderStairs st, bool force = false)
+        {
+            if (st == null) return false;
+            if (!st.modules.Exists(m => m.kind == StairModuleKind.Flight)) return false;
+            var spec = Describe(st);
+            var step = st.stepMaterial != null ? st.stepMaterial : DefaultMaterial(BuilderSettings.instance.floorMaterial);
+            var side = st.sideMaterial != null ? st.sideMaterial : step;
+            var mats = new[] { step, side, st.undersideMaterial != null ? st.undersideMaterial : side };
+            var sb = new StringBuilder("S");
+            foreach (var m in spec.modules) Add(sb, (int)m.kind, m.steps, m.depth, (int)m.turn);
+            Add(sb, spec.width, spec.going, spec.rise, spec.autoSteps ? 1 : 0, spec.targetRiser, (int)spec.style, spec.slabThickness,
+                spec.nosing, spec.nosingThickness, spec.uTurnGap, (int)st.colliderMode);
+            AddCommon(sb, mats);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = st.GetComponent<MeshFilter>();
+            var mc = st.GetComponent<MeshCollider>();
+            bool rampOk = st.colliderMode != StairCollider.Ramp || mc != null && Owns(mc.sharedMesh, st);
+            if (!force && sig == st.signature && Owns(mf.sharedMesh, st) && rampOk) return false;
+
+            var mb = new MeshBuilder();
+            StairMesher.Build(mb, spec);
+            Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs");
+            if (st.colliderMode == StairCollider.Ramp)
+            {
+                // a smooth collider over the flights, in its own mesh
+                var rb = new MeshBuilder();
+                StairMesher.Build(rb, spec, true);
+                mc = st.GetComponent<MeshCollider>();
+                var reuse = mc.sharedMesh != null && mc.sharedMesh != mf.sharedMesh && Owns(mc.sharedMesh, st) ? mc.sharedMesh : null;
+                var ramp = rb.ToMesh(MeshPrefix + "Stairs Ramp " + st.name, null, false, reuse);
+                owners[ramp] = st;
+                mc.sharedMesh = null;
+                mc.sharedMesh = ramp;
+            }
+            st.signature = sig;
+            EditorUtility.SetDirty(st);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ railings
+
+        public static RailingSpec Describe(BuilderRailing rl)
+        {
+            var spec = new RailingSpec
+            {
+                closed = rl.stairs == null && rl.closed,
+                height = Mathf.Max(0.3f, rl.height),
+                railShape = rl.railShape,
+                railWidth = Mathf.Max(0.01f, rl.railWidth),
+                railHeight = Mathf.Max(0.01f, rl.railHeight),
+                bottomRail = rl.bottomRail,
+                bottomRailHeight = Mathf.Max(0f, rl.bottomRailHeight),
+                postSize = Mathf.Max(0.01f, rl.postSize),
+                postSpacing = Mathf.Max(0.3f, rl.postSpacing),
+                infill = rl.infill,
+                balusterShape = rl.balusterShape,
+                balusterSize = Mathf.Max(0.005f, rl.balusterSize),
+                balusterGap = Mathf.Max(0.03f, rl.balusterGap),
+                panelThickness = Mathf.Max(0.005f, rl.panelThickness),
+                barCount = Mathf.Max(1, rl.barCount),
+            };
+            if (rl.stairs != null)
+            {
+                var ss = Describe(rl.stairs);
+                spec.going = ss.going;
+                var st = rl.stairs.transform;
+                var rt = rl.transform;
+                foreach (var n in RailingMesher.FromStairs(ss, rl.side, rl.inset))
+                {
+                    var m = n;
+                    m.p = rt.InverseTransformPoint(st.TransformPoint(n.p));
+                    spec.path.Add(m);
+                }
+            }
+            else spec.path = RailingMesher.FromPlan(rl.points, rl.closed && rl.points.Count >= 3);
+            return spec;
+        }
+
+        public static bool Refresh(BuilderRailing rl, bool force = false)
+        {
+            if (rl == null) return false;
+            var spec = Describe(rl);
+            if (spec.path.Count < 2) return false;
+            var rail = rl.railMaterial != null ? rl.railMaterial : DefaultMaterial(BuilderSettings.instance.wallMaterial);
+            var post = rl.postMaterial != null ? rl.postMaterial : rail;
+            var mats = new[] { rail, post, rl.infillMaterial != null ? rl.infillMaterial : post };
+            var sb = new StringBuilder("R");
+            foreach (var n in spec.path) Add(sb, n.p.x, n.p.y, n.p.z, n.hard ? 1 : 0, n.tangent.x, n.tangent.z, n.pitch ? 1 : 0);
+            Add(sb, spec.closed ? 1 : 0, spec.height, (int)spec.railShape, spec.railWidth, spec.railHeight, spec.bottomRail ? 1 : 0,
+                spec.bottomRailHeight, spec.postSize, spec.postSpacing, (int)spec.infill, (int)spec.balusterShape, spec.balusterSize,
+                spec.balusterGap, spec.panelThickness, spec.barCount, spec.going, rl.generateCollider ? 1 : 0);
+            AddCommon(sb, mats);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = rl.GetComponent<MeshFilter>();
+            if (!force && sig == rl.signature && Owns(mf.sharedMesh, rl)) return false;
+
+            var mb = new MeshBuilder();
+            RailingMesher.Build(mb, spec);
+            Apply(rl, mb, mats, RailingMesher.SlotCount, rl.generateCollider, "Railing");
+            rl.signature = sig;
+            EditorUtility.SetDirty(rl);
             return true;
         }
 

@@ -1,0 +1,114 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BasicBuilder
+{
+    /// <summary>What fills a railing between its posts.</summary>
+    public enum RailingInfill
+    {
+        /// <summary>Vertical balusters (spindles).</summary>
+        Balusters = 0,
+        /// <summary>A solid panel (glass, wood, metal sheet).</summary>
+        Panel = 1,
+        /// <summary>Horizontal bars.</summary>
+        Bars = 2,
+        /// <summary>Posts and rails only.</summary>
+        None = 3,
+    }
+
+    /// <summary>Cross-section of rails, posts and balusters.</summary>
+    public enum RailingShape
+    {
+        Square = 0,
+        Round = 1,
+    }
+
+    /// <summary>Which side of the stairs a railing follows (walking up).</summary>
+    public enum RailingSide
+    {
+        Right = 0,
+        Left = 1,
+    }
+
+    /// <summary>
+    /// A railing (korkuluk): a handrail on posts with balusters, a panel or bars between them. It runs along a line
+    /// of corners drawn on the level (balconies, galleries) or follows a side of a <see cref="BuilderStairs"/>, up
+    /// its flights and around its landings. Its mesh is generated in the editor; bake it to keep the mesh and drop
+    /// the settings.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
+    [AddComponentMenu("Basic Builder/Railing")]
+    public sealed class BuilderRailing : MonoBehaviour
+    {
+        [SerializeField, Tooltip("Corners in the object's local X / Z plane (when it does not follow stairs).")]
+        internal List<PlanPoint> points = new List<PlanPoint>();
+
+        [SerializeField, Tooltip("Join the last corner to the first one.")]
+        internal bool closed;
+
+        [SerializeField, Tooltip("Follow these stairs instead of the corners. The railing must be a child of the stairs (or share their space).")]
+        internal BuilderStairs stairs;
+
+        [SerializeField] internal RailingSide side = RailingSide.Right;
+
+        [SerializeField, Min(0f), Tooltip("Distance from the stairs' edge to the railing's centre line (m).")]
+        internal float inset = 0.05f;
+
+        [SerializeField, Min(0.3f), Tooltip("Height of the handrail's top above the floor or the stairs' nosings (m).")]
+        internal float height = 1.0f;
+
+        [SerializeField] internal RailingShape railShape = RailingShape.Square;
+
+        [SerializeField, Min(0.01f), Tooltip("Handrail width (diameter of a round rail), m.")]
+        internal float railWidth = 0.06f;
+
+        [SerializeField, Min(0.01f), Tooltip("Handrail height (square rails), m.")]
+        internal float railHeight = 0.05f;
+
+        [SerializeField, Tooltip("A rail low down, that the infill stands on.")]
+        internal bool bottomRail = true;
+
+        [SerializeField, Min(0f), Tooltip("Height of the bottom rail's top above the floor (m).")]
+        internal float bottomRailHeight = 0.1f;
+
+        [SerializeField, Min(0.01f), Tooltip("Post width (m).")]
+        internal float postSize = 0.08f;
+
+        [SerializeField, Min(0.3f), Tooltip("Longest run between two posts (m). Posts also stand on every sharp corner.")]
+        internal float postSpacing = 1.5f;
+
+        [SerializeField] internal RailingInfill infill = RailingInfill.Balusters;
+
+        [SerializeField] internal RailingShape balusterShape = RailingShape.Square;
+
+        [SerializeField, Min(0.005f), Tooltip("Baluster width (diameter of round ones), m.")]
+        internal float balusterSize = 0.025f;
+
+        [SerializeField, Min(0.03f), Tooltip("Largest gap between balusters (m). 0.11 m keeps a child's head from passing through.")]
+        internal float balusterGap = 0.11f;
+
+        [SerializeField, Min(0.005f), Tooltip("Panel thickness (m).")]
+        internal float panelThickness = 0.02f;
+
+        [SerializeField, Min(1), Tooltip("Horizontal bars between the rails.")]
+        internal int barCount = 4;
+
+        [SerializeField, Tooltip("Rails.")]
+        internal Material railMaterial;
+
+        [SerializeField, Tooltip("Posts. Empty = rail material.")]
+        internal Material postMaterial;
+
+        [SerializeField, Tooltip("Balusters, panel or bars. Empty = post material.")]
+        internal Material infillMaterial;
+
+        [SerializeField, Tooltip("Keep a Mesh Collider with the generated mesh.")]
+        internal bool generateCollider = true;
+
+        [SerializeField, HideInInspector] internal string signature = "";
+
+        public IReadOnlyList<PlanPoint> Points => points;
+        public BuilderStairs Stairs => stairs;
+    }
+}

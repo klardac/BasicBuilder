@@ -8,7 +8,7 @@ namespace BasicBuilder.EditorTools
 {
     /// <summary>
     /// Builds a scene that shows the mesh and UV core on two levels: an L wall with a rounded and a sharp corner,
-    /// a slab with a half-round end, round, square and octagonal columns, and a room on the first floor. The test
+    /// a slab with a half-round end, round, square and octagonal columns, U and L stairs with railings, a railing along the slab's round end, and a room on the first floor. The test
     /// textures carry an "F" so mirrored or turned UVs are easy to spot.
     /// </summary>
     internal static class UvTestScene
@@ -72,6 +72,41 @@ namespace BasicBuilder.EditorTools
             octagon.material = planks;
             octagon.trimMaterial = tiles;
             BuilderSystem.Refresh(octagon, true);
+
+            // stairs up to the first floor: a solid U and a slab L
+            var uStairs = StairOps.Create(StairPreset.UShape, ground.transform, new Vector3(6.5f, 0f, -2f), "Stairs (U, solid)");
+            uStairs.modules[1] = StairModule.Landing(StairTurn.UTurnRight);
+            uStairs.stepMaterial = planks;
+            BuilderSystem.Refresh(uStairs, true);
+            var lStairs = StairOps.Create(StairPreset.LShape, ground.transform, new Vector3(10f, 0f, -2f), "Stairs (L, slab)");
+            lStairs.modules[1] = StairModule.Landing(StairTurn.Right);
+            lStairs.style = StairStyle.Slab;
+            lStairs.stepMaterial = planks;
+            lStairs.sideMaterial = tiles;
+            BuilderSystem.Refresh(lStairs, true);
+
+            // railings: both sides of the U stairs (balusters), the L stairs' outer side (a panel), and a half round
+            // railing with bars along the slab's round end
+            foreach (var side in new[] { RailingSide.Left, RailingSide.Right })
+            {
+                var r = RailingOps.ForStairs(uStairs, side);
+                r.railMaterial = planks;
+                BuilderSystem.Refresh(r, true);
+            }
+            var panel = RailingOps.ForStairs(lStairs, RailingSide.Left);
+            panel.infill = RailingInfill.Panel;
+            panel.railMaterial = planks;
+            panel.infillMaterial = tiles;
+            BuilderSystem.Refresh(panel, true);
+            var balcony = RailingOps.Create(new[]
+            {
+                new PlanPoint(1.5f, -3.4f), new PlanPoint(4.9f, -3.4f, 3.4f, 16), new PlanPoint(4.9f, 3.4f, 3.4f, 16), new PlanPoint(1.5f, 3.4f),
+            }, false, ground.transform, Vector3.zero, "Railing (round end, bars)");
+            balcony.railShape = RailingShape.Round;
+            balcony.infill = RailingInfill.Bars;
+            balcony.balusterShape = RailingShape.Round;
+            balcony.railMaterial = planks;
+            BuilderSystem.Refresh(balcony, true);
 
             // first floor: a room drawn as a closed wall with rounded corners, with its floor
             var room = PartOps.CreateWall(new[]

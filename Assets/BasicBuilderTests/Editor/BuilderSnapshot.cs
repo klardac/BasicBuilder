@@ -33,7 +33,14 @@ namespace BasicBuilder.Tests
             Shot(new Vector3(3.9f, 0.45f, 0.4f), new Vector3(3f, 0.2f, 1.5f), "Logs/bb_column_base.png");
             Shot(new Vector3(3.9f, 2.45f, 0.4f), new Vector3(3f, 2.6f, 1.5f), "Logs/bb_column_capital.png");
             Shot(new Vector3(-0.1f, 0.6f, 0.4f), new Vector3(-1f, 0.4f, 1.5f), "Logs/bb_pillar_base.png");
+            Shot(new Vector3(11f, 3.2f, -6.5f), new Vector3(8.5f, 1.2f, -0.5f), "Logs/bb_stairs.png");
+            Shot(new Vector3(5.2f, 1.1f, -3.4f), new Vector3(6.5f, 0.5f, -1.3f), "Logs/bb_stairs_nosing.png");
+            Shot(new Vector3(13.5f, 1.2f, 3.5f), new Vector3(10.5f, 1.2f, 0f), "Logs/bb_stairs_slab_under.png");
+            Shot(new Vector3(7.8f, 1.8f, -5f), new Vector3(4.2f, 0.6f, -1.2f), "Logs/bb_railing_bars.png");
+            Shot(new Vector3(9.2f, 2.4f, -3.6f), new Vector3(7.2f, 1.6f, -0.6f), "Logs/bb_railing_stairs.png");
             AddWireframes(building.gameObject);
+            Shot(new Vector3(11f, 3.2f, -6.5f), new Vector3(8.5f, 1.2f, -0.5f), "Logs/bb_stairs_wire.png");
+            Shot(new Vector3(9.2f, 2.4f, -3.6f), new Vector3(7.2f, 1.6f, -0.6f), "Logs/bb_railing_stairs_wire.png");
             Shot(new Vector3(5.2f, 1.6f, -1.2f), new Vector3(3f, 1.3f, 0.6f), "Logs/bb_columns_wire.png");
             Shot(new Vector3(3.9f, 0.45f, 0.4f), new Vector3(3f, 0.2f, 1.5f), "Logs/bb_column_base_wire.png");
             Shot(new Vector3(-9f, 3.5f, -8f), new Vector3(-2f, 1.2f, -1.5f), "Logs/bb_outside_wire.png");
@@ -53,6 +60,8 @@ namespace BasicBuilder.Tests
             foreach (var w in root.GetComponentsInChildren<BuilderWall>()) filters.Add(w.GetComponent<MeshFilter>());
             foreach (var f in root.GetComponentsInChildren<BuilderFloor>()) filters.Add(f.GetComponent<MeshFilter>());
             foreach (var c in root.GetComponentsInChildren<BuilderColumn>()) filters.Add(c.GetComponent<MeshFilter>());
+            foreach (var st in root.GetComponentsInChildren<BuilderStairs>()) filters.Add(st.GetComponent<MeshFilter>());
+            foreach (var rl in root.GetComponentsInChildren<BuilderRailing>()) filters.Add(rl.GetComponent<MeshFilter>());
             foreach (var mf in filters)
             {
                 var src = mf.sharedMesh;

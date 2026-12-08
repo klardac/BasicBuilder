@@ -213,7 +213,8 @@ namespace BasicBuilder.EditorTools
             int i, int hinge, int submesh, float facing, bool flip)
         {
             int kc = profile.points.Count;
-            Vector3 normal = Vector3.Cross(frame.right, frame.up).normalized * facing * (flip ? -1f : 1f);
+            // the caps face along the path whatever the profile's winding
+            Vector3 normal = Vector3.Cross(frame.right, frame.up).normalized * facing;
             var loop = new List<Vector3>(kc);
             for (int k = 0; k < kc; k++) loop.Add(pos[i, k]);
             bool mid = profile.MidTrack(hinge);

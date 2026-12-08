@@ -121,6 +121,8 @@ namespace BasicBuilder.EditorTools
             }
             EditorGUILayout.HelpBox("Drag corners and edge middles in the Scene view. Shift + click an edge middle adds a corner, " +
                                     "click a corner and drag its blue handle to round it (a radius of half the width makes a half circle).", MessageType.None);
+            if (GUILayout.Button("Add Railing Along The Edge"))
+                foreach (var t in targets) Selection.activeGameObject = RailingOps.AlongFloor((BuilderFloor)t).gameObject;
             if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 

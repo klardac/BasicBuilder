@@ -6,14 +6,14 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Scene view tool: click corners on the active level to draw a wall line or a floor outline.
+    /// Scene view tool: click corners on the active level to draw a wall line, a floor outline or a railing.
     /// Click the first corner (or press Enter / double-click) to finish; Backspace removes the last corner,
     /// Esc cancels. Corners snap to the grid (hold Ctrl for free placement, Shift for 45 degree steps).
     /// </summary>
-    [EditorTool("Draw Walls and Floors")]
+    [EditorTool("Draw Walls, Floors and Railings")]
     internal sealed class DrawTool : EditorTool
     {
-        internal enum Mode { Walls = 0, Floor = 1 }
+        internal enum Mode { Walls = 0, Floor = 1, Railing = 2 }
 
         const string ModePref = "BasicBuilder.Draw.Mode";
         const string ThicknessPref = "BasicBuilder.Draw.Thickness";
@@ -45,7 +45,7 @@ namespace BasicBuilder.EditorTools
         }
 
         public override GUIContent toolbarIcon =>
-            icon ??= new GUIContent(EditorGUIUtility.IconContent("d_editicon.sml").image, "Draw Walls and Floors (Basic Builder)");
+            icon ??= new GUIContent(EditorGUIUtility.IconContent("d_editicon.sml").image, "Draw Walls, Floors and Railings (Basic Builder)");
 
         public static void Activate(Mode mode)
         {
@@ -131,7 +131,7 @@ namespace BasicBuilder.EditorTools
 
         void DrawPreview()
         {
-            var col = CurrentMode == Mode.Walls ? new Color(1f, 0.6f, 0.15f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
+            var col = CurrentMode == Mode.Walls ? new Color(1f, 0.6f, 0.15f, 1f) : CurrentMode == Mode.Railing ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
             var line = new List<Vector3>(points);
             if (hoverValid) line.Add(hover);
             if (CurrentMode == Mode.Floor && line.Count >= 3) line.Add(line[0]);
@@ -161,8 +161,8 @@ namespace BasicBuilder.EditorTools
             Handles.BeginGUI();
             panel = new Rect(10, view.position.height - 160, 320, 128);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
-            GUILayout.Label("Draw Walls and Floors", EditorStyles.boldLabel);
-            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor" });
+            GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
+            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing" });
             if (CurrentMode == Mode.Walls)
             {
                 Thickness = EditorGUILayout.FloatField("Thickness (m)", Thickness);
@@ -198,6 +198,10 @@ namespace BasicBuilder.EditorTools
                 f.transform.localPosition = new Vector3(0f, y, 0f);
                 created = f.gameObject;
             }
+            else if (CurrentMode == Mode.Railing)
+            {
+                created = RailingOps.Create(local, closed, parent, new Vector3(0f, y, 0f)).gameObject;
+            }
             else
             {
                 var w = PartOps.CreateWall(local, closed, parent, Thickness);
@@ -205,7 +209,7 @@ namespace BasicBuilder.EditorTools
                 created = w.gameObject;
                 if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
             }
-            Undo.SetCurrentGroupName(CurrentMode == Mode.Floor ? "Draw Floor" : "Draw Wall");
+            Undo.SetCurrentGroupName(CurrentMode == Mode.Floor ? "Draw Floor" : CurrentMode == Mode.Railing ? "Draw Railing" : "Draw Wall");
             Undo.CollapseUndoOperations(group);
             BuilderSystem.MarkDirty();
             points.Clear();

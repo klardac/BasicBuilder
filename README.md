@@ -1,8 +1,8 @@
 # Basic Builder
 
-An editor-only building tool for Unity 6: walls, floors, doors, windows, niches and columns built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
+An editor-only building tool for Unity 6: walls, floors, doors, windows, niches, columns, stairs and railings built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
 
-Preview (0.4.0). Railings and modular stairs are coming next.
+Version 1.0.0.
 
 ## Features
 
@@ -10,8 +10,10 @@ Preview (0.4.0). Railings and modular stairs are coming next.
 - **Walls and floors:** draw them by clicking corners on the active level, then edit them in the Scene view. You can drag corners and edge middles, add and delete corners, and round or chamfer any corner (a radius of half the width makes a half circle). Wall height follows the level. Everything can be undone.
 - **Openings:** windows, doors and niches (rectangle, arch, circle) are woven into the wall's quad grid. Rectangular openings leave all quads; round ones get a ring of quads. Openings slide along their wall, and can be aligned, given a sill height, distributed or spaced. Window and door prefabs can be used.
 - **Columns:** square, round or polygonal, with a base and a capital made of profile rings. Drag the rings in the Scene view, add and delete rings, and round them (two rings rounded by half their distance make a torus). Base and capital keep their size while the shaft stretches (9-slice), and mouldings keep their depth on any section. Taper, entasis and presets (plain, pillar, classical) are included. A Place Columns tool puts them on the grid.
+- **Stairs:** modular flights and landings (straight, left, right, U-turn) in any order. The rise comes from the level and is shared by even risers (auto step count with a comfort check). Solid or slab style, nosing, and a mesh or ramp collider. Textures run up each riser, over the nosing and along the tread without a seam.
+- **Railings:** drawn on the level, along a floor's edge, or following a side of stairs (up the nosings and around landings). Square or round handrails, posts at corners and at a maximum spacing, and balusters (never a gap wider than asked), panels or bars as infill.
 - **UVs:** metric, unfolded UVs. Textures wrap over edges, around rounded corners and into reveals without jumps or mirroring. Texel density is set per project and per material. Includes a texel density checker and lightmap UVs.
-- **Bake:** keep the current mesh and remove the settings.
+- **Bake:** keep the current mesh and remove the settings. The Bake window can also merge parts per level or building (one submesh per material), mark them static and save the meshes as assets for prefabs.
 
 ## Install
 
@@ -22,6 +24,7 @@ https://github.com/klardac/BasicBuilder.git?path=/Assets/BasicBuilder
 ```
 
 Then try **Tools > Basic Builder > Create UV Test Scene**, or **Create Building** and **Draw Walls**.
+See [CHANGELOG.md](Assets/BasicBuilder/CHANGELOG.md) for what changed in each version.
 
 Requires Unity 6 (tested with 6000.3).
 

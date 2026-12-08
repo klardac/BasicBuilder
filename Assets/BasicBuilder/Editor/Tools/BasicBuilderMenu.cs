@@ -55,6 +55,9 @@ namespace BasicBuilder.EditorTools
         [MenuItem(Root + "Draw Floor", false, 31)]
         static void DrawFloor() => DrawTool.Activate(DrawTool.Mode.Floor);
 
+        [MenuItem(Root + "Draw Railing", false, 34)]
+        static void DrawRailing() => DrawTool.Activate(DrawTool.Mode.Railing);
+
         [MenuItem(Root + "Place Openings", false, 32)]
         static void PlaceOpenings() => PlaceOpeningsTool.Activate();
 
@@ -73,6 +76,32 @@ namespace BasicBuilder.EditorTools
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             c.y = 0f;
             Selection.activeGameObject = ColumnOps.Create(section, preset, parent, c).gameObject;
+        }
+
+        [MenuItem("GameObject/Basic Builder/Stairs (Straight)", false, 15)]
+        static void CreateStraightStairs(MenuCommand cmd) => CreateStairs(cmd, StairPreset.Straight);
+
+        [MenuItem("GameObject/Basic Builder/Stairs (L)", false, 16)]
+        static void CreateLStairs(MenuCommand cmd) => CreateStairs(cmd, StairPreset.LShape);
+
+        [MenuItem("GameObject/Basic Builder/Stairs (U)", false, 17)]
+        static void CreateUStairs(MenuCommand cmd) => CreateStairs(cmd, StairPreset.UShape);
+
+        static void CreateStairs(MenuCommand cmd, StairPreset preset)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
+            c.y = 0f;
+            Selection.activeGameObject = StairOps.Create(preset, parent, c).gameObject;
+        }
+
+        [MenuItem("GameObject/Basic Builder/Railing", false, 18)]
+        static void CreateRailing(MenuCommand cmd)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
+            var rl = RailingOps.Create(new[] { new PlanPoint(c.x - 1.5f, c.z), new PlanPoint(c.x + 1.5f, c.z) }, false, parent, new Vector3(0f, 0f, 0f));
+            Selection.activeGameObject = rl.gameObject;
         }
 
         [MenuItem("GameObject/Basic Builder/Wall", false, 11)]
@@ -95,6 +124,9 @@ namespace BasicBuilder.EditorTools
             }, parent);
             Selection.activeGameObject = f.gameObject;
         }
+
+        [MenuItem(Root + "Bake...", false, 49)]
+        static void OpenBakeWindow() => BakeWindow.Open();
 
         [MenuItem(Root + "Bake Selection", false, 50)]
         static void BakeSelection() => BakeOps.BakeWithConfirm(Selection.gameObjects);
@@ -119,6 +151,8 @@ namespace BasicBuilder.EditorTools
             foreach (var w in stage.FindComponentsOfType<BuilderWall>()) BuilderSystem.Refresh(w, true);
             foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) BuilderSystem.Refresh(f, true);
             foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) BuilderSystem.Refresh(c, true);
+            foreach (var st in stage.FindComponentsOfType<BuilderStairs>()) BuilderSystem.Refresh(st, true);
+            foreach (var rl in stage.FindComponentsOfType<BuilderRailing>()) BuilderSystem.Refresh(rl, true);
         }
 
         [MenuItem(Root + "Texel Density Checker", false, 40)]
