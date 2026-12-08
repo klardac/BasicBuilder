@@ -6,7 +6,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Bake: walls and floors keep their current mesh (and collider) as plain objects; their Basic Builder
+    /// Bake: walls, floors and columns keep their current mesh (and collider) as plain objects; their Basic Builder
     /// settings and the opening settings are removed, so they never change again. Window and door models stay.
     /// The bake itself is one undo step.
     /// </summary>
@@ -17,11 +17,11 @@ namespace BasicBuilder.EditorTools
             var parts = Collect(roots);
             if (parts.Count == 0)
             {
-                EditorUtility.DisplayDialog("Bake", "The selection has no Basic Builder walls or floors.", "OK");
+                EditorUtility.DisplayDialog("Bake", "The selection has no Basic Builder walls, floors or columns.", "OK");
                 return;
             }
             if (!EditorUtility.DisplayDialog("Bake",
-                    $"Bake {parts.Count} wall(s) / floor(s)? Their meshes stay as they are now and can no longer be edited with Basic Builder " +
+                    $"Bake {parts.Count} part(s)? Their meshes stay as they are now and can no longer be edited with Basic Builder " +
                     "(Undo right after baking still brings the settings back).", "Bake", "Cancel")) return;
             Bake(roots);
         }
@@ -33,11 +33,12 @@ namespace BasicBuilder.EditorTools
             {
                 parts.AddRange(r.GetComponentsInChildren<BuilderWall>(true));
                 parts.AddRange(r.GetComponentsInChildren<BuilderFloor>(true));
+                parts.AddRange(r.GetComponentsInChildren<BuilderColumn>(true));
             }
             return parts.Distinct().ToList();
         }
 
-        /// <summary>Bakes every wall and floor under the roots. Returns how many were baked.</summary>
+        /// <summary>Bakes every wall, floor and column under the roots. Returns how many were baked.</summary>
         public static int Bake(GameObject[] roots)
         {
             var parts = Collect(roots);
@@ -54,6 +55,7 @@ namespace BasicBuilder.EditorTools
                         if (o.Wall == w) Undo.DestroyObjectImmediate(o);
                 }
                 else if (p is BuilderFloor f) BuilderSystem.Refresh(f, true);
+                else if (p is BuilderColumn c) BuilderSystem.Refresh(c, true);
                 var mf = p.GetComponent<MeshFilter>();
                 if (mf != null && mf.sharedMesh != null)
                 {

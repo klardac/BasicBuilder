@@ -79,7 +79,8 @@ namespace BasicBuilder.EditorTools
 
     /// <summary>
     /// Sweeps a profile along a path into a grid of quads. UVs are metric and unfolded:
-    /// V runs along the profile (continuous across its corners, so a texture wraps over a wall's top),
+    /// V runs along the profile (continuous across its corners, so a texture wraps over a wall's top; measured on
+    /// the profile, so it is exact on the faces next to a mitred corner),
     /// U runs along the path, measured on each profile point's own track (continuous around sharp and
     /// rounded path corners, exact length on every face). Normals come from the path and profile tangents,
     /// so flat faces stay flat next to curves.
@@ -106,12 +107,13 @@ namespace BasicBuilder.EditorTools
                 for (int k = 0; k < nk; k++)
                     pos[i, k] = path[i % pc].Point(profile.points[k % kc].p);
 
-            // V: along the profile
+            // V: along the profile, measured on the profile itself (the same at every station): at a mitred corner
+            // both faces keep their true size and V never shears along the path
             var v = new float[np, nk];
             for (int i = 0; i < np; i++)
             {
                 v[i, 0] = opt.vStart;
-                for (int k = 1; k < nk; k++) v[i, k] = v[i, k - 1] + (pos[i, k] - pos[i, k - 1]).magnitude;
+                for (int k = 1; k < nk; k++) v[i, k] = v[i, k - 1] + (profile.points[k % kc].p - profile.points[k - 1].p).magnitude;
             }
             // U: along each profile point's own track
             float uSign = opt.flip ? -1f : 1f;

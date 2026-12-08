@@ -58,6 +58,23 @@ namespace BasicBuilder.EditorTools
         [MenuItem(Root + "Place Openings", false, 32)]
         static void PlaceOpenings() => PlaceOpeningsTool.Activate();
 
+        [MenuItem(Root + "Place Columns", false, 33)]
+        static void PlaceColumns() => PlaceColumnsTool.Activate();
+
+        [MenuItem("GameObject/Basic Builder/Column (Square)", false, 13)]
+        static void CreateSquareColumn(MenuCommand cmd) => CreateColumn(cmd, ColumnSection.Rectangle, ColumnPreset.Pillar);
+
+        [MenuItem("GameObject/Basic Builder/Column (Round, Classical)", false, 14)]
+        static void CreateRoundColumn(MenuCommand cmd) => CreateColumn(cmd, ColumnSection.Round, ColumnPreset.Classical);
+
+        static void CreateColumn(MenuCommand cmd, ColumnSection section, ColumnPreset preset)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
+            c.y = 0f;
+            Selection.activeGameObject = ColumnOps.Create(section, preset, parent, c).gameObject;
+        }
+
         [MenuItem("GameObject/Basic Builder/Wall", false, 11)]
         static void CreateWall(MenuCommand cmd)
         {
@@ -101,6 +118,7 @@ namespace BasicBuilder.EditorTools
             var stage = UnityEditor.SceneManagement.StageUtility.GetCurrentStageHandle();
             foreach (var w in stage.FindComponentsOfType<BuilderWall>()) BuilderSystem.Refresh(w, true);
             foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) BuilderSystem.Refresh(f, true);
+            foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) BuilderSystem.Refresh(c, true);
         }
 
         [MenuItem(Root + "Texel Density Checker", false, 40)]

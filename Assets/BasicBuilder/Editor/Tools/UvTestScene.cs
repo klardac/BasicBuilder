@@ -8,8 +8,8 @@ namespace BasicBuilder.EditorTools
 {
     /// <summary>
     /// Builds a scene that shows the mesh and UV core on two levels: an L wall with a rounded and a sharp corner,
-    /// a slab with a half-round end, a round and a square column. The test textures carry an "F" so mirrored or
-    /// turned UVs are easy to spot. (These are plain meshes; editable walls and floors come with the next phase.)
+    /// a slab with a half-round end, round, square and octagonal columns, and a room on the first floor. The test
+    /// textures carry an "F" so mirrored or turned UVs are easy to spot.
     /// </summary>
     internal static class UvTestScene
     {
@@ -57,22 +57,21 @@ namespace BasicBuilder.EditorTools
             Opening(wall, "Round Window", OpeningKind.Window, OpeningShape.Circle, 0.8f, 0.8f, new Vector3(0.5f, 1.4f, -3f));
             Opening(wall, "Niche", OpeningKind.Niche, OpeningShape.Arch, 0.6f, 1.0f, new Vector3(-4.5f, 0.8f, -0.8f)).nicheDepth = 0.12f;
             BuilderSystem.Refresh(wall, true);
-            float clear = LevelOps.ClearHeight(ground);
 
-            // round column with a flared base and a capital (profile from the bottom up, x = radius)
-            var column = new List<Node2>
-            {
-                Node2.Hard(0.42f, 0f), Node2.Hard(0.42f, 0.12f), Node2.Hard(0.3f, 0.3f), Node2.Hard(0.24f, 0.4f),
-                Node2.Hard(0.24f, clear - 0.35f), Node2.Hard(0.3f, clear - 0.22f), Node2.Hard(0.36f, clear - 0.22f), Node2.Hard(0.36f, clear),
-            };
-            Part("Round Column (lathe)", ground, new Vector3(3f, 0f, 1.5f), new[] { planks }, mb =>
-                Shapes.Lathe(mb, column, 24));
-
-            // square column with small rounded corners
-            var square = Polyline.RoundCorners(Shapes.Rectangle(new Vector2(0.4f, 0.4f)), true,
-                new[] { 0.06f, 0.06f, 0.06f, 0.06f }, new[] { 4, 4, 4, 4 });
-            Part("Square Column (prism)", ground, new Vector3(-1f, 0f, 1.5f), new[] { planks }, mb =>
-                Shapes.Prism(mb, square, 0f, clear));
+            // columns: a classical round one, a square pillar with rounded corners and an octagonal one
+            var round = ColumnOps.Create(ColumnSection.Round, ColumnPreset.Classical, ground.transform, new Vector3(3f, 0f, 1.5f), "Round Column (classical)");
+            round.material = planks;
+            BuilderSystem.Refresh(round, true);
+            var square = ColumnOps.Create(ColumnSection.Rectangle, ColumnPreset.Pillar, ground.transform, new Vector3(-1f, 0f, 1.5f), "Square Column (pillar)");
+            square.cornerRadius = 0.06f;
+            square.material = planks;
+            BuilderSystem.Refresh(square, true);
+            var octagon = ColumnOps.Create(ColumnSection.Polygon, ColumnPreset.Pillar, ground.transform, new Vector3(3.2f, 0f, -1.4f), "Octagonal Column");
+            octagon.sides = 8;
+            octagon.width = 0.36f;
+            octagon.material = planks;
+            octagon.trimMaterial = tiles;
+            BuilderSystem.Refresh(octagon, true);
 
             // first floor: a room drawn as a closed wall with rounded corners, with its floor
             var room = PartOps.CreateWall(new[]
@@ -102,23 +101,6 @@ namespace BasicBuilder.EditorTools
             o.width = w;
             o.height = h;
             return o;
-        }
-
-        static void Part(string name, BuildingLevel level, Vector3 localPosition, Material[] materials, System.Action<MeshBuilder> build)
-        {
-            var mb = new MeshBuilder();
-            build(mb);
-            mb.EnsureSubmeshes(materials.Length);
-            var surfaces = new List<SurfaceUv>();
-            foreach (var m in materials) surfaces.Add(SurfaceUv.For(m));
-            var mesh = mb.ToMesh(name, surfaces, BuilderSettings.instance.lightmapUvs);
-
-            var go = new GameObject(name);
-            Undo.RegisterCreatedObjectUndo(go, "Create " + name);
-            go.transform.SetParent(level.transform, false);
-            go.transform.localPosition = localPosition;
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            go.AddComponent<MeshRenderer>().sharedMaterials = materials;
         }
 
         static Material Mat(string folder, string name, Texture2D texture)

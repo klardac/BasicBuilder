@@ -29,7 +29,13 @@ namespace BasicBuilder.Tests
             Shot(new Vector3(-0.2f, 1.2f, -4.1f), new Vector3(0.6f, 1.85f, -3f), "Logs/bb_round_closeup.png");
             Shot(new Vector3(-6f, 7f, 6.5f), new Vector3(-1.5f, 3.4f, 0f), "Logs/bb_room.png");
             Shot(new Vector3(-1.5f, 5f, 4.5f), new Vector3(-1.5f, 4.5f, 2f), "Logs/bb_room_window.png");
+            Shot(new Vector3(5.2f, 1.6f, -1.2f), new Vector3(3f, 1.3f, 0.6f), "Logs/bb_columns.png");
+            Shot(new Vector3(3.9f, 0.45f, 0.4f), new Vector3(3f, 0.2f, 1.5f), "Logs/bb_column_base.png");
+            Shot(new Vector3(3.9f, 2.45f, 0.4f), new Vector3(3f, 2.6f, 1.5f), "Logs/bb_column_capital.png");
+            Shot(new Vector3(-0.1f, 0.6f, 0.4f), new Vector3(-1f, 0.4f, 1.5f), "Logs/bb_pillar_base.png");
             AddWireframes(building.gameObject);
+            Shot(new Vector3(5.2f, 1.6f, -1.2f), new Vector3(3f, 1.3f, 0.6f), "Logs/bb_columns_wire.png");
+            Shot(new Vector3(3.9f, 0.45f, 0.4f), new Vector3(3f, 0.2f, 1.5f), "Logs/bb_column_base_wire.png");
             Shot(new Vector3(-9f, 3.5f, -8f), new Vector3(-2f, 1.2f, -1.5f), "Logs/bb_outside_wire.png");
             Shot(new Vector3(-1.2f, 1.5f, -5.2f), new Vector3(-1.2f, 1.2f, -3f), "Logs/bb_door_wire.png");
             Shot(new Vector3(-1.5f, 5f, 4.5f), new Vector3(-1.5f, 4.5f, 2f), "Logs/bb_room_window_wire.png");
@@ -46,6 +52,7 @@ namespace BasicBuilder.Tests
             var filters = new List<MeshFilter>();
             foreach (var w in root.GetComponentsInChildren<BuilderWall>()) filters.Add(w.GetComponent<MeshFilter>());
             foreach (var f in root.GetComponentsInChildren<BuilderFloor>()) filters.Add(f.GetComponent<MeshFilter>());
+            foreach (var c in root.GetComponentsInChildren<BuilderColumn>()) filters.Add(c.GetComponent<MeshFilter>());
             foreach (var mf in filters)
             {
                 var src = mf.sharedMesh;

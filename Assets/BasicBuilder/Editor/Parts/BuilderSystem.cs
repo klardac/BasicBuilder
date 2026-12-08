@@ -8,7 +8,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Keeps the meshes of walls and floors in step with their settings. Any change in the editor (including
+    /// Keeps the meshes of walls, floors and columns in step with their settings. Any change in the editor (including
     /// undo / redo and level heights) is noticed; a part is rebuilt only when its signature changed, so
     /// opening a scene never rewrites it. Openings are kept on their walls while they are moved.
     /// </summary>
@@ -45,6 +45,7 @@ namespace BasicBuilder.EditorTools
             bool any = false;
             foreach (var w in stage.FindComponentsOfType<BuilderWall>()) any |= Refresh(w);
             foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) any |= Refresh(f);
+            foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) any |= Refresh(c);
             if (any) SceneView.RepaintAll();
         }
 
@@ -215,6 +216,56 @@ namespace BasicBuilder.EditorTools
             Apply(f, mb, mats, 3, f.generateCollider, "Floor");
             f.signature = sig;
             EditorUtility.SetDirty(f);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ columns
+
+        public static float ColumnHeight(BuilderColumn c)
+        {
+            var level = c.GetComponentInParent<BuildingLevel>();
+            if (!c.autoHeight || level == null) return Mathf.Max(0.05f, c.height);
+            float above = level.transform.InverseTransformPoint(c.transform.position).y;
+            return Mathf.Max(0.05f, LevelOps.ClearHeight(level) - above);
+        }
+
+        public static ColumnSpec Describe(BuilderColumn c) => new ColumnSpec
+        {
+            section = c.section,
+            width = Mathf.Max(0.02f, c.width),
+            depth = Mathf.Max(0.02f, c.depth),
+            cornerRadius = Mathf.Max(0f, c.cornerRadius),
+            cornerSegments = Mathf.Max(1, c.cornerSegments),
+            sides = Mathf.Max(3, c.sides),
+            height = ColumnHeight(c),
+            taper = c.taper,
+            entasis = c.entasis,
+            shaftSegments = Mathf.Max(1, c.shaftSegments),
+            rings = new List<ColumnRing>(c.rings),
+            capBottom = c.capBottom,
+        };
+
+        public static bool Refresh(BuilderColumn c, bool force = false)
+        {
+            if (c == null) return false;
+            var spec = Describe(c);
+            var shaft = c.material != null ? c.material : DefaultMaterial(BuilderSettings.instance.wallMaterial);
+            var trim = c.trimMaterial != null ? c.trimMaterial : shaft;
+            var mats = new[] { shaft, trim, c.capMaterial != null ? c.capMaterial : trim };
+            var sb = new StringBuilder("C");
+            Add(sb, (int)spec.section, spec.width, spec.depth, spec.cornerRadius, spec.cornerSegments, spec.sides, spec.height,
+                spec.taper, spec.entasis, spec.shaftSegments, spec.capBottom ? 1 : 0, c.generateCollider ? 1 : 0);
+            foreach (var r in spec.rings) Add(sb, (int)r.anchor, r.height, r.offset, r.radius, r.segments);
+            AddCommon(sb, mats);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = c.GetComponent<MeshFilter>();
+            if (!force && sig == c.signature && Owns(mf.sharedMesh, c)) return false;
+
+            var mb = new MeshBuilder();
+            ColumnMesher.Build(mb, spec);
+            Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column");
+            c.signature = sig;
+            EditorUtility.SetDirty(c);
             return true;
         }
 
