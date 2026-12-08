@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Rendering;
 
@@ -41,7 +42,9 @@ namespace BasicBuilder.EditorTools
     /// Bake: walls, floors, columns, stairs and railings keep their current mesh (and collider) as plain objects; their
     /// Basic Builder settings and the opening settings are removed, so they never change again. Window and door models
     /// stay. Optionally the parts are merged per level or building (one submesh per material), marked static, and their
-    /// meshes saved as assets. The scene changes are one undo step (saved assets stay on disk).
+    /// meshes saved as assets. A bake is final: it is not recorded for undo, and the baked objects' undo history is
+    /// cleared, so Ctrl+Z can neither bring the settings back nor reach edits made before the bake. Everything else
+    /// in Basic Builder can be undone.
     /// </summary>
     internal static class BakeOps
     {
@@ -54,8 +57,8 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             if (!EditorUtility.DisplayDialog("Bake",
-                    $"Bake {parts.Count} part(s)? Their meshes stay as they are now and can no longer be edited with Basic Builder " +
-                    "(Undo right after baking still brings the settings back). Use Tools > Basic Builder > Bake... to merge meshes or save them as assets.",
+                    $"Bake {parts.Count} part(s)? Their meshes stay as they are now and can no longer be edited with Basic Builder.\n\n" +
+                    "A bake cannot be undone: Ctrl+Z will not bring the settings back. Use Tools > Basic Builder > Bake... to merge meshes or save them as assets.",
                     "Bake", "Cancel")) return;
             Bake(roots);
         }
@@ -82,18 +85,22 @@ namespace BasicBuilder.EditorTools
             var report = new BakeReport();
             var parts = Collect(roots);
             if (parts.Count == 0) return report;
-            Undo.IncrementCurrentGroup();
-            int group = Undo.GetCurrentGroup();
-            Undo.SetCurrentGroupName("Bake");
 
             // the up-to-date meshes first (railings read their stairs, so nothing is removed yet)
             foreach (var p in parts) Refresh(p);
+            // final: the baked objects forget their undo history (nothing below is recorded either)
+            var scenes = new HashSet<UnityEngine.SceneManagement.Scene>();
+            foreach (var p in parts)
+            {
+                ForgetUndo(p.gameObject);
+                if (p.gameObject.scene.IsValid()) scenes.Add(p.gameObject.scene);
+            }
             var baked = new List<GameObject>();
             foreach (var p in parts)
             {
                 if (p is BuilderWall w)
                     foreach (var o in w.GetComponentsInChildren<BuilderOpening>(true))
-                        if (o.Wall == w) Undo.DestroyObjectImmediate(o);
+                        if (o.Wall == w) Object.DestroyImmediate(o);
                 var mf = p.GetComponent<MeshFilter>();
                 if (mf != null && mf.sharedMesh != null)
                 {
@@ -101,12 +108,10 @@ namespace BasicBuilder.EditorTools
                     var source = mf.sharedMesh;
                     var copy = Object.Instantiate(source);
                     copy.name = source.name.Replace("Builder ", "Baked ");
-                    Undo.RecordObject(mf, "Bake");
                     mf.sharedMesh = copy;
                     var mc = p.GetComponent<MeshCollider>();
                     if (mc != null)
                     {
-                        Undo.RecordObject(mc, "Bake");
                         if (mc.sharedMesh != null && mc.sharedMesh != source)
                         {
                             // a collider of its own (the stairs' ramp)
@@ -118,7 +123,7 @@ namespace BasicBuilder.EditorTools
                     }
                 }
                 baked.Add(p.gameObject);
-                Undo.DestroyObjectImmediate(p);
+                Object.DestroyImmediate(p);
             }
             report.parts = parts.Count;
 
@@ -129,12 +134,11 @@ namespace BasicBuilder.EditorTools
             if (opt.markStatic)
                 foreach (var go in results.Where(g => g != null))
                 {
-                    Undo.RecordObject(go, "Bake");
                     GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic | StaticEditorFlags.ContributeGI |
                                                                StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic |
                                                                StaticEditorFlags.ReflectionProbeStatic);
                 }
-            Undo.CollapseUndoOperations(group);
+            foreach (var sc in scenes) EditorSceneManager.MarkSceneDirty(sc);
 
             if (opt.saveAssets) report.assets = SaveAssets(results.Where(g => g != null), opt.assetFolder);
             return report;
@@ -149,6 +153,17 @@ namespace BasicBuilder.EditorTools
                 case BuilderColumn c: BuilderSystem.Refresh(c, true); break;
                 case BuilderStairs st: BuilderSystem.Refresh(st, true); break;
                 case BuilderRailing rl: BuilderSystem.Refresh(rl, true); break;
+            }
+        }
+
+        /// <summary>Removes every undo and redo step of an object, its components and its children.</summary>
+        static void ForgetUndo(GameObject go)
+        {
+            foreach (var t in go.GetComponentsInChildren<Transform>(true))
+            {
+                foreach (var c in t.GetComponents<Component>())
+                    if (c != null) Undo.ClearUndo(c);
+                Undo.ClearUndo(t.gameObject);
             }
         }
 
@@ -215,7 +230,6 @@ namespace BasicBuilder.EditorTools
                 mesh.RecalculateBounds();
 
                 var combined = new GameObject("Combined Mesh");
-                Undo.RegisterCreatedObjectUndo(combined, "Bake");
                 combined.transform.SetParent(root, false);
                 combined.AddComponent<MeshFilter>().sharedMesh = mesh;
                 combined.AddComponent<MeshRenderer>().sharedMaterials = materials.ToArray();
@@ -229,11 +243,11 @@ namespace BasicBuilder.EditorTools
                     var mr = go.GetComponent<MeshRenderer>();
                     var mf = go.GetComponent<MeshFilter>();
                     var mc = go.GetComponent<MeshCollider>();
-                    if (mr != null) Undo.DestroyObjectImmediate(mr);
-                    if (mf != null) Undo.DestroyObjectImmediate(mf);
-                    if (mc != null && !opt.keepPartColliders) Undo.DestroyObjectImmediate(mc);
+                    if (mr != null) Object.DestroyImmediate(mr);
+                    if (mf != null) Object.DestroyImmediate(mf);
+                    if (mc != null && !opt.keepPartColliders) Object.DestroyImmediate(mc);
                     bool empty = go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1;
-                    if (empty) Undo.DestroyObjectImmediate(go);
+                    if (empty) Object.DestroyImmediate(go);
                     else results.Add(go);
                 }
             }
@@ -297,13 +311,13 @@ namespace BasicBuilder.EditorTools
         void OnGUI()
         {
             var o = Load();
-            EditorGUILayout.LabelField("Baked parts keep their mesh and lose their Basic Builder settings.", EditorStyles.wordWrappedMiniLabel);
+            EditorGUILayout.LabelField("Baked parts keep their mesh and lose their Basic Builder settings. A bake cannot be undone.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
             o.combine = (BakeCombine)EditorGUILayout.EnumPopup(new GUIContent("Combine", "Merge the parts' meshes: one per level or one per building, a submesh per material."), o.combine);
             using (new EditorGUI.DisabledScope(o.combine == BakeCombine.None))
                 o.keepPartColliders = EditorGUILayout.Toggle(new GUIContent("Keep Part Colliders", "Off: one collider on the combined mesh (stairs lose their ramps)."), o.keepPartColliders);
             o.markStatic = EditorGUILayout.Toggle(new GUIContent("Mark Static", "Batching, lightmaps, occlusion and reflection probes."), o.markStatic);
-            o.saveAssets = EditorGUILayout.Toggle(new GUIContent("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes. Saved files stay on disk after Undo."), o.saveAssets);
+            o.saveAssets = EditorGUILayout.Toggle(new GUIContent("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes."), o.saveAssets);
             using (new EditorGUI.DisabledScope(!o.saveAssets))
                 o.assetFolder = EditorGUILayout.TextField("Folder", o.assetFolder);
             Store(o);
@@ -320,8 +334,7 @@ namespace BasicBuilder.EditorTools
 
         static void Run(GameObject[] roots, BakeOptions o)
         {
-            if (!EditorUtility.DisplayDialog("Bake", "Bake now? Undo right after brings the settings back" +
-                                                     (o.saveAssets ? " (the saved mesh assets stay on disk)." : "."), "Bake", "Cancel")) return;
+            if (!EditorUtility.DisplayDialog("Bake", "Bake now? A bake cannot be undone: Ctrl+Z will not bring the settings back.", "Bake", "Cancel")) return;
             var r = BakeOps.Bake(roots, o);
             Debug.Log($"[Basic Builder] Baked {r.parts} part(s)" + (r.combined > 0 ? $" into {r.combined} combined mesh(es)" : "") +
                       (r.assets > 0 ? $", saved {r.assets} mesh asset(s) in {o.assetFolder}." : "."));

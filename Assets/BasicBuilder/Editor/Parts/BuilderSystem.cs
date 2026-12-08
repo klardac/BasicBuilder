@@ -9,7 +9,8 @@ namespace BasicBuilder.EditorTools
 {
     /// <summary>
     /// Keeps the meshes of walls, floors, columns, stairs and railings in step with their settings. Any change in the editor (including
-    /// undo / redo and level heights) is noticed; a part is rebuilt only when its signature changed, so
+    /// undo / redo and level heights) is noticed; a part is rebuilt only when its signature changed (the signature
+    /// each mesh was really built from is tracked, because undo restores settings but not meshes), so
     /// opening a scene never rewrites it. Openings are kept on their walls while they are moved.
     /// </summary>
     [InitializeOnLoad]
@@ -18,6 +19,7 @@ namespace BasicBuilder.EditorTools
         const string MeshPrefix = "Builder ";
         static bool dirty = true;
         static readonly Dictionary<Mesh, Object> owners = new Dictionary<Mesh, Object>();
+        static readonly Dictionary<Mesh, string> built = new Dictionary<Mesh, string>();
         static readonly Dictionary<int, List<string>> warnings = new Dictionary<int, List<string>>();
         static Material pipelineDefault;
 
@@ -155,13 +157,14 @@ namespace BasicBuilder.EditorTools
             var mats = WallMaterials(w);
             string sig = WallSignature(w, info.spec, mats);
             var mf = w.GetComponent<MeshFilter>();
-            if (!force && sig == w.signature && Owns(mf.sharedMesh, w)) return false;
+            if (!force && UpToDate(mf.sharedMesh, w, sig, w.signature)) return false;
 
             var mb = new MeshBuilder();
             var res = WallMesher.Build(mb, info.spec);
             warnings[w.GetInstanceID()] = res.warnings;
             Apply(w, mb, mats, WallMesher.SlotCount, w.generateCollider, "Wall");
             w.signature = sig;
+            built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
             return true;
         }
@@ -210,13 +213,14 @@ namespace BasicBuilder.EditorTools
             AddCommon(sb, mats);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = f.GetComponent<MeshFilter>();
-            if (!force && sig == f.signature && Owns(mf.sharedMesh, f)) return false;
+            if (!force && UpToDate(mf.sharedMesh, f, sig, f.signature)) return false;
 
             var mb = new MeshBuilder();
             mb.EnsureSubmeshes(3);
             Shapes.Prism(mb, PlanOps.ToNodes(f.points, true), f.topOffset - thick, f.topOffset, sideSubmesh: 2, topSubmesh: 0, bottomSubmesh: 1);
             Apply(f, mb, mats, 3, f.generateCollider, "Floor");
             f.signature = sig;
+            built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(f);
             return true;
         }
@@ -261,12 +265,13 @@ namespace BasicBuilder.EditorTools
             AddCommon(sb, mats);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = c.GetComponent<MeshFilter>();
-            if (!force && sig == c.signature && Owns(mf.sharedMesh, c)) return false;
+            if (!force && UpToDate(mf.sharedMesh, c, sig, c.signature)) return false;
 
             var mb = new MeshBuilder();
             ColumnMesher.Build(mb, spec);
             Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column");
             c.signature = sig;
+            built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(c);
             return true;
         }
@@ -314,7 +319,7 @@ namespace BasicBuilder.EditorTools
             var mf = st.GetComponent<MeshFilter>();
             var mc = st.GetComponent<MeshCollider>();
             bool rampOk = st.colliderMode != StairCollider.Ramp || mc != null && Owns(mc.sharedMesh, st);
-            if (!force && sig == st.signature && Owns(mf.sharedMesh, st) && rampOk) return false;
+            if (!force && UpToDate(mf.sharedMesh, st, sig, st.signature) && rampOk) return false;
 
             var mb = new MeshBuilder();
             StairMesher.Build(mb, spec);
@@ -332,6 +337,7 @@ namespace BasicBuilder.EditorTools
                 mc.sharedMesh = ramp;
             }
             st.signature = sig;
+            built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(st);
             return true;
         }
@@ -391,12 +397,13 @@ namespace BasicBuilder.EditorTools
             AddCommon(sb, mats);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = rl.GetComponent<MeshFilter>();
-            if (!force && sig == rl.signature && Owns(mf.sharedMesh, rl)) return false;
+            if (!force && UpToDate(mf.sharedMesh, rl, sig, rl.signature)) return false;
 
             var mb = new MeshBuilder();
             RailingMesher.Build(mb, spec);
             Apply(rl, mb, mats, RailingMesher.SlotCount, rl.generateCollider, "Railing");
             rl.signature = sig;
+            built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(rl);
             return true;
         }
@@ -422,6 +429,20 @@ namespace BasicBuilder.EditorTools
                 Add(sb, map.tileSize.x, map.tileSize.y, map.rotation, map.offset.x, map.offset.y);
             }
             sb.Append(s.lightmapUvs ? "L" : "-");
+        }
+
+        /// <summary>
+        /// Whether the part's mesh was built from this signature. Undo and redo restore a part's settings and its
+        /// saved signature but never its mesh, so the signature a mesh was really built from is kept here; the saved
+        /// signature is trusted only for a mesh this session has not built yet (a scene that was just opened).
+        /// </summary>
+        static bool UpToDate(Mesh mesh, Object part, string sig, string saved)
+        {
+            if (!Owns(mesh, part)) return false;
+            if (built.TryGetValue(mesh, out var b)) return b == sig;
+            if (sig != saved) return false;
+            built[mesh] = sig;
+            return true;
         }
 
         static bool Owns(Mesh mesh, Object part)

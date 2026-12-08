@@ -13,7 +13,7 @@ Version 1.0.0.
 - **Stairs:** modular flights and landings (straight, left, right, U-turn) in any order. The rise comes from the level and is shared by even risers (auto step count with a comfort check). Solid or slab style, nosing, and a mesh or ramp collider. Textures run up each riser, over the nosing and along the tread without a seam.
 - **Railings:** drawn on the level, along a floor's edge, or following a side of stairs (up the nosings and around landings). Square or round handrails, posts at corners and at a maximum spacing, and balusters (never a gap wider than asked), panels or bars as infill.
 - **UVs:** metric, unfolded UVs. Textures wrap over edges, around rounded corners and into reveals without jumps or mirroring. Texel density is set per project and per material. Includes a texel density checker and lightmap UVs.
-- **Bake:** keep the current mesh and remove the settings. The Bake window can also merge parts per level or building (one submesh per material), mark them static and save the meshes as assets for prefabs.
+- **Undo and bake:** every edit can be undone with Ctrl+Z and the meshes follow at once. A bake is final: it keeps the current mesh, removes the settings and cannot be undone. The Bake window can also merge parts per level or building (one submesh per material), mark them static and save the meshes as assets for prefabs.
 
 ## Install
 

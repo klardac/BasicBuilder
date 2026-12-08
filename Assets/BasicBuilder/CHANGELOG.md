@@ -2,6 +2,16 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [1.0.1] - 2026-12-08
+
+### Fixed
+- Undo and redo now always bring the meshes back. Undo restored a part's settings and its saved signature but not
+  its mesh, so the mesh kept the undone shape; the signature each mesh was really built from is now tracked.
+
+### Changed
+- Bake is final: it is no longer recorded for undo, and the baked objects' undo history is cleared, so Ctrl+Z can
+  neither unbake nor reach edits made before the bake.
+
 ## [1.0.0] - 2026-12-08
 
 ### Added

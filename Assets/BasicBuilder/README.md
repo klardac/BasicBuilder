@@ -2,7 +2,7 @@
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
-Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir. Basic Cutter kurulu olmadan da çalışır.
+Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). Basic Cutter kurulu olmadan da çalışır.
 
 ## Hızlı başlangıç
 
@@ -164,8 +164,10 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir. Basic Cutter kurulu ol
 ## Bake
 
 - **Hızlı bake:** `Tools > Basic Builder > Bake Selection` / `Bake Building` ya da inspector'daki Bake düğmesi.
-  Mesh olduğu gibi kalır, Basic Builder ayarları silinir. Pencere ve kapı modelleri yerinde kalır. Bake'in
-  hemen ardından Ctrl+Z ayarları geri getirir.
+  Mesh olduğu gibi kalır, Basic Builder ayarları silinir. Pencere ve kapı modelleri yerinde kalır.
+- **Bake kalıcıdır:** Ctrl+Z bake'i geri almaz. Bake edilen objelerin geri alma geçmişi de silinir, yani bake'ten
+  önceki düzenlemelere de dönülemez. Basic Builder'daki diğer her işlem (çizim, tutamaç, inspector, kat,
+  hazır ayar) Ctrl+Z ile geri alınır ve mesh'ler anında eski haline döner.
 - **Bake penceresi:** `Tools > Basic Builder > Bake...`
   - **Combine:** None, Per Level ya da Per Building. Parçaların mesh'leri birleştirilir; her malzeme bir
     submesh olur ve lightmap UV'leri birleşik mesh için yeniden üretilir. Bina dışındaki parçalar
@@ -174,7 +176,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir. Basic Cutter kurulu ol
     birleşik mesh tek bir collider alır.
   - **Mark Static:** batching, lightmap, occlusion ve reflection probe bayraklarını işaretler.
   - **Save Mesh Assets:** mesh'leri seçilen klasöre `.asset` olarak kaydeder. Prefab yapmak ya da mesh'i başka
-    sahnede kullanmak için gereklidir. Kaydedilen dosyalar Undo'dan sonra diskte kalır.
+    sahnede kullanmak için gereklidir.
 
 ## Texel density ve doku ölçeği
 
