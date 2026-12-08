@@ -12,6 +12,14 @@ namespace BasicBuilder
         Niche = 2,
     }
 
+    /// <summary>Which faces of the wall get the trim (seen from the opening: Outside is the side it faces).</summary>
+    public enum TrimSides
+    {
+        Outside = 0,
+        Inside = 1,
+        Both = 2,
+    }
+
     public enum OpeningShape
     {
         Rectangle = 0,
@@ -54,6 +62,35 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Keep the opening on the wall: centred in its thickness, facing out, inside the wall.")]
         internal bool snapToWall = true;
 
+        [SerializeField, Tooltip("Material of the hole's inner faces (reveals) and a niche's back. Empty = the wall's Openings material.")]
+        internal Material jambMaterial;
+
+        [SerializeField, Tooltip("A frame (casing) around the hole on the wall's face.")]
+        internal bool trim;
+
+        [SerializeField] internal TrimSides trimSides = TrimSides.Outside;
+
+        [SerializeField, Min(0.005f), Tooltip("Trim width on the wall's face (m).")]
+        internal float trimWidth = 0.08f;
+
+        [SerializeField, Min(0.002f), Tooltip("How far the trim stands out from the wall (m).")]
+        internal float trimDepth = 0.03f;
+
+        [SerializeField, Tooltip("Trim and sill material. Empty = the hole's reveal material.")]
+        internal Material trimMaterial;
+
+        [SerializeField, Tooltip("A sill under a window, standing out further than the trim.")]
+        internal bool sill;
+
+        [SerializeField, Min(0f), Tooltip("How much further the sill stands out than the trim (m).")]
+        internal float sillDepth = 0.03f;
+
+        [SerializeField, Min(0f), Tooltip("How far the sill runs past the trim on each side (m).")]
+        internal float sillOverhang = 0.04f;
+
+        [SerializeField, Min(0.005f), Tooltip("Sill thickness (m).")]
+        internal float sillThickness = 0.05f;
+
         public OpeningKind Kind => kind;
         public OpeningShape Shape => shape;
         public float Width => width;
@@ -62,5 +99,8 @@ namespace BasicBuilder
 
         /// <summary>The wall this opening cuts.</summary>
         public BuilderWall Wall => transform.parent != null ? transform.parent.GetComponentInParent<BuilderWall>() : null;
+
+        /// <summary>The imported mesh this opening cuts (when it is not under a Basic Builder wall).</summary>
+        public BuilderCutTarget CutTarget => Wall == null && transform.parent != null ? transform.parent.GetComponentInParent<BuilderCutTarget>() : null;
     }
 }

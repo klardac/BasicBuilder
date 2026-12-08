@@ -53,6 +53,9 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Inner faces of the openings (reveals). Empty = front material.")]
         internal Material jambMaterial;
 
+        [SerializeField, Tooltip("Join the wall's open ends to other walls they touch: mitred where two ends meet, cut at the other wall's face where an end meets its side.")]
+        internal bool autoJoin = true;
+
         [SerializeField, Tooltip("Keep a Mesh Collider with the generated mesh.")]
         internal bool generateCollider = true;
 

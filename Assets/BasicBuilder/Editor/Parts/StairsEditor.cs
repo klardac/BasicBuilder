@@ -26,21 +26,24 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.PropertyField(autoRise, new GUIContent("Rise From Level"));
             using (new EditorGUI.DisabledScope(autoRise.boolValue && !autoRise.hasMultipleDifferentValues))
                 Prop("rise", "Rise (m)");
-            var autoSteps = serializedObject.FindProperty("autoSteps");
-            EditorGUILayout.PropertyField(autoSteps, new GUIContent("Auto Steps"));
-            using (new EditorGUI.DisabledScope(!autoSteps.boolValue && !autoSteps.hasMultipleDifferentValues))
-                Prop("targetRiser", "Preferred Riser (m)");
             var style = serializedObject.FindProperty("style");
             EditorGUILayout.PropertyField(style);
-            if (style.enumValueIndex == (int)StairStyle.Slab || style.hasMultipleDifferentValues) Prop("slabThickness", "Slab Thickness (m)");
-            Prop("nosing", "Nosing (m)");
-            Prop("nosingThickness", "Nosing Thickness (m)");
-            Prop("uTurnGap", "U-Turn Gap (m)");
-            EditorGUILayout.Space();
-            Prop("stepMaterial", "Treads / Risers");
-            Prop("sideMaterial", "Sides");
-            Prop("undersideMaterial", "Underside");
-            Prop("colliderMode", "Collider");
+            Prop("stepMaterial", "Material");
+            if (InspectorUI.Advanced("Stairs"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    var autoSteps = serializedObject.FindProperty("autoSteps");
+                    EditorGUILayout.PropertyField(autoSteps, new GUIContent("Auto Steps"));
+                    using (new EditorGUI.DisabledScope(!autoSteps.boolValue && !autoSteps.hasMultipleDifferentValues))
+                        Prop("targetRiser", "Preferred Riser (m)");
+                    if (style.enumValueIndex == (int)StairStyle.Slab || style.hasMultipleDifferentValues) Prop("slabThickness", "Slab Thickness (m)");
+                    Prop("nosing", "Nosing (m)");
+                    Prop("nosingThickness", "Nosing Thickness (m)");
+                    Prop("uTurnGap", "U-Turn Gap (m)");
+                    Prop("sideMaterial", "Sides");
+                    Prop("undersideMaterial", "Underside");
+                    Prop("colliderMode", "Collider");
+                }
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();

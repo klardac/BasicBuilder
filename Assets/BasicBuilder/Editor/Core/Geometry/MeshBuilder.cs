@@ -18,6 +18,11 @@ namespace BasicBuilder.EditorTools
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Vector2> uvs = new List<Vector2>();
         readonly List<List<int>> triangles = new List<List<int>>();
+        /// <summary>Every quad and single triangle as added (for copying one builder into another).</summary>
+        readonly List<(bool quad, int[] idx)> primitives = new List<(bool, int[])>();
+
+        /// <summary>The quads (4 indices) and single triangles (3 indices) added so far.</summary>
+        public IReadOnlyList<(bool quad, int[] idx)> Triangles() => primitives;
 
         /// <summary>Number of quads added.</summary>
         public int QuadCount { get; private set; }
@@ -31,6 +36,9 @@ namespace BasicBuilder.EditorTools
         public Vector3 Position(int i) => positions[i];
         public Vector2 Uv(int i) => uvs[i];
         public Vector3 Normal(int i) => normals[i];
+
+        /// <summary>Number of triangles in a submesh.</summary>
+        public int TrianglesIn(int submesh) => submesh < triangles.Count ? triangles[submesh].Count / 3 : 0;
 
         /// <summary>Moves submesh i into submesh map[i] (to merge slots that use the same material).</summary>
         public void RemapSubmeshes(IReadOnlyList<int> map, int count)
@@ -85,6 +93,7 @@ namespace BasicBuilder.EditorTools
             var t = Sub(submesh);
             t.Add(a); t.Add(b); t.Add(c);
             t.Add(a); t.Add(c); t.Add(d);
+            primitives.Add((true, new[] { a, b, c, d }));
             QuadCount++;
         }
 
@@ -95,6 +104,7 @@ namespace BasicBuilder.EditorTools
             if (n.sqrMagnitude < 1e-14f) return;
             var t = Sub(submesh);
             t.Add(a); t.Add(b); t.Add(c);
+            primitives.Add((false, new[] { a, b, c }));
             TriangleCount++;
         }
 

@@ -32,6 +32,19 @@ namespace BasicBuilder.EditorTools
         [MenuItem(Root + "Add Basement", true)]
         static bool HasBuilding() => LevelOps.FindBuilding() != null;
 
+        [MenuItem(Root + "Add Floors To Rooms", false, 23)]
+        static void AddRoomFloors()
+        {
+            var b = LevelOps.FindBuilding();
+            var level = b != null ? b.ActiveLevel : null;
+            if (level == null) return;
+            int n = RoomOps.AddFloors(level);
+            Debug.Log($"[Basic Builder] {n} room floor(s) added on {b.name} / {level.name}.");
+        }
+
+        [MenuItem(Root + "Add Floors To Rooms", true)]
+        static bool CanAddRoomFloors() => LevelOps.FindBuilding() != null && LevelOps.FindBuilding().ActiveLevel != null;
+
         [MenuItem(Root + "Move Selection To Active Level", false, 22)]
         static void MoveToActiveLevel()
         {
@@ -57,6 +70,20 @@ namespace BasicBuilder.EditorTools
 
         [MenuItem(Root + "Draw Railing", false, 34)]
         static void DrawRailing() => DrawTool.Activate(DrawTool.Mode.Railing);
+
+        [MenuItem(Root + "Cut Opening Into Selected Mesh", false, 35)]
+        static void CutIntoMesh()
+        {
+            var o = OpeningOps.AddToMesh(Selection.activeGameObject);
+            if (o != null) Selection.activeGameObject = o.gameObject;
+        }
+
+        [MenuItem(Root + "Cut Opening Into Selected Mesh", true)]
+        static bool CanCutIntoMesh()
+        {
+            var go = Selection.activeGameObject;
+            return go != null && go.GetComponent<MeshFilter>() != null && go.GetComponent<BuilderWall>() == null && go.GetComponent<BuilderFloor>() == null;
+        }
 
         [MenuItem(Root + "Place Openings", false, 32)]
         static void PlaceOpenings() => PlaceOpeningsTool.Activate();
@@ -102,6 +129,25 @@ namespace BasicBuilder.EditorTools
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             var rl = RailingOps.Create(new[] { new PlanPoint(c.x - 1.5f, c.z), new PlanPoint(c.x + 1.5f, c.z) }, false, parent, new Vector3(0f, 0f, 0f));
             Selection.activeGameObject = rl.gameObject;
+        }
+
+        [MenuItem("GameObject/Basic Builder/Roof", false, 19)]
+        static void CreateRoof(MenuCommand cmd)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
+            var rf = RoofOps.Create(new[] { new PlanPoint(c.x + 3f, c.z - 2f), new PlanPoint(c.x + 3f, c.z + 2f), new PlanPoint(c.x - 3f, c.z + 2f), new PlanPoint(c.x - 3f, c.z - 2f) },
+                parent, new Vector3(0f, 2.8f, 0f));
+            Selection.activeGameObject = rf.gameObject;
+        }
+
+        [MenuItem("GameObject/Basic Builder/Spiral Stairs", false, 17)]
+        static void CreateSpiralStairs(MenuCommand cmd)
+        {
+            var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
+            Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
+            c.y = 0f;
+            Selection.activeGameObject = StairOps.CreateSpiral(parent, c).gameObject;
         }
 
         [MenuItem("GameObject/Basic Builder/Wall", false, 11)]
@@ -153,6 +199,11 @@ namespace BasicBuilder.EditorTools
             foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) BuilderSystem.Refresh(c, true);
             foreach (var st in stage.FindComponentsOfType<BuilderStairs>()) BuilderSystem.Refresh(st, true);
             foreach (var rl in stage.FindComponentsOfType<BuilderRailing>()) BuilderSystem.Refresh(rl, true);
+            foreach (var rf in stage.FindComponentsOfType<BuilderRoof>()) BuilderSystem.Refresh(rf, true);
+            foreach (var md in stage.FindComponentsOfType<BuilderMoulding>()) BuilderSystem.Refresh(md, true);
+            foreach (var om in stage.FindComponentsOfType<BuilderOpeningModel>()) BuilderSystem.Refresh(om, true);
+            foreach (var sp in stage.FindComponentsOfType<BuilderSpiralStairs>()) BuilderSystem.Refresh(sp, true);
+            foreach (var ct in stage.FindComponentsOfType<BuilderCutTarget>()) BuilderSystem.Refresh(ct, true);
         }
 
         [MenuItem(Root + "Texel Density Checker", false, 40)]
@@ -167,6 +218,12 @@ namespace BasicBuilder.EditorTools
 
         [MenuItem(Root + "Create UV Test Scene", false, 60)]
         static void CreateTestScene() => UvTestScene.Create();
+
+        [MenuItem(Root + "Styles", false, 45)]
+        static void OpenStyles() => StylesWindow.Open();
+
+        [MenuItem(Root + "Quick Start", false, 99)]
+        static void OpenQuickStart() => QuickStartWindow.Open();
 
         [MenuItem(Root + "Settings...", false, 100)]
         static void OpenSettings() => SettingsService.OpenProjectSettings(BuilderSettingsProvider.Path);

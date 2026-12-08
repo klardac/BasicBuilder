@@ -7,6 +7,9 @@ namespace BasicBuilder.EditorTools
     /// A wall's path measured along its centre line: station s (metres from the start) and a lateral offset x
     /// (positive = right / front side) map to a point. Between two path nodes the wall is straight (arcs are
     /// already split into short straight pieces), so every face strip between nodes is flat.
+    /// On a straight piece a station is a line square to the wall: front and back points of one station face each
+    /// other, so openings go straight through. Only the node stations themselves follow the mitre of a sharp
+    /// corner. Pieces of a rounded corner keep the radial lines of the arc.
     /// </summary>
     internal sealed class WallPath
     {
@@ -15,15 +18,24 @@ namespace BasicBuilder.EditorTools
         /// <summary>Station of every node; a closed path repeats the first node at the end (station = length).</summary>
         public readonly float[] stations;
         readonly Dictionary<float, float[]> trackLengths = new Dictionary<float, float[]>();
+        /// <summary>Per piece: straight (both ends square to it or sharp), so stations map square to the wall.</summary>
+        readonly bool[] straight;
 
-        public WallPath(IReadOnlyList<Node2> nodes, bool closed)
+        public WallPath(IReadOnlyList<Node2> nodes, bool closed, Vector2? startCap = null, Vector2? endCap = null)
         {
             this.closed = closed && nodes.Count >= 3;
-            frames = Frames.FromPlan(nodes, this.closed);
+            frames = Frames.FromPlan(nodes, this.closed, 0f, this.closed ? null : startCap, this.closed ? null : endCap);
             int m = frames.Count + (this.closed ? 1 : 0);
             stations = new float[m];
             for (int i = 1; i < m; i++)
                 stations[i] = stations[i - 1] + (Frame(i).origin - Frame(i - 1).origin).magnitude;
+            straight = new bool[Mathf.Max(0, m - 1)];
+            for (int p = 0; p < straight.Length; p++)
+            {
+                Vector3 n = FaceNormal(p);
+                bool Square(int i) => IsHard(i) || Vector3.Dot(Frame(i).right.normalized, n) > 0.99999f;
+                straight[p] = Square(p) && Square(p + 1);
+            }
         }
 
         public int NodeCount => stations.Length;
@@ -60,7 +72,41 @@ namespace BasicBuilder.EditorTools
         {
             if (PieceCount == 0) return NodePoint(0, x) + Vector3.up * y;
             int p = Piece(s);
-            return Vector3.LerpUnclamped(NodePoint(p, x), NodePoint(p + 1, x), Fraction(p, s)) + Vector3.up * y;
+            return OnPiece(p, s, x) + Vector3.up * y;
+        }
+
+        /// <summary>
+        /// The point of station s at offset x on piece p. Straight pieces: square to the wall, except the node
+        /// stations, which sit on the corner's mitre (points that would pass the mitre stop on it).
+        /// </summary>
+        Vector3 OnPiece(int p, float s, float x)
+        {
+            Vector3 na = NodePoint(p, x), nb = NodePoint(p + 1, x);
+            if (!straight[p]) return Vector3.LerpUnclamped(na, nb, Fraction(p, s));
+            float len = stations[p + 1] - stations[p], along = s - stations[p];
+            if (along <= 1e-6f) return na;
+            if (along >= len - 1e-6f) return nb;
+            Vector3 a = Frame(p).origin, d = Direction(p);
+            float startX = Vector3.Dot(na - a, d), endX = len + Vector3.Dot(nb - Frame(p + 1).origin, d);
+            if (along <= startX) return na;
+            if (along >= endX) return nb;
+            return a + d * along + FaceNormal(p) * x;
+        }
+
+        /// <summary>
+        /// How far from its sharp ends an opening must stay on piece p, so its reveal is square to the wall on both
+        /// faces (the inside of a corner is shorter than the centre line).
+        /// </summary>
+        public void CornerClearance(int p, float xFront, float xBack, out float start, out float end)
+        {
+            start = end = 0f;
+            if (p < 0 || p >= PieceCount || !straight[p]) return;
+            Vector3 d = Direction(p);
+            foreach (float x in new[] { xFront, xBack })
+            {
+                start = Mathf.Max(start, Vector3.Dot(NodePoint(p, x) - Frame(p).origin, d));
+                end = Mathf.Max(end, -Vector3.Dot(NodePoint(p + 1, x) - Frame(p + 1).origin, d));
+            }
         }
 
         /// <summary>Length measured along the line at lateral offset x, from the start to station s (exact on every piece).</summary>
@@ -74,7 +120,10 @@ namespace BasicBuilder.EditorTools
             }
             if (PieceCount == 0) return 0f;
             int p = Piece(s);
-            return Mathf.LerpUnclamped(cum[p], cum[p + 1], Fraction(p, s));
+            if (!straight[p]) return Mathf.LerpUnclamped(cum[p], cum[p + 1], Fraction(p, s));
+            Vector3 q = OnPiece(p, s, x) - NodePoint(p, x);
+            q.y = 0f;
+            return cum[p] + q.magnitude;
         }
 
         public Vector3 Direction(int piece)
@@ -94,7 +143,17 @@ namespace BasicBuilder.EditorTools
             p = Mathf.Clamp(p, 0, PieceCount - 1);
             Vector3 n0 = IsHard(p) ? FaceNormal(p) : Frame(p).right.normalized;
             Vector3 n1 = IsHard(p + 1) ? FaceNormal(p) : Frame(p + 1).right.normalized;
-            return Vector3.Slerp(n0, n1, Fraction(p, s)).normalized;
+            return Slerp(n0, n1, Fraction(p, s));
+        }
+
+        /// <summary>Spherical interpolation between two unit vectors (managed, so the mesher runs outside the editor too).</summary>
+        static Vector3 Slerp(Vector3 a, Vector3 b, float t)
+        {
+            float dot = Mathf.Clamp(Vector3.Dot(a, b), -1f, 1f);
+            float theta = Mathf.Acos(dot);
+            if (theta < 1e-4f) return Vector3.Lerp(a, b, t).normalized;
+            float sin = Mathf.Sin(theta);
+            return (a * (Mathf.Sin((1f - t) * theta) / sin) + b * (Mathf.Sin(t * theta) / sin)).normalized;
         }
 
         /// <summary>Direction of travel at station s.</summary>
@@ -131,13 +190,24 @@ namespace BasicBuilder.EditorTools
                 Vector3 a3 = NodePoint(i, x), b3 = NodePoint(i + 1, x);
                 Vector2 a = new Vector2(a3.x, a3.z), b = new Vector2(b3.x, b3.z), ab = b - a;
                 float t = ab.sqrMagnitude > 1e-12f ? Mathf.Clamp01(Vector2.Dot(q - a, ab) / ab.sqrMagnitude) : 0f;
-                float d = (a + ab * t - q).sqrMagnitude;
+                Vector2 on = a + ab * t;
+                float sAt = Mathf.Lerp(stations[i], stations[i + 1], t);
+                if (straight[i])
+                {
+                    // square stations: the station is the distance along the centre line
+                    Vector3 o = Frame(i).origin, dir = Direction(i);
+                    float len = stations[i + 1] - stations[i];
+                    sAt = stations[i] + Mathf.Clamp(Vector2.Dot(q - new Vector2(o.x, o.z), new Vector2(dir.x, dir.z)), 0f, len);
+                    Vector3 p3 = OnPiece(i, sAt, x);
+                    on = new Vector2(p3.x, p3.z);
+                }
+                float d = (on - q).sqrMagnitude;
                 if (d < best)
                 {
                     best = d;
-                    bestS = Mathf.Lerp(stations[i], stations[i + 1], t);
+                    bestS = sAt;
                     Vector3 n = FaceNormal(i);
-                    lateral = Vector2.Dot(q - (a + ab * t), new Vector2(n.x, n.z));
+                    lateral = Vector2.Dot(q - on, new Vector2(n.x, n.z));
                 }
             }
             return bestS;
@@ -169,6 +239,11 @@ namespace BasicBuilder.EditorTools
                     any = true;
                     distance = t;
                     s = Mathf.Lerp(stations[i], stations[i + 1], f);
+                    if (straight[i])
+                    {
+                        Vector3 o = Frame(i).origin;
+                        s = stations[i] + Mathf.Clamp(Vector3.Dot(h - o, Direction(i)), 0f, stations[i + 1] - stations[i]);
+                    }
                     y = h.y;
                     side = k == 0 ? 1 : -1;
                 }

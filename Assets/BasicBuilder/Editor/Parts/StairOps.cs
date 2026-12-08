@@ -94,5 +94,59 @@ namespace BasicBuilder.EditorTools
                 return $"2 risers + 1 tread = {blondel * 100f:0} cm; comfortable stairs are 60–66 cm.";
             return null;
         }
+
+        public static BuilderSpiralStairs CreateSpiral(Transform parent, Vector3 localPosition, string name = "Spiral Stairs")
+        {
+            var go = new GameObject(name);
+            Undo.RegisterCreatedObjectUndo(go, "Create Spiral Stairs");
+            if (parent != null) go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPosition;
+            var st = go.AddComponent<BuilderSpiralStairs>();
+            BuilderSystem.Refresh(st, true);
+            return st;
+        }
+    }
+
+    [CustomEditor(typeof(BuilderSpiralStairs)), CanEditMultipleObjects]
+    internal sealed class BuilderSpiralStairsEditor : Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            serializedObject.Update();
+            EditorGUI.BeginChangeCheck();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("radius"), new GUIContent("Radius (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("columnRadius"), new GUIContent("Column Radius (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("turn"), new GUIContent("Turn (deg)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("clockwise"));
+            var auto = serializedObject.FindProperty("autoRise");
+            EditorGUILayout.PropertyField(auto, new GUIContent("Rise From Level"));
+            using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("rise"), new GUIContent("Rise (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("targetRiser"), new GUIContent("Preferred Riser (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("stepThickness"), new GUIContent("Step Thickness (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("column"));
+            var rail = serializedObject.FindProperty("railing");
+            EditorGUILayout.PropertyField(rail);
+            if (rail.boolValue || rail.hasMultipleDifferentValues) EditorGUILayout.PropertyField(serializedObject.FindProperty("railingHeight"), new GUIContent("Railing Height (m)"));
+            EditorGUILayout.Space();
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("stepMaterial"), new GUIContent("Steps"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("columnMaterial"), new GUIContent("Column"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("railingMaterial"), new GUIContent("Railing"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), new GUIContent("Mesh Collider"));
+            if (EditorGUI.EndChangeCheck())
+            {
+                serializedObject.ApplyModifiedProperties();
+                foreach (var t in targets) BuilderSystem.Refresh((BuilderSpiralStairs)t);
+            }
+            if (targets.Length == 1)
+            {
+                var spec = BuilderSystem.Describe((BuilderSpiralStairs)target);
+                int n = SpiralMesher.Steps(spec);
+                float going = (spec.radius * 0.65f) * spec.turn * Mathf.Deg2Rad / n;
+                EditorGUILayout.HelpBox($"{n} steps of {spec.rise / n * 100f:0.#} cm; {going * 100f:0} cm deep on the walking line (two thirds out).", MessageType.None);
+                string comfort = StairOps.Comfort(spec.rise / n, going);
+                if (comfort != null) EditorGUILayout.HelpBox(comfort, MessageType.Warning);
+            }
+        }
     }
 }

@@ -54,6 +54,8 @@ namespace BasicBuilder.EditorTools
             Bounds b = default;
             foreach (var r in o.GetComponentsInChildren<Renderer>())
             {
+                if (r.GetComponent<BuilderOpeningModel>() != null) continue; // a generated model follows the hole
+
                 // local bounds, so the result does not depend on how the opening is turned in the world
                 var rb = r.localBounds;
                 var m = r.transform.localToWorldMatrix;
@@ -211,6 +213,49 @@ namespace BasicBuilder.EditorTools
                 Move(p, cursor - p.spec.s0, 0f, "Space Openings");
                 cursor += (p.spec.s1 - p.spec.s0) + gap;
             }
+        }
+
+        /// <summary>Adds a generated model (frame, glazing bars, glass or a door leaf) to the opening.</summary>
+        public static BuilderOpeningModel AddModel(BuilderOpening o)
+        {
+            var m = o.GetComponent<BuilderOpeningModel>();
+            if (m != null) return m;
+            m = Undo.AddComponent<BuilderOpeningModel>(o.gameObject);
+            m.style = o.kind == OpeningKind.Door ? OpeningModelStyle.Door : OpeningModelStyle.Window;
+            if (o.shape != OpeningShape.Rectangle) m.columns = 1;
+            BuilderSystem.Refresh(m, true);
+            return m;
+        }
+
+        /// <summary>
+        /// Puts an opening into a mesh that is not a Basic Builder wall: the object gets a cut target (keeping its
+        /// original mesh) and a window in the middle of its bounds, facing through its thinnest side.
+        /// </summary>
+        public static BuilderOpening AddToMesh(GameObject target)
+        {
+            var mf = target.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return null;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            var ct = target.GetComponent<BuilderCutTarget>() ?? Undo.AddComponent<BuilderCutTarget>(target);
+            if (ct.original == null) { Undo.RecordObject(ct, "Cut Opening"); ct.original = mf.sharedMesh; }
+            var b = ct.original.bounds;
+            Vector3 size = Vector3.Scale(b.size, target.transform.lossyScale);
+            // through the thinnest horizontal axis
+            Vector3 axis = Mathf.Abs(size.x) < Mathf.Abs(size.z) ? Vector3.right : Vector3.forward;
+            var go = new GameObject("Window");
+            Undo.RegisterCreatedObjectUndo(go, "Cut Opening");
+            go.transform.SetParent(target.transform, false);
+            go.transform.localRotation = Quaternion.LookRotation(axis, Vector3.up);
+            var o = go.AddComponent<BuilderOpening>();
+            o.snapToWall = false;
+            o.width = Mathf.Min(1.2f, Mathf.Max(0.2f, Mathf.Max(b.size.x, b.size.z) * 0.3f));
+            o.height = Mathf.Min(1.3f, Mathf.Max(0.2f, b.size.y * 0.4f));
+            go.transform.localPosition = new Vector3(b.center.x, b.center.y - o.height * 0.5f, b.center.z);
+            BuilderSystem.Refresh(ct, true);
+            Undo.SetCurrentGroupName("Cut Opening");
+            Undo.CollapseUndoOperations(group);
+            return o;
         }
     }
 }

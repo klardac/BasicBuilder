@@ -76,6 +76,9 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Generate lightmap UVs (UV2) for builder meshes.")]
         public bool lightmapUvs = true;
 
+        [Tooltip("Show lengths in the Scene view in centimetres instead of metres.")]
+        public bool centimetres;
+
         [Tooltip("Per-material UV settings. Materials without a rule use the project's texel density.")]
         public List<SurfaceRule> surfaces = new List<SurfaceRule>();
 
@@ -126,6 +129,7 @@ namespace BasicBuilder.EditorTools
                     float tile = s.defaultTextureSize / Mathf.Max(1f, s.texelDensity);
                     EditorGUILayout.HelpBox($"A {s.defaultTextureSize} px texture covers {tile:0.##} m at {s.texelDensity:0} px/m.", MessageType.None);
                     Field("lightmapUvs", "Lightmap UVs");
+                    Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();
                     EditorGUILayout.LabelField("Levels and Grid", EditorStyles.boldLabel);

@@ -29,6 +29,19 @@ namespace BasicBuilder.EditorTools
             else Prop("closed", "Closed Loop");
             Prop("height", "Height (m)");
 
+            var infillTop = serializedObject.FindProperty("infill");
+            EditorGUILayout.PropertyField(infillTop);
+            Prop("railMaterial", "Material");
+            if (!InspectorUI.Advanced("Railing"))
+            {
+                if (EditorGUI.EndChangeCheck())
+                {
+                    serializedObject.ApplyModifiedProperties();
+                    foreach (var t in targets) BuilderSystem.Refresh((BuilderRailing)t);
+                }
+                EditorGUI.BeginChangeCheck();
+                goto Done;
+            }
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Rails and Posts", EditorStyles.boldLabel);
             var railShape = serializedObject.FindProperty("railShape");
@@ -42,8 +55,7 @@ namespace BasicBuilder.EditorTools
             Prop("postSpacing", "Max Post Spacing (m)");
 
             EditorGUILayout.Space();
-            var infill = serializedObject.FindProperty("infill");
-            EditorGUILayout.PropertyField(infill);
+            var infill = infillTop;
             var kind = infill.hasMultipleDifferentValues ? (RailingInfill)(-1) : (RailingInfill)infill.enumValueIndex;
             if (kind == RailingInfill.Balusters || kind == RailingInfill.Bars || (int)kind < 0)
             {
@@ -55,7 +67,6 @@ namespace BasicBuilder.EditorTools
             if (kind == RailingInfill.Bars || (int)kind < 0) Prop("barCount", "Bars");
 
             EditorGUILayout.Space();
-            Prop("railMaterial", "Rails");
             Prop("postMaterial", "Posts");
             Prop("infillMaterial", "Infill");
             Prop("generateCollider", "Mesh Collider");
@@ -64,6 +75,7 @@ namespace BasicBuilder.EditorTools
                 EditorGUILayout.Space();
                 Prop("points", "Corners");
             }
+            Done:
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();

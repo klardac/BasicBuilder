@@ -46,6 +46,27 @@ namespace BasicBuilder.EditorTools
         static float Height { get => EditorPrefs.GetFloat(P + "Height", 1.4f); set => EditorPrefs.SetFloat(P + "Height", Mathf.Max(0.1f, value)); }
         static float Sill { get => EditorPrefs.GetFloat(P + "Sill", 0.9f); set => EditorPrefs.SetFloat(P + "Sill", Mathf.Max(0f, value)); }
         static float Step { get => EditorPrefs.GetFloat(P + "Step", 0.25f); set => EditorPrefs.SetFloat(P + "Step", Mathf.Max(0f, value)); }
+        static OpeningStyle Style
+        {
+            get
+            {
+                string guid = EditorPrefs.GetString(P + "Style", "");
+                return string.IsNullOrEmpty(guid) ? null : AssetDatabase.LoadAssetAtPath<OpeningStyle>(AssetDatabase.GUIDToAssetPath(guid));
+            }
+            set => EditorPrefs.SetString(P + "Style", value != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)) : "");
+        }
+        static bool GenerateModel { get => EditorPrefs.GetBool(P + "Model", false); set => EditorPrefs.SetBool(P + "Model", value); }
+
+        /// <summary>Starts the tool with a style.</summary>
+        public static void Use(OpeningStyle style)
+        {
+            Style = style;
+            ToolManager.SetActiveTool<PlaceOpeningsTool>();
+            SceneView.lastActiveSceneView?.Focus();
+        }
+
+        static bool Trim { get => EditorPrefs.GetBool(P + "Trim", false); set => EditorPrefs.SetBool(P + "Trim", value); }
+        static bool AddSill { get => EditorPrefs.GetBool(P + "SillOn", false); set => EditorPrefs.SetBool(P + "SillOn", value); }
 
         public static void Activate()
         {
@@ -83,12 +104,14 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 210, 300, 178);
+            panel = new Rect(10, view.position.height - 272, 300, 240);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Place Openings", EditorStyles.boldLabel);
-            Prefab = (GameObject)EditorGUILayout.ObjectField("Prefab (optional)", Prefab, typeof(GameObject), false);
+            Style = (OpeningStyle)EditorGUILayout.ObjectField(new GUIContent("Style", "A saved window or door (Tools > Basic Builder > Styles). Overrides the settings below."), Style, typeof(OpeningStyle), false);
+            using (new EditorGUI.DisabledScope(Style != null))
+                Prefab = (GameObject)EditorGUILayout.ObjectField("Prefab (optional)", Prefab, typeof(GameObject), false);
             var preset = Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
-            using (new EditorGUI.DisabledScope(preset != null))
+            using (new EditorGUI.DisabledScope(preset != null || Style != null))
             {
                 Kind = (OpeningKind)EditorGUILayout.EnumPopup("Kind", Kind);
                 Shape = (OpeningShape)EditorGUILayout.EnumPopup("Shape", Shape);
@@ -99,11 +122,20 @@ namespace BasicBuilder.EditorTools
                     Height = EditorGUILayout.FloatField("Height", Height);
                     EditorGUIUtility.labelWidth = 0;
                 }
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    Trim = EditorGUILayout.ToggleLeft("Trim", Trim, GUILayout.Width(80));
+                    using (new EditorGUI.DisabledScope(Kind != OpeningKind.Window))
+                        AddSill = EditorGUILayout.ToggleLeft("Sill", AddSill, GUILayout.Width(80));
+                    using (new EditorGUI.DisabledScope(Prefab != null))
+                        GenerateModel = EditorGUILayout.ToggleLeft(new GUIContent("Model", "Generate a frame with glass (or a door leaf)."), GenerateModel, GUILayout.Width(80));
+                }
             }
             using (new EditorGUILayout.HorizontalScope())
             {
                 EditorGUIUtility.labelWidth = 50;
-                Sill = EditorGUILayout.FloatField("Sill", Sill);
+                using (new EditorGUI.DisabledScope(Style != null))
+                    Sill = EditorGUILayout.FloatField("Sill", Sill);
                 Step = EditorGUILayout.FloatField("Step", Step);
                 EditorGUIUtility.labelWidth = 0;
             }
@@ -133,6 +165,8 @@ namespace BasicBuilder.EditorTools
 
         static void Settings(out OpeningKind kind, out OpeningShape shape, out float w, out float h)
         {
+            var style = Style;
+            if (style != null) { kind = style.kind; shape = style.shape; w = style.width; h = style.height; return; }
             var preset = Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
             if (preset != null) { kind = preset.kind; shape = preset.shape; w = preset.width; h = preset.height; }
             else { kind = Kind; shape = Shape; w = Width; h = Height; }
@@ -145,7 +179,8 @@ namespace BasicBuilder.EditorTools
             if (Step > 0f) s = Mathf.Round(s / Step) * Step;
             float L = hv.info.path.Length;
             if (!hv.info.path.closed) s = Mathf.Clamp(s, w * 0.5f + 0.03f, Mathf.Max(w * 0.5f + 0.03f, L - w * 0.5f - 0.03f));
-            v0 = kind == OpeningKind.Door ? hv.info.Bottom : kind == OpeningKind.Window ? hv.info.Bottom + Sill : hv.y - h * 0.5f;
+            float sill = Style != null ? Style.sillHeight : Sill;
+            v0 = kind == OpeningKind.Door ? hv.info.Bottom : kind == OpeningKind.Window ? hv.info.Bottom + sill : hv.y - h * 0.5f;
         }
 
         static void Preview(Hover hv, float s, float v0, float w, float h)
@@ -168,7 +203,8 @@ namespace BasicBuilder.EditorTools
         {
             Settings(out var kind, out var shape, out float w, out float h);
             var wall = hv.wall;
-            var prefab = Prefab;
+            var style = Style;
+            var prefab = style != null ? (style.model == StyleModel.Prefab ? style.prefab : null) : Prefab;
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             GameObject go;
@@ -192,6 +228,10 @@ namespace BasicBuilder.EditorTools
                 o.shape = shape;
                 o.width = w;
                 o.height = h;
+                o.trim = Trim;
+                o.sill = AddSill && kind == OpeningKind.Window;
+                if (style != null) StyleOps.Apply(style, o);
+                else if (prefab == null && GenerateModel) OpeningOps.AddModel(o);
                 if (prefab != null) OpeningOps.FitToModel(o);
             }
             Undo.RecordObject(o, "Place Opening");

@@ -1,8 +1,41 @@
-# Basic Builder 1.0.0
+# Basic Builder 2.0.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
 Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). Basic Cutter kurulu olmadan da çalışır.
+
+## Araç çubuğu, kısayollar ve hızlı başlangıç
+
+- **Basic Builder araç çubuğu:** Scene view'da (Overlays menüsü > Basic Builder) bütün araçlar tek yerde:
+  - aktif kat seçici (kat ekleme, odalara döşeme ekleme);
+  - Walls, Floor, Railing, Openings, Columns, Stairs (düz, L, U, spiral) ve Roof;
+  - Styles, Bake ve ? (hızlı başlangıç).
+- **Kısayollar** (Edit > Shortcuts > Basic Builder): Alt+Shift+W duvar, F döşeme, R korkuluk, O açıklık, C kolon,
+  S stiller.
+- **Hızlı başlangıç penceresi** paket ilk kullanıldığında bir kez açılır; `Tools > Basic Builder > Quick Start` ile
+  her zaman açılabilir.
+- **Sayıyla ölçü:** çizerken bir uzunluk yazıp (ör. `3.5`) Enter'a basınca sonraki köşe farenin yönünde tam o
+  uzaklığa konur. Seçili köşenin yanındaki kenar uzunluğu etiketine tıklayınca uzunluk elle girilir.
+  `Project Settings > Basic Builder > Lengths In Centimetres` etiketleri santimetre gösterir.
+- **Malzemeyi sürükle-bırak:** Project penceresinden bir malzemeyi Scene view'da bir parçanın yüzüne bırakınca
+  malzeme o yüzün alanına gider. Örneğin duvarın ön, arka, üst ya da pervaz yüzü, açıklığın sövesi, merdivenin
+  yanları. Sürüklerken farenin yanında hangi alanın değişeceği yazar.
+- **Sahnede uyarılar:** duvarın eklemediği bir açıklık kırmızı çerçeve ve nedeniyle gösterilir. Seçili parçanın
+  uyarıları yanında yazar.
+- **Sade inspector'lar:** sık kullanılan ayarlar üstte, diğerleri "Advanced" altında.
+
+## Stiller
+
+- **Pencere/kapı stili (Opening Style)** boyutu, şekli, denizlik yüksekliğini, söveyi, denizliği, malzemeleri ve
+  modeli (üretilen kasa ve cam ya da prefab) bir arada saklar. **Duvar stili (Wall Style)** kalınlığı,
+  hizalamayı, yüksekliği, malzemeleri ve silmeleri (süpürgelik, korniş) saklar.
+- `Tools > Basic Builder > Styles` penceresi projedeki tüm stilleri listeler:
+  - **Place:** stille tıklayarak açıklık yerleştirir.
+  - **Draw:** stille duvar çizer.
+  - **Apply:** seçili açıklık ya da duvarlara stili uygular.
+  - **New From Selected:** seçili parçayı yeni bir stil olarak kaydeder.
+- Stiller `Assets > Create > Basic Builder` ile de oluşturulur. Place Openings ve Draw Walls panellerinde Style
+  alanı bulunur.
 
 ## Hızlı başlangıç
 
@@ -69,9 +102,41 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   tek bir şerit halinde kesintisiz döner.
 - Çoklu seçimde hizalama yapılabilir: alt, orta ya da üst kenarlar hizalanır, ortak denizlik yüksekliği
   verilir, açıklıklar eşit aralıklarla dağıtılır ya da sabit bir boşlukla dizilir.
+- **Yüzeyler (Surfaces):**
+  - **Jamb Material:** deliğin iç yüzlerine (ve nişin arkasına) açıklığa özel bir malzeme verir. Boşsa duvarın
+    Openings malzemesi kullanılır.
+  - **Trim (söve):** deliğin çevresinde, duvar yüzüne oturan bir çerçeve. Sides (Outside: açıklığın baktığı yüz,
+    Inside ya da Both), genişlik, duvardan taşma kalınlığı ve malzeme ayarlanır; malzeme boşsa pervaz malzemesi
+    kullanılır. Kemerli ve yuvarlak açıklıklarda çerçeve eğriyi izler, kapılarda alt kenarı açıktır, nişlerde yalnızca
+    açık yüzde olur. Eğri duvarda da yüzeyi takip eder.
+  - **Sill (denizlik):** pencerenin baktığı yüzde, deliğin altında, sövedeki daha fazla taşan ve yanlardan daha
+    geniş bir denizlik. Depth sövenin ötesine ne kadar taşacağını, Overhang yanlardan taşmayı, Thickness kalınlığı
+    belirler. Denizlik varken söve alt kenarı olmadan denizliğin üstüne oturur.
+  - Söve ve denizlik duvar mesh'inin parçasıdır; doku çerçevenin etrafında döner. Duvarın ucuna, üstüne ya da keskin
+    bir köşeye taşacaklarsa eklenmezler ve inspector'da uyarı çıkar.
+  - `Place Openings` panelindeki Trim ve Sill kutuları yeni açıklıklara söve ve denizlik ekler.
 - Sınırlamalar:
-  - Bir açıklık keskin bir duvar köşesinin üzerinden geçemez; yuvarlatılmış köşede açıklık olabilir.
+  - Bir açıklık keskin bir duvar köşesinin üzerinden geçemez; yuvarlatılmış köşede açıklık olabilir. Köşenin iç
+    tarafı daha kısa olduğu için açıklık köşeye çok yaklaşırsa da eklenmez ve uyarı çıkar.
+  - Açıklıklar duvarı her zaman dik geçer; keskin köşeye komşu parçalarda da pervaz eğilmez.
   - Üst üste binen iki açıklıktan ikincisi yok sayılır. Her iki durumda da inspector'da uyarı çıkar.
+
+## Pencere ve kapı modeli
+
+- Açıklık inspector'ındaki **Add Generated Model** ya da Place Openings panelindeki **Model** kutusu, deliğe
+  uyan bir model üretir:
+  - kasa (delik şeklini izler: dikdörtgen, kemer, daire);
+  - pencerede kayıtlar ve cam (dikdörtgende Panes Across / Up, kemerde kemer altına kadar dikey kayıtlar);
+  - kapıda kanat.
+- Model deliğin boyuna uyar: açıklık büyüyünce model de büyür. Kasa genişliği ve derinliği, duvar kalınlığı
+  içindeki konumu ve kasa, cam ve kanat malzemeleri ayarlanır.
+
+## İçe aktarılmış mesh'leri kesme
+
+- `Tools > Basic Builder > Cut Opening Into Selected Mesh` seçili düz mesh'e (içe aktarılmış model, ProBuilder vb.)
+  bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
+- Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
+  kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
 
 ## Kolon ve sütun
 
@@ -138,6 +203,14 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
 - **Korkuluk:** inspector'daki "Add Railing: Left / Right / Both" düğmeleri merdivenin kenarını izleyen
   korkuluk ekler (bkz. Korkuluk).
 
+## Spiral merdiven
+
+- `GameObject > Basic Builder > Spiral Stairs` ya da araç çubuğundaki Stairs > Spiral. Orta direk etrafında kama
+  basamaklar ve dış tarafta helis korkuluk (balüsterli) oluşur.
+- Yarıçap, direk yarıçapı, dönüş (derece), yön (saat yönü), basamak kalınlığı ayarlanır. Yükseklik kattan gelir,
+  basamak sayısı tercih edilen rıht yüksekliğinden hesaplanır. Yürüme çizgisindeki basamak derinliği ve konfor
+  uyarısı inspector'da görünür.
+
 ## Korkuluk
 
 - **Oluşturma:**
@@ -160,6 +233,37 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   - Dolgu: Balusters (aralık hiçbir yerde "Max Gap" değerini geçmez; varsayılan 11 cm), Panel (cam, ahşap
     ya da sac), Bars (yatay çubuklar) ya da None.
 - **Malzemeler:** küpeşte/raylar, dikmeler ve dolgu için ayrı ayrı. Mesh Collider otomatik eklenir.
+
+## Döşeme boşlukları ve odalar
+
+- **Merdiven boşluğu:** bir katın döşemesine ulaşan merdiven (düz, L, U ya da spiral), döşemede kendi boşluğunu
+  açar. Boşluk, basamakların üstünde baş yüksekliği (Headroom, varsayılan 2.1 m) kalacak kadar büyüktür ve
+  merdivenin vardığı kenar döşemenin kenarı olarak kalır. Döşeme inspector'ında Stairwells ile kapatılabilir.
+- **Elle delik:** döşeme inspector'ındaki **Add Hole** düğmesi, döşemenin altına taşınıp döndürülebilen bir delik
+  ekler (şaft, çatı penceresi). Boyutu Scene view'daki küplerle ya da inspector'dan değişir; köşeleri
+  yuvarlatılabilir. Döşemenin dışına taşan ya da başka bir delikle çakışan delik eklenmez ve uyarı çıkar.
+- **Odalar:** `Tools > Basic Builder > Add Floors To Rooms` (ya da araç çubuğundaki kat menüsü), aktif kattaki
+  duvarların çevrelediği her odaya döşeme ekler. Ayrı duvarlar birbirine değiyor ya da kesişiyorsa da oda
+  bulunur. Zaten döşemesi olan odalar atlanır.
+
+## Duvar birleşimleri ve silmeler
+
+- **Birleşimler:** uçları buluşan iki ayrı duvar köşede gönyeyle birleşir (L). Ucu başka bir duvarın ortasına
+  gelen duvar, o duvarın yüzünde biter (T). Duvarın kendi köşe noktaları değişmez. Duvar inspector'ında
+  Join Other Walls ile kapatılabilir.
+- **Silmeler:** duvar inspector'ındaki **Add Moulding...** ile süpürgelik, sandalye bandı, korniş ya da kuşak
+  silmesi ön, arka ya da iki yüze eklenir. Silme duvar boyunca uzanır: keskin köşelerde gönyelenir, yuvarlak
+  köşelerde döner, açıklıklarda (söve ve denizlik dahil) kesilir. Profil inspector'da nokta nokta düzenlenebilir
+  (x duvardan dışarı, y yukarı; noktalar yuvarlatılabilir).
+
+## Çatı
+
+- Kapalı bir duvarın inspector'ındaki **Add Roof**, araç çubuğundaki Roof ya da `GameObject > Basic Builder > Roof`.
+- Türler: **Flat** (her plan şekli), **Shed** (tek eğim), **Gable** (beşik, uçlarda beşik duvarları),
+  **Hip** (kırma). Eğimli çatılar dikdörtgen plan ister; başka şekillerde düz çatı yapılır ve uyarı çıkar.
+- Eğim (derece), saçak taşması, kalınlık ve "Ridge Across" (mahyayı kısa kenara çevirir) ayarlanır. Çatı,
+  duvarların üstüne oturur; köşeleri Scene view'da sürüklenir.
+- Malzemeler: çatı yüzü, alt yüz, saçak/kenar ve beşik duvarları.
 
 ## Bake
 
@@ -209,7 +313,9 @@ UV kuralları:
   merdivenler tamamen quad'dır.
 - Merdiven korkuluğunda alt ray kapalıysa balüsterler basamağa oturur, ama küpeşte ile aralarındaki
   mesafe basamak boyunca değişir.
-- Döner (spiral) merdiven henüz yok.
+- Eğimli çatılar yalnızca dikdörtgen planda yapılır.
+- Silmelerin profili bir duvar boyunca sabittir; birleşen iki duvarın silmeleri kendi duvarlarının uç kesimine göre
+  biter.
 
 ## Kurulum
 

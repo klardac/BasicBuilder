@@ -2,6 +2,42 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.0.0] - 2026-12-08
+
+### Added
+- Stairwells: stairs (straight, L, U, spiral) that arrive at a floor cut their own hole, sized for the headroom.
+  Floor holes by hand (`BuilderFloorHole`), rectangular with optional rounded corners.
+- Wall joins: separate walls that meet at their ends are mitred; a wall ending on another wall's side stops at its
+  face.
+- Roofs (`BuilderRoof`): flat (any outline), shed, gable (with gable walls) and hip; pitch, overhang, thickness.
+- Mouldings (`BuilderMoulding`): skirting, chair rail, cornice and string course swept along walls, mitred at
+  corners and broken at openings; editable profiles.
+- Generated window and door models (`BuilderOpeningModel`): frame, glazing bars, glass or a door leaf, following
+  the hole's shape and size.
+- Spiral stairs (`BuilderSpiralStairs`) with a column and a helical railing.
+- Rooms: **Add Floors To Rooms** finds the rooms a level's walls enclose and gives them floors.
+- Cut targets: openings cut imported meshes too, keeping the original mesh.
+- Styles: Opening Style and Wall Style assets, a Styles window, and style fields in the placing and drawing tools.
+- A Basic Builder toolbar overlay in the Scene view with the active level, every tool, styles, bake and help;
+  shortcuts (Alt+Shift+W/F/R/O/C/S); a quick start window.
+- Materials dropped on a part in the Scene view go to the face's own material field.
+- Typed lengths while drawing; click an edge length to type it; lengths in centimetres optionally.
+- Refused openings are outlined in red in the Scene view with the reason; selected parts show their warnings.
+- Inspectors keep the everyday settings first and the rest under Advanced.
+
+## [1.1.0] - 2026-12-08
+
+### Added
+- Opening surfaces, as in Basic Cutter: a reveal (jamb) material per opening, a trim (frame) around the hole on the
+  outside, inside or both faces, and a sill under windows. Trims follow arches, circles and curved walls, are open at
+  the bottom of doors and sit on a sill when there is one. **Place Openings** can add them to new openings.
+
+### Fixed
+- Openings on a straight wall piece next to a sharp corner went through the wall at a slant (the reveal followed
+  the corner's mitre). Stations on straight pieces are now square to the wall; only the corner itself is mitred.
+- Openings too close to the inside of a sharp corner are refused with a warning instead of being skewed.
+- The wall path no longer calls a native-only vector function, so the mesher also runs outside the editor.
+
 ## [1.0.1] - 2026-12-08
 
 ### Fixed

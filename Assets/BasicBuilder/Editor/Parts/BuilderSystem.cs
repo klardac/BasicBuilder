@@ -20,6 +20,10 @@ namespace BasicBuilder.EditorTools
         static bool dirty = true;
         static readonly Dictionary<Mesh, Object> owners = new Dictionary<Mesh, Object>();
         static readonly Dictionary<Mesh, string> built = new Dictionary<Mesh, string>();
+        /// <summary>Openings their wall left out (or built without their trim), by instance id: why.</summary>
+        static readonly Dictionary<int, string> issues = new Dictionary<int, string>();
+
+        internal static IReadOnlyDictionary<int, string> OpeningIssues => issues;
         static readonly Dictionary<int, List<string>> warnings = new Dictionary<int, List<string>>();
         static Material pipelineDefault;
 
@@ -50,6 +54,11 @@ namespace BasicBuilder.EditorTools
             foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) any |= Refresh(c);
             foreach (var st in stage.FindComponentsOfType<BuilderStairs>()) any |= Refresh(st);
             foreach (var rl in stage.FindComponentsOfType<BuilderRailing>()) any |= Refresh(rl);
+            foreach (var rf in stage.FindComponentsOfType<BuilderRoof>()) any |= Refresh(rf);
+            foreach (var md in stage.FindComponentsOfType<BuilderMoulding>()) any |= Refresh(md);
+            foreach (var om in stage.FindComponentsOfType<BuilderOpeningModel>()) any |= Refresh(om);
+            foreach (var sp in stage.FindComponentsOfType<BuilderSpiralStairs>()) any |= Refresh(sp);
+            foreach (var ct in stage.FindComponentsOfType<BuilderCutTarget>()) any |= Refresh(ct);
             if (any) SceneView.RepaintAll();
         }
 
@@ -89,7 +98,8 @@ namespace BasicBuilder.EditorTools
                 offset = PlanOps.CenterOffset(w.alignment, Mathf.Max(0.01f, w.thickness)),
             };
             spec.top = spec.bottom + WallHeight(w);
-            var info = new WallInfo { spec = spec, path = new WallPath(spec.path, spec.closed) };
+            WallJoins.Apply(w, spec);
+            var info = new WallInfo { spec = spec, path = new WallPath(spec.path, spec.closed, spec.startCap, spec.endCap) };
             foreach (var o in w.GetComponentsInChildren<BuilderOpening>())
                 if (o.isActiveAndEnabled && o.Wall == w) info.openings.Add(o);
             return info;
@@ -116,6 +126,14 @@ namespace BasicBuilder.EditorTools
                 nicheDepth = o.nicheDepth,
                 back = o.faceBack,
                 source = o,
+                trim = o.trim,
+                trimSides = o.trimSides,
+                trimWidth = o.trimWidth,
+                trimDepth = o.trimDepth,
+                sill = o.sill,
+                sillDepth = o.sillDepth,
+                sillOverhang = o.sillOverhang,
+                sillThickness = o.sillThickness,
             };
         }
 
@@ -152,17 +170,40 @@ namespace BasicBuilder.EditorTools
             if (w == null || w.points.Count < 2) return false;
             var info = Describe(w);
             foreach (var o in info.openings) Snap(o, w, info);
-            foreach (var o in info.openings) info.spec.openings.Add(OpeningSpecOf(o, w, info));
+            // the wall's four slots, then one per extra material of the openings (reveals, trims)
+            var mats = new List<Material>(WallMaterials(w));
+            var wallFields = new List<(Object, string)>(Fields(w, "frontMaterial", "backMaterial", "edgeMaterial", "jambMaterial"));
+            int? SlotOf(Material m, Object owner, string field)
+            {
+                if (m == null) return null;
+                int i = mats.IndexOf(m);
+                if (i < 0) { mats.Add(m); wallFields.Add((owner, field)); i = mats.Count - 1; }
+                return i;
+            }
+            foreach (var o in info.openings)
+            {
+                var os = OpeningSpecOf(o, w, info);
+                os.jambSlot = SlotOf(o.jambMaterial, o, "jambMaterial");
+                if (o.trim || o.sill)
+                {
+                    // a trim always has a slot of its own, so a material dropped on it lands on the trim
+                    mats.Add(o.trimMaterial != null ? o.trimMaterial : mats[os.jambSlot ?? WallMesher.SlotJamb]);
+                    wallFields.Add((o, "trimMaterial"));
+                    os.trimSlot = mats.Count - 1;
+                }
+                info.spec.openings.Add(os);
+            }
 
-            var mats = WallMaterials(w);
-            string sig = WallSignature(w, info.spec, mats);
+            string sig = WallSignature(w, info.spec, mats.ToArray());
             var mf = w.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, w, sig, w.signature)) return false;
 
             var mb = new MeshBuilder();
             var res = WallMesher.Build(mb, info.spec);
             warnings[w.GetInstanceID()] = res.warnings;
-            Apply(w, mb, mats, WallMesher.SlotCount, w.generateCollider, "Wall");
+            foreach (var o in info.openings) issues.Remove(o.GetInstanceID());
+            foreach (var (source, reason) in res.refused) if (source != null) issues[source.GetInstanceID()] = reason;
+            Apply(w, mb, mats.ToArray(), mats.Count, w.generateCollider, "Wall", wallFields.ToArray());
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -186,8 +227,16 @@ namespace BasicBuilder.EditorTools
             var sb = new StringBuilder("W");
             foreach (var p in w.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, spec.closed ? 1 : 0, spec.thickness, spec.bottom, spec.top, spec.offset, w.generateCollider ? 1 : 0);
+            if (spec.path.Count > 0)
+            {
+                Vector2 a = spec.path[0].p, b = spec.path[spec.path.Count - 1].p;
+                Vector2 sc = spec.startCap ?? Vector2.zero, ec = spec.endCap ?? Vector2.zero;
+                Add(sb, a.x, a.y, b.x, b.y, sc.x, sc.y, ec.x, ec.y);
+            }
             foreach (var o in spec.openings)
-                Add(sb, o.s0, o.s1, o.v0, o.v1, (int)o.kind, (int)o.shape, o.rise, o.quarterSegments, o.nicheDepth, o.back ? 1 : 0);
+                Add(sb, o.s0, o.s1, o.v0, o.v1, (int)o.kind, (int)o.shape, o.rise, o.quarterSegments, o.nicheDepth, o.back ? 1 : 0,
+                    o.jambSlot ?? -1, o.trim ? 1 : 0, (int)o.trimSides, o.trimWidth, o.trimDepth, o.trimSlot ?? -1,
+                    o.sill ? 1 : 0, o.sillDepth, o.sillOverhang, o.sillThickness);
             AddCommon(sb, mats);
             return Hash128.Compute(sb.ToString()).ToString();
         }
@@ -207,9 +256,11 @@ namespace BasicBuilder.EditorTools
             var top = f.topMaterial != null ? f.topMaterial : DefaultMaterial(s.floorMaterial);
             var mats = new[] { top, f.bottomMaterial != null ? f.bottomMaterial : top, f.edgeMaterial != null ? f.edgeMaterial : top };
             float thick = FloorThickness(f);
+            var holes = FloorHoles.Collect(f, thick);
             var sb = new StringBuilder("F");
             foreach (var p in f.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, thick, f.topOffset, f.generateCollider ? 1 : 0);
+            foreach (var h in holes) { sb.Append('H'); foreach (var n in h.outline) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0); }
             AddCommon(sb, mats);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = f.GetComponent<MeshFilter>();
@@ -217,8 +268,12 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             mb.EnsureSubmeshes(3);
-            Shapes.Prism(mb, PlanOps.ToNodes(f.points, true), f.topOffset - thick, f.topOffset, sideSubmesh: 2, topSubmesh: 0, bottomSubmesh: 1);
-            Apply(f, mb, mats, 3, f.generateCollider, "Floor");
+            var refused = new List<int>();
+            Shapes.Slab(mb, PlanOps.ToNodes(f.points, true), holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused);
+            var msgs = new List<string>();
+            foreach (int i in refused) msgs.Add($"{holes[i].name}: does not fit inside the floor, or overlaps another hole.");
+            warnings[f.GetInstanceID()] = msgs;
+            Apply(f, mb, mats, 3, f.generateCollider, "Floor", Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"));
             f.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(f);
@@ -269,7 +324,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             ColumnMesher.Build(mb, spec);
-            Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column");
+            Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column", Fields(c, "material", "trimMaterial", "capMaterial"));
             c.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(c);
@@ -323,7 +378,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             StairMesher.Build(mb, spec);
-            Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs");
+            Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs", Fields(st, "stepMaterial", "sideMaterial", "undersideMaterial"));
             if (st.colliderMode == StairCollider.Ramp)
             {
                 // a smooth collider over the flights, in its own mesh
@@ -401,11 +456,293 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             RailingMesher.Build(mb, spec);
-            Apply(rl, mb, mats, RailingMesher.SlotCount, rl.generateCollider, "Railing");
+            Apply(rl, mb, mats, RailingMesher.SlotCount, rl.generateCollider, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"));
             rl.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(rl);
             return true;
+        }
+
+        // ------------------------------------------------------------------ roofs
+
+        public static RoofSpec Describe(BuilderRoof r) => new RoofSpec
+        {
+            outline = PlanOps.ToNodes(r.points, true),
+            type = r.type,
+            pitch = r.pitch,
+            overhang = Mathf.Max(0f, r.overhang),
+            thickness = Mathf.Max(0.02f, r.thickness),
+            gableThickness = Mathf.Max(0.02f, r.gableThickness),
+            turn = r.turn,
+            fillGables = r.fillGables,
+        };
+
+        public static bool Refresh(BuilderRoof r, bool force = false)
+        {
+            if (r == null || r.points.Count < 3) return false;
+            var spec = Describe(r);
+            var roof = r.roofMaterial != null ? r.roofMaterial : DefaultMaterial(null);
+            var mats = new[]
+            {
+                roof, r.undersideMaterial != null ? r.undersideMaterial : roof, r.edgeMaterial != null ? r.edgeMaterial : roof,
+                r.gableMaterial != null ? r.gableMaterial : DefaultMaterial(BuilderSettings.instance.wallMaterial),
+            };
+            var sb = new StringBuilder("O");
+            foreach (var p in r.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
+            Add(sb, (int)spec.type, spec.pitch, spec.overhang, spec.thickness, spec.gableThickness, spec.turn ? 1 : 0, spec.fillGables ? 1 : 0, r.generateCollider ? 1 : 0);
+            AddCommon(sb, mats);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = r.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, r, sig, r.signature)) return false;
+
+            var mb = new MeshBuilder();
+            var res = RoofMesher.Build(mb, spec);
+            warnings[r.GetInstanceID()] = res.warnings;
+            Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial"));
+            r.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(r);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ mouldings
+
+        public static bool Refresh(BuilderMoulding md, bool force = false)
+        {
+            if (md == null) return false;
+            var w = md.Wall;
+            if (w == null || w.points.Count < 2) return false;
+            // the moulding stays on the wall's origin
+            var t = md.transform;
+            if (t.localPosition != Vector3.zero || t.localRotation != Quaternion.identity || t.localScale != Vector3.one)
+            {
+                t.localPosition = Vector3.zero; t.localRotation = Quaternion.identity; t.localScale = Vector3.one;
+            }
+            var info = Describe(w);
+            var section = MouldingMesher.Section(md.profile);
+            float y0 = md.anchor == MouldingAnchor.Bottom ? info.Bottom + md.height : info.Top - md.height;
+            float yMin = float.MaxValue, yMax = float.MinValue;
+            foreach (var n in section) { yMin = Mathf.Min(yMin, y0 + n.p.y); yMax = Mathf.Max(yMax, y0 + n.p.y); }
+            var cuts = new List<(float, float)>();
+            if (md.stopAtOpenings)
+                foreach (var o in info.openings)
+                {
+                    var os = OpeningSpecOf(o, w, info);
+                    float tw = o.trim ? o.trimWidth : 0f;
+                    float v0 = o.kind == OpeningKind.Door ? info.Bottom : os.v0 - tw - (o.sill ? o.sillThickness : 0f);
+                    if (v0 < yMax && os.v1 + tw > yMin) cuts.Add((os.s0 - tw - (o.sill ? o.sillOverhang : 0f), os.s1 + tw + (o.sill ? o.sillOverhang : 0f)));
+                }
+            var mat = md.material != null ? md.material : DefaultMaterial(BuilderSettings.instance.wallMaterial);
+            var mats = new[] { mat };
+            var sb = new StringBuilder("M");
+            foreach (var n in info.spec.path) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0);
+            Add(sb, info.spec.closed ? 1 : 0, info.XFront, info.XBack, y0, (int)md.sides, md.generateCollider ? 1 : 0);
+            var sc = info.spec.startCap ?? Vector2.zero; var ec = info.spec.endCap ?? Vector2.zero;
+            Add(sb, sc.x, sc.y, ec.x, ec.y);
+            foreach (var n in section) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0);
+            foreach (var c in cuts) Add(sb, c.Item1, c.Item2);
+            AddCommon(sb, mats);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = md.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, md, sig, md.signature)) return false;
+
+            var mb = new MeshBuilder();
+            MouldingMesher.Build(mb, info.path, info.XFront, info.XBack, md.sides, section, y0, cuts, 0, info.spec.startCap, info.spec.endCap);
+            Apply(md, mb, mats, 1, md.generateCollider, "Moulding", Fields(md, "material"));
+            md.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(md);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ opening models
+
+        public static OpeningModelSpec Describe(BuilderOpeningModel m)
+        {
+            var o = m.GetComponent<BuilderOpening>();
+            var w = o != null ? o.Wall : null;
+            // the frame's depth sits in the wall's thickness: the opening's origin is on the wall's middle plane
+            float z = m.depthOffset;
+            return new OpeningModelSpec
+            {
+                shape = o.shape,
+                door = o.kind == OpeningKind.Door,
+                x0 = o.holeOffset.x - o.width * 0.5f,
+                x1 = o.holeOffset.x + o.width * 0.5f,
+                y0 = o.holeOffset.y,
+                y1 = o.holeOffset.y + o.height,
+                rise = o.archRise,
+                quarterSegments = o.smoothness,
+                style = m.style,
+                frameWidth = m.frameWidth,
+                frameDepth = w != null ? Mathf.Min(m.frameDepth, w.thickness) : m.frameDepth,
+                z = z,
+                barWidth = m.barWidth,
+                glass = m.glassThickness,
+                leaf = m.leafThickness,
+                columns = Mathf.Max(1, m.columns),
+                rows = Mathf.Max(1, m.rows),
+            };
+        }
+
+        public static bool Refresh(BuilderOpeningModel m, bool force = false)
+        {
+            if (m == null || m.GetComponent<BuilderOpening>() == null) return false;
+            var spec = Describe(m);
+            var frame = m.frameMaterial != null ? m.frameMaterial : DefaultMaterial(null);
+            var mats = new[] { frame, m.glassMaterial != null ? m.glassMaterial : frame, m.leafMaterial != null ? m.leafMaterial : frame };
+            var sb = new StringBuilder("D");
+            Add(sb, (int)spec.shape, spec.door ? 1 : 0, spec.x0, spec.x1, spec.y0, spec.y1, spec.rise, spec.quarterSegments, (int)spec.style, spec.frameWidth,
+                spec.frameDepth, spec.z, spec.barWidth, spec.glass, spec.leaf, spec.columns, spec.rows);
+            AddCommon(sb, mats);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = m.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, m, sig, m.signature)) return false;
+            var mb = new MeshBuilder();
+            OpeningModelMesher.Build(mb, spec);
+            Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial"));
+            m.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(m);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ spiral stairs
+
+        public static float SpiralRise(BuilderSpiralStairs st)
+        {
+            var level = st.GetComponentInParent<BuildingLevel>();
+            if (!st.autoRise || level == null) return Mathf.Max(0.05f, st.rise);
+            float above = level.transform.InverseTransformPoint(st.transform.position).y;
+            return Mathf.Max(0.05f, level.height - above);
+        }
+
+        public static SpiralSpec Describe(BuilderSpiralStairs st) => new SpiralSpec
+        {
+            columnRadius = Mathf.Max(0.02f, st.columnRadius),
+            radius = Mathf.Max(0.4f, st.radius),
+            turn = Mathf.Clamp(st.turn, 90f, 1080f),
+            rise = SpiralRise(st),
+            targetRiser = Mathf.Max(0.05f, st.targetRiser),
+            thickness = Mathf.Max(0.01f, st.stepThickness),
+            railingHeight = Mathf.Max(0.5f, st.railingHeight),
+            clockwise = st.clockwise,
+            column = st.column,
+            railing = st.railing,
+        };
+
+        public static bool Refresh(BuilderSpiralStairs st, bool force = false)
+        {
+            if (st == null) return false;
+            var spec = Describe(st);
+            var step = st.stepMaterial != null ? st.stepMaterial : DefaultMaterial(BuilderSettings.instance.floorMaterial);
+            var col = st.columnMaterial != null ? st.columnMaterial : step;
+            var mats = new[] { step, col, st.railingMaterial != null ? st.railingMaterial : col };
+            var sb = new StringBuilder("P");
+            Add(sb, spec.columnRadius, spec.radius, spec.turn, spec.rise, spec.targetRiser, spec.thickness, spec.railingHeight,
+                spec.clockwise ? 1 : 0, spec.column ? 1 : 0, spec.railing ? 1 : 0, st.generateCollider ? 1 : 0);
+            AddCommon(sb, mats);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = st.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, st, sig, st.signature)) return false;
+            var mb = new MeshBuilder();
+            SpiralMesher.Build(mb, spec);
+            Apply(st, mb, mats, SpiralMesher.SlotCount, st.generateCollider, "Spiral Stairs", Fields(st, "stepMaterial", "columnMaterial", "railingMaterial"));
+            st.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(st);
+            return true;
+        }
+
+        // ------------------------------------------------------------------ imported meshes
+
+        /// <summary>Cuts the target's original mesh with its openings (Basic Builder's copy of the Basic Cutter engine).</summary>
+        public static bool Refresh(BuilderCutTarget t, bool force = false)
+        {
+            if (t == null) return false;
+            var mf = t.GetComponent<MeshFilter>();
+            if (mf == null) return false;
+            if (t.original == null && mf.sharedMesh != null && !Owns(mf.sharedMesh, t)) t.original = mf.sharedMesh;
+            var orig = t.original;
+            if (orig == null) return false;
+            var openings = new List<BuilderOpening>();
+            foreach (var o in t.GetComponentsInChildren<BuilderOpening>()) if (o.isActiveAndEnabled && o.CutTarget == t) openings.Add(o);
+            var mc = t.GetComponent<MeshCollider>();
+            var msgs = new List<string>();
+            warnings[t.GetInstanceID()] = msgs;
+            if (openings.Count == 0 || !orig.isReadable)
+            {
+                if (!orig.isReadable && openings.Count > 0) msgs.Add($"'{orig.name}' cannot be read: turn on Read/Write in its import settings.");
+                if (mf.sharedMesh == orig) return false;
+                mf.sharedMesh = orig;
+                if (mc != null && mc.sharedMesh != orig) mc.sharedMesh = orig;
+                t.signature = "";
+                EditorUtility.SetDirty(t);
+                return true;
+            }
+            var tt = t.transform;
+            float depth = orig.bounds.size.magnitude * Mathf.Max(1f, tt.lossyScale.magnitude) + 1f;
+            var volumes = new List<List<VolumeTri>>();
+            var sb = new StringBuilder("X");
+            sb.Append(orig.GetInstanceID()).Append(':').Append(orig.vertexCount).Append(';');
+            foreach (var o in openings)
+            {
+                var outline = OpeningOps.Outline(o);
+                outline.RemoveAt(outline.Count - 1); // the closing point
+                var ot = o.transform;
+                Vector3 L(Vector3 p) => tt.InverseTransformPoint(ot.TransformPoint(p));
+                var front = outline.ConvertAll(p => L(new Vector3(p.x, p.y, depth)));
+                var back = outline.ConvertAll(p => L(new Vector3(p.x, p.y, -depth)));
+                foreach (var p in front) Add(sb, p.x, p.y, p.z);
+                foreach (var p in back) Add(sb, p.x, p.y, p.z);
+                volumes.Add(Prism(front, back));
+            }
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            if (!force && UpToDate(mf.sharedMesh, t, sig, t.signature)) return false;
+            var source = SourceMesh.Get(orig);
+            var cut = CutEngine.Cut(source, volumes);
+            var mesh = Owns(mf.sharedMesh, t) ? mf.sharedMesh : new Mesh();
+            cut.WriteTo(mesh, source);
+            mesh.name = MeshPrefix + "Cut " + orig.name;
+            owners[mesh] = t;
+            mf.sharedMesh = mesh;
+            if (mc != null) { mc.sharedMesh = null; mc.sharedMesh = mesh; }
+            for (int i = 0; i < openings.Count; i++)
+                if (cut.cutterAffected != null && i < cut.cutterAffected.Length && !cut.cutterAffected[i])
+                    msgs.Add($"{openings[i].name}: does not go through the mesh (or the mesh is not closed).");
+            t.signature = sig;
+            built[mesh] = sig;
+            EditorUtility.SetDirty(t);
+            if (t.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(t.gameObject.scene);
+            return true;
+        }
+
+        /// <summary>A closed prism between two matching rings (front and back), with outward-facing triangles.</summary>
+        static List<VolumeTri> Prism(List<Vector3> front, List<Vector3> back)
+        {
+            var tris = new List<VolumeTri>();
+            Vector3 centre = Vector3.zero;
+            foreach (var p in front) centre += p;
+            foreach (var p in back) centre += p;
+            centre /= front.Count + back.Count;
+            void Tri(Vector3 a, Vector3 b, Vector3 c)
+            {
+                Vector3 n = Vector3.Cross(b - a, c - a);
+                if (n.sqrMagnitude < 1e-14f) return;
+                if (Vector3.Dot(n, (a + b + c) / 3f - centre) < 0f) { (b, c) = (c, b); n = -n; }
+                n.Normalize();
+                var dn = new D3(n);
+                tris.Add(new VolumeTri { p0 = new D3(a), p1 = new D3(b), p2 = new D3(c), n0 = dn, n1 = dn, n2 = dn });
+            }
+            int k = front.Count;
+            for (int i = 1; i + 1 < k; i++) { Tri(front[0], front[i], front[i + 1]); Tri(back[0], back[i + 1], back[i]); }
+            for (int i = 0; i < k; i++)
+            {
+                int j = (i + 1) % k;
+                Tri(front[i], back[i], back[j]);
+                Tri(front[i], back[j], front[j]);
+            }
+            return tris;
         }
 
         // ------------------------------------------------------------------ shared
@@ -454,8 +791,49 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Writes the built mesh into the part's MeshFilter (reusing its own mesh), materials and collider.</summary>
-        static void Apply(Component part, MeshBuilder mb, Material[] slotMaterials, int slots, bool collider, string kind)
+        static (Object, string)[] Fields(Object part, params string[] names)
         {
+            var r = new (Object, string)[names.Length];
+            for (int i = 0; i < names.Length; i++) r[i] = (part, names[i]);
+            return r;
+        }
+
+        /// <summary>Per generated mesh: which material field each run of triangles of each submesh comes from.</summary>
+        internal sealed class SlotMap
+        {
+            public readonly List<(int submesh, int start, int count, Object owner, string field)> runs = new List<(int, int, int, Object, string)>();
+
+            public bool Find(int submesh, int triangle, out Object owner, out string field)
+            {
+                foreach (var r in runs)
+                    if (r.submesh == submesh && triangle >= r.start && triangle < r.start + r.count) { owner = r.owner; field = r.field; return owner != null; }
+                owner = null; field = null;
+                return false;
+            }
+        }
+
+        static readonly Dictionary<Mesh, SlotMap> slotMaps = new Dictionary<Mesh, SlotMap>();
+
+        internal static SlotMap SlotsOf(Mesh mesh) => mesh != null && slotMaps.TryGetValue(mesh, out var m) ? m : null;
+
+        /// <summary>Rebuilds whatever Basic Builder part is on the object (after a domain reload the slot maps are empty).</summary>
+        internal static void RefreshPart(GameObject go)
+        {
+            if (go.TryGetComponent<BuilderWall>(out var w)) Refresh(w, true);
+            else if (go.TryGetComponent<BuilderFloor>(out var f)) Refresh(f, true);
+            else if (go.TryGetComponent<BuilderColumn>(out var c)) Refresh(c, true);
+            else if (go.TryGetComponent<BuilderStairs>(out var st)) Refresh(st, true);
+            else if (go.TryGetComponent<BuilderSpiralStairs>(out var sp)) Refresh(sp, true);
+            else if (go.TryGetComponent<BuilderRailing>(out var rl)) Refresh(rl, true);
+            else if (go.TryGetComponent<BuilderRoof>(out var rf)) Refresh(rf, true);
+            else if (go.TryGetComponent<BuilderMoulding>(out var md)) Refresh(md, true);
+            else if (go.TryGetComponent<BuilderOpeningModel>(out var om)) Refresh(om, true);
+        }
+
+        static void Apply(Component part, MeshBuilder mb, Material[] slotMaterials, int slots, bool collider, string kind, (Object, string)[] fields = null)
+        {
+            var counts = new int[slots];
+            for (int i = 0; i < slots; i++) counts[i] = mb.TrianglesIn(i);
             // one submesh per distinct material
             var distinct = new List<Material>();
             var map = new int[slots];
@@ -473,6 +851,21 @@ namespace BasicBuilder.EditorTools
             var mesh = Owns(mf.sharedMesh, part) ? mf.sharedMesh : null;
             mesh = mb.ToMesh(MeshPrefix + kind + " " + part.name, surfaces, BuilderSettings.instance.lightmapUvs, mesh);
             owners[mesh] = part;
+            if (fields != null)
+            {
+                var sm = new SlotMap();
+                for (int k = 0; k < distinct.Count; k++)
+                {
+                    int start = 0;
+                    for (int i = 0; i < slots; i++)
+                    {
+                        if (map[i] != k) continue;
+                        if (counts[i] > 0) sm.runs.Add((k, start, counts[i], i < fields.Length ? fields[i].Item1 : null, i < fields.Length ? fields[i].Item2 : null));
+                        start += counts[i];
+                    }
+                }
+                slotMaps[mesh] = sm;
+            }
             if (mf.sharedMesh != mesh) mf.sharedMesh = mesh;
 
             var r = part.GetComponent<MeshRenderer>();

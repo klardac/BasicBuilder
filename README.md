@@ -1,17 +1,20 @@
 # Basic Builder
 
-An editor-only building tool for Unity 6: walls, floors, doors, windows, niches, columns, stairs and railings built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
+An editor-only building tool for Unity 6: walls, floors, doors, windows, niches, columns, stairs, railings, roofs and mouldings built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
 
-Version 1.0.0.
+Version 2.0.0.
 
 ## Features
 
 - **Levels:** a building is a stack of levels (height, slab thickness, basements). Changing a level's height moves everything above it. Show all levels, the active one only, or the active one and those below it.
 - **Walls and floors:** draw them by clicking corners on the active level, then edit them in the Scene view. You can drag corners and edge middles, add and delete corners, and round or chamfer any corner (a radius of half the width makes a half circle). Wall height follows the level. Everything can be undone.
-- **Openings:** windows, doors and niches (rectangle, arch, circle) are woven into the wall's quad grid. Rectangular openings leave all quads; round ones get a ring of quads. Openings slide along their wall, and can be aligned, given a sill height, distributed or spaced. Window and door prefabs can be used.
+- **Openings:** windows, doors and niches (rectangle, arch, circle) are woven into the wall's quad grid. Rectangular openings leave all quads; round ones get a ring of quads. Openings slide along their wall, and can be aligned, given a sill height, distributed or spaced. Window and door prefabs can be used. Each opening can have its own reveal material, a trim (frame) on either face and a sill.
 - **Columns:** square, round or polygonal, with a base and a capital made of profile rings. Drag the rings in the Scene view, add and delete rings, and round them (two rings rounded by half their distance make a torus). Base and capital keep their size while the shaft stretches (9-slice), and mouldings keep their depth on any section. Taper, entasis and presets (plain, pillar, classical) are included. A Place Columns tool puts them on the grid.
 - **Stairs:** modular flights and landings (straight, left, right, U-turn) in any order. The rise comes from the level and is shared by even risers (auto step count with a comfort check). Solid or slab style, nosing, and a mesh or ramp collider. Textures run up each riser, over the nosing and along the tread without a seam.
 - **Railings:** drawn on the level, along a floor's edge, or following a side of stairs (up the nosings and around landings). Square or round handrails, posts at corners and at a maximum spacing, and balusters (never a gap wider than asked), panels or bars as infill.
+- **Roofs and mouldings:** flat, shed, gable and hip roofs; skirtings, cornices and string courses along walls.
+- **More:** stairwells cut into floors, floor holes, wall joins (L and T), generated window and door models, spiral stairs, room detection, and openings in imported meshes.
+- **Workflow:** a Scene view toolbar, shortcuts, a style library (saved windows, doors and walls), material drag and drop onto faces, typed lengths, warnings shown in the Scene view, and a quick start window.
 - **UVs:** metric, unfolded UVs. Textures wrap over edges, around rounded corners and into reveals without jumps or mirroring. Texel density is set per project and per material. Includes a texel density checker and lightmap UVs.
 - **Undo and bake:** every edit can be undone with Ctrl+Z and the meshes follow at once. A bake is final: it keeps the current mesh, removes the settings and cannot be undone. The Bake window can also merge parts per level or building (one submesh per material), mark them static and save the meshes as assets for prefabs.
 

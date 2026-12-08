@@ -75,5 +75,20 @@ namespace BasicBuilder.EditorTools
             }
             BuilderSystem.Refresh(w, true);
         }
+
+        /// <summary>A 1 x 1 m hole in the middle of the floor's outline.</summary>
+        public static BuilderFloorHole AddFloorHole(BuilderFloor f)
+        {
+            var go = new GameObject("Floor Hole");
+            Undo.RegisterCreatedObjectUndo(go, "Add Floor Hole");
+            go.transform.SetParent(f.transform, false);
+            Vector2 c = Vector2.zero;
+            foreach (var p in f.points) c += p.position;
+            if (f.points.Count > 0) c /= f.points.Count;
+            go.transform.localPosition = new Vector3(c.x, f.topOffset, c.y);
+            var h = go.AddComponent<BuilderFloorHole>();
+            BuilderSystem.Refresh(f, true);
+            return h;
+        }
     }
 }

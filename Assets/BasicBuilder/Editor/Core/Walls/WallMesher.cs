@@ -14,9 +14,18 @@ namespace BasicBuilder.EditorTools
         public float rise;
         public int quarterSegments;
         public float nicheDepth;
-        /// <summary>Niche on the back face.</summary>
+        /// <summary>Niche on the back face (and, for every kind, the side the opening faces).</summary>
         public bool back;
         public UnityEngine.Object source;
+        /// <summary>Submesh of the reveals (and a niche's back); null = the wall's reveal slot.</summary>
+        public int? jambSlot;
+        public bool trim;
+        public TrimSides trimSides;
+        public float trimWidth, trimDepth;
+        /// <summary>Submesh of the trim and sill; null = the reveal's slot.</summary>
+        public int? trimSlot;
+        public bool sill;
+        public float sillDepth, sillOverhang, sillThickness;
     }
 
     /// <summary>Everything the wall mesher needs, in the wall object's local space.</summary>
@@ -29,6 +38,8 @@ namespace BasicBuilder.EditorTools
         public float top = 2.8f;
         /// <summary>Lateral position of the wall's middle relative to the drawn line (+ = front side).</summary>
         public float offset;
+        /// <summary>Direction (plan) the wall's start / end is cut along, where it joins another wall; null = square.</summary>
+        public Vector2? startCap, endCap;
         public readonly List<OpeningSpec> openings = new List<OpeningSpec>();
     }
 
@@ -49,6 +60,8 @@ namespace BasicBuilder.EditorTools
             public WallPath path;
             public readonly List<string> warnings = new List<string>();
             public readonly List<OpeningSpec> built = new List<OpeningSpec>();
+            /// <summary>Openings left out (or whose trim was left out) and why.</summary>
+            public readonly List<(UnityEngine.Object source, string reason)> refused = new List<(UnityEngine.Object, string)>();
         }
 
         sealed class Hole
@@ -88,7 +101,7 @@ namespace BasicBuilder.EditorTools
             var res = new Result();
             mb.EnsureSubmeshes(SlotCount);
             if (spec.path.Count < 2) return res;
-            var path = new WallPath(spec.path, spec.closed);
+            var path = new WallPath(spec.path, spec.closed, spec.startCap, spec.endCap);
             res.path = path;
             float L = path.Length;
             float t = Mathf.Max(0.01f, spec.thickness);
@@ -157,6 +170,7 @@ namespace BasicBuilder.EditorTools
             TopAndBottom(ctx, us, holes);
             if (!path.closed) Caps(ctx, vs);
             foreach (var h in holes) Jambs(ctx, h, us, vs);
+            foreach (var h in holes) TrimAndSill(ctx, h, res);
             foreach (var h in holes) res.built.Add(h.spec);
             return res;
         }
@@ -171,22 +185,32 @@ namespace BasicBuilder.EditorTools
             {
                 string name = o.source != null ? o.source.name : "Opening";
                 float w = o.s1 - o.s0, hgt = o.v1 - o.v0;
-                if (w < 0.05f || hgt < 0.05f) { res.warnings.Add($"{name}: too small."); continue; }
+                if (w < 0.05f || hgt < 0.05f) { Refuse(res, o.source, name, "too small."); continue; }
                 var h = new Hole { spec = o, door = o.kind == OpeningKind.Door, niche = o.kind == OpeningKind.Niche };
                 h.s0 = o.s0; h.s1 = o.s1;
                 if (h.s0 < Margin || h.s1 > L - Margin)
                 {
-                    res.warnings.Add($"{name}: does not fit between the wall's ends.");
+                    Refuse(res, o.source, name, "does not fit between the wall's ends.");
                     continue;
                 }
                 if (path.HasHardNodeInside(h.s0, h.s1))
                 {
-                    res.warnings.Add($"{name}: crosses a sharp corner of the wall.");
+                    Refuse(res, o.source, name, "crosses a sharp corner of the wall.");
+                    continue;
+                }
+                // the inside of a sharp corner is shorter than the centre line: keep the reveal square on both faces
+                int p0 = path.Piece(h.s0 + 1e-5f), p1 = path.Piece(h.s1 - 1e-5f);
+                float xF0 = spec.offset + t * 0.5f, xB0 = spec.offset - t * 0.5f;
+                path.CornerClearance(p0, xF0, xB0, out float clearStart, out _);
+                path.CornerClearance(p1, xF0, xB0, out _, out float clearEnd);
+                if (h.s0 - path.stations[p0] < clearStart - 1e-4f || path.stations[p1 + 1] - h.s1 < clearEnd - 1e-4f)
+                {
+                    Refuse(res, o.source, name, "too close to a sharp corner of the wall.");
                     continue;
                 }
                 h.v0 = h.door ? bottom : Mathf.Max(o.v0, bottom + Margin);
                 h.v1 = Mathf.Min(h.v0 + hgt, top - Margin);
-                if (h.v1 - h.v0 < 0.05f) { res.warnings.Add($"{name}: does not fit under the wall's top."); continue; }
+                if (h.v1 - h.v0 < 0.05f) { Refuse(res, o.source, name, "does not fit under the wall's top."); continue; }
                 var shape = o.shape;
                 if (h.door && shape == OpeningShape.Circle) shape = OpeningShape.Arch;
                 int q = Mathf.Clamp(o.quarterSegments, 1, 16);
@@ -225,10 +249,16 @@ namespace BasicBuilder.EditorTools
                 foreach (var other in holes)
                     if ((other.sideMask & h.sideMask) != 0 && h.s0 < other.s1 + 0.01f && other.s0 < h.s1 + 0.01f &&
                         h.v0 < other.v1 + 0.01f && other.v0 < h.v1 + 0.01f) { overlap = true; break; }
-                if (overlap) { res.warnings.Add($"{name}: overlaps another opening."); continue; }
+                if (overlap) { Refuse(res, o.source, name, "overlaps another opening."); continue; }
                 holes.Add(h);
             }
             return holes;
+        }
+
+        static void Refuse(Result res, UnityEngine.Object source, string name, string reason)
+        {
+            res.warnings.Add($"{name}: {reason}");
+            res.refused.Add((source, reason));
         }
 
         /// <summary>The grid line value within 1e-4 of x (so shared points are exactly equal), else x.</summary>
@@ -466,8 +496,12 @@ namespace BasicBuilder.EditorTools
             for (int end = 0; end < 2; end++)
             {
                 float s = end == 0 ? 0f : L;
-                Vector3 tangent = path.Frame(end == 0 ? 0 : path.NodeCount - 1).tangent.normalized;
-                Vector3 n = end == 0 ? -tangent : tangent;
+                var frame = path.Frame(end == 0 ? 0 : path.NodeCount - 1);
+                Vector3 tangent = frame.tangent.normalized;
+                // the cap lies in the end's cut (square, or mitred where the wall joins another one)
+                Vector3 n = Vector3.Cross(frame.right, Vector3.up).normalized;
+                if (Vector3.Dot(n, tangent) < 0f) n = -n;
+                if (end == 0) n = -n;
                 float uF = path.TrackLength(s, c.xF);
                 int Vert(float x, float y)
                 {
@@ -480,6 +514,199 @@ namespace BasicBuilder.EditorTools
                 for (int j = 0; j + 1 < vs.Count; j++)
                     EmitQuad(c, front[j], front[j + 1], back[j + 1], back[j], SlotEdge);
             }
+        }
+
+        // ------------------------------------------------------------------ trim and sill
+
+        /// <summary>
+        /// The trim (a frame around the hole on the wall's face) and the sill (under a window). Both are closed quad
+        /// solids swept along the wall, so they follow rounded walls; a frame's texture runs around it.
+        /// </summary>
+        static void TrimAndSill(Ctx c, Hole h, Result res)
+        {
+            var o = h.spec;
+            if (!o.trim && !(o.sill && o.kind == OpeningKind.Window)) return;
+            string name = o.source != null ? o.source.name : "Opening";
+            int slot = o.trimSlot ?? JambSlot(h);
+            int facing = o.back ? -1 : 1;
+            var sides = new List<int>();
+            if (h.niche) sides.Add(h.nicheSide);
+            else
+            {
+                if (!o.trim || o.trimSides != TrimSides.Inside) sides.Add(facing);
+                if (o.trim && o.trimSides != TrimSides.Outside) sides.Add(-facing);
+            }
+            float w = o.trim ? Mathf.Max(0.005f, o.trimWidth) : 0f;
+            float depth = o.trim ? Mathf.Max(0.002f, o.trimDepth) : 0f;
+            bool sill = o.sill && o.kind == OpeningKind.Window;
+            float sillT = Mathf.Max(0.005f, o.sillThickness);
+            float reach = w + (sill ? Mathf.Max(0f, o.sillOverhang) : 0f);
+            float lo = sill ? h.v0 - sillT : h.door ? c.bottom : h.v0 - w;
+            float hi = h.v1 + w;
+            if (h.s0 - reach < 0f && !c.path.closed || h.s1 + reach > c.path.Length && !c.path.closed ||
+                c.path.HasHardNodeInside(h.s0 - reach, h.s1 + reach) || hi > c.top + 1e-4f || lo < c.bottom - 1e-4f)
+            {
+                Refuse(res, o.source, name, "no room for its trim or sill (it would pass the wall's end, top, bottom or a sharp corner).");
+                return;
+            }
+            foreach (int side in sides)
+            {
+                // a sill only on the side the window faces
+                bool sillHere = sill && side == facing;
+                if (o.trim) Frame(c, h, side, w, depth, sillHere, slot);
+                if (sillHere) Sill(c, h, side, h.s0 - reach, h.s1 + reach, depth + Mathf.Max(0f, o.sillDepth), sillT, slot);
+            }
+        }
+
+        /// <summary>The trim's centre line around the hole (in station / height), outside the hole by half its width.</summary>
+        static List<Node2> TrimLine(Hole h, float w, bool openBottom)
+        {
+            var l = new List<Node2>();
+            if (h.circle)
+            {
+                for (int k = 0; k < h.seg; k++)
+                {
+                    float a = -Mathf.PI * 0.5f + 2f * Mathf.PI * k / h.seg;
+                    var dir = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                    var p = new Vector2(h.cs + (h.rx + w * 0.5f) * dir.x, h.cv + (h.ry + w * 0.5f) * dir.y);
+                    var tan = new Vector2(-(h.rx + w * 0.5f) * dir.y, (h.ry + w * 0.5f) * dir.x).normalized;
+                    l.Add(new Node2(p, tan, false));
+                }
+                return l;
+            }
+            float s0 = h.s0 - w * 0.5f, s1 = h.s1 + w * 0.5f;
+            float bottom = openBottom ? h.v0 : h.v0 - w * 0.5f;
+            if (openBottom) l.Add(Node2.Hard(s1, bottom));
+            else { l.Add(Node2.Hard(s0, bottom)); l.Add(Node2.Hard(s1, bottom)); }
+            if (h.curved)
+            {
+                // legs up to the spring line, then the arch (its rise grows with the trim)
+                float rx = h.rx + w * 0.5f, ry = h.ry + w * 0.5f;
+                l.Add(new Node2(new Vector2(s1, h.spring), Vector2.up, false));
+                for (int k = 1; k < h.seg; k++)
+                {
+                    float a = Mathf.PI * k / h.seg;
+                    var p = new Vector2(h.cs + rx * Mathf.Cos(a), h.spring + ry * Mathf.Sin(a));
+                    var tan = new Vector2(-rx * Mathf.Sin(a), ry * Mathf.Cos(a)).normalized;
+                    l.Add(new Node2(p, tan, false));
+                }
+                l.Add(new Node2(new Vector2(s0, h.spring), Vector2.down, false));
+            }
+            else
+            {
+                l.Add(Node2.Hard(s1, h.v1 + w * 0.5f));
+                l.Add(Node2.Hard(s0, h.v1 + w * 0.5f));
+            }
+            if (openBottom) l.Add(Node2.Hard(s0, bottom));
+            return l;
+        }
+
+        /// <summary>A frame of width w standing out <paramref name="depth"/> from the face, swept around the hole.</summary>
+        static void Frame(Ctx c, Hole h, int side, float w, float depth, bool onSill, int slot)
+        {
+            bool open = h.door || onSill;
+            var line = TrimLine(h, w, open);
+            if (line.Count < 2) return;
+            float xFace = h.niche ? (h.nicheSide > 0 ? c.xF : c.xB) : c.SideX(side);
+            var path = c.path;
+            int n = line.Count;
+            // points on the face and their frames: right = outward in the face's plane, up = out of the wall
+            var pos = new Vector3[n];
+            var nrm = new Vector3[n];
+            for (int i = 0; i < n; i++)
+            {
+                var p = line[i].p;
+                pos[i] = path.Position(p.x, xFace, p.y);
+                nrm[i] = path.Normal(p.x, path.Piece(p.x)) * side;
+            }
+            Vector3 Dir(int i, int j) => (pos[j] - pos[i]).normalized;
+            Vector3 centre = path.Position(h.cs, xFace, (h.v0 + h.v1) * 0.5f);
+            var frames = new List<SweepFrame>(n);
+            for (int i = 0; i < n; i++)
+            {
+                bool hasPrev = !open || i > 0, hasNext = !open || i < n - 1;
+                Vector3 dIn = hasPrev ? Dir((i - 1 + n) % n, i) : Vector3.zero;
+                Vector3 dOut = hasNext ? Dir(i, (i + 1) % n) : Vector3.zero;
+                Vector3 Out(Vector3 d)
+                {
+                    Vector3 r = Vector3.Cross(nrm[i], d).normalized;
+                    return Vector3.Dot(r, pos[i] - centre) >= 0f ? r : -r;
+                }
+                var f = new SweepFrame { origin = pos[i], up = nrm[i], scale = 1f };
+                if (!hasPrev || !hasNext)
+                {
+                    Vector3 d = hasNext ? dOut : dIn;
+                    f.right = Out(d); f.tangent = d; f.hard = true;
+                }
+                else if (!line[i].hard)
+                {
+                    Vector3 d = (dIn + dOut).normalized;
+                    f.right = Out(d); f.tangent = d; f.hard = false;
+                }
+                else
+                {
+                    Vector3 rin = Out(dIn), rout = Out(dOut);
+                    Vector3 m = (rin + rout).normalized;
+                    f.right = m;
+                    f.scale = 1f / Mathf.Max(0.2f, Vector3.Dot(m, rin));
+                    f.tangent = (dIn + dOut).normalized;
+                    f.hard = true;
+                }
+                frames.Add(f);
+            }
+            // the sweep runs along Cross(right, up); turn the loop around when it runs the other way
+            if (Vector3.Dot(Vector3.Cross(frames[0].right, frames[0].up), open ? Dir(0, 1) : Dir(0, 1)) < 0f)
+            {
+                frames.Reverse();
+                for (int i = 0; i < frames.Count; i++) { var f = frames[i]; f.tangent = -f.tangent; frames[i] = f; }
+            }
+            // section: x across the frame (centred on the line), y out of the wall; front face is edge 1
+            var profile = new SweepProfile { closed = true };
+            float hw = w * 0.5f;
+            profile.Add(Node2.Hard(hw, 0f), slot);
+            profile.Add(Node2.Hard(hw, depth), slot);
+            profile.Add(Node2.Hard(-hw, depth), slot);
+            profile.Add(Node2.Hard(-hw, 0f), slot);
+            var opt = SweepOptions.Default;
+            opt.capStart = opt.capEnd = open;
+            opt.capHingeEdge = 1;
+            Sweep.Build(c.mb, frames, !open, profile, opt);
+        }
+
+        /// <summary>A sill: a slab under the hole from s0 to s1, standing out <paramref name="depth"/> from the face.</summary>
+        static void Sill(Ctx c, Hole h, int side, float s0, float s1, float depth, float thickness, int slot)
+        {
+            var path = c.path;
+            float xFace = c.SideX(side);
+            var stations = new List<float> { s0 };
+            foreach (float st in path.stations) if (st > s0 + 1e-4f && st < s1 - 1e-4f) stations.Add(st);
+            stations.Add(s1);
+            if (side < 0) stations.Reverse(); // the sweep runs along Cross(right, up): left to right seen from that face
+            var frames = new List<SweepFrame>(stations.Count);
+            for (int i = 0; i < stations.Count; i++)
+            {
+                float st = stations[i];
+                Vector3 n = path.Normal(st, path.Piece(st)) * side;
+                bool end = i == 0 || i == stations.Count - 1;
+                frames.Add(new SweepFrame
+                {
+                    origin = path.Position(st, xFace, h.v0),
+                    right = n,
+                    up = Vector3.up,
+                    scale = 1f,
+                    tangent = Vector3.Cross(n, Vector3.up),
+                    hard = end,
+                });
+            }
+            var profile = new SweepProfile { closed = true };
+            profile.Add(Node2.Hard(depth, -thickness), slot);
+            profile.Add(Node2.Hard(depth, 0f), slot);
+            profile.Add(Node2.Hard(0f, 0f), slot);
+            profile.Add(Node2.Hard(0f, -thickness), slot);
+            var opt = SweepOptions.Default;
+            opt.capStart = opt.capEnd = true;
+            opt.capHingeEdge = 1;
+            Sweep.Build(c.mb, frames, false, profile, opt);
         }
 
         // ------------------------------------------------------------------ reveals
@@ -525,8 +752,10 @@ namespace BasicBuilder.EditorTools
                 k0 = k1;
             }
 
-            if (h.niche) NicheBack(c, loop, xBk, sideA);
+            if (h.niche) NicheBack(c, loop, xBk, sideA, h.spec.jambSlot ?? -1);
         }
+
+        static int JambSlot(Hole h) => h.spec.jambSlot ?? SlotJamb;
 
         static void Strip(Ctx c, Hole h, List<Vector2> loop, List<int> order, int k0, int k1, float xA, float xB, int sideA, Vector3 centre)
         {
@@ -573,13 +802,13 @@ namespace BasicBuilder.EditorTools
                 fi[i] = c.mb.AddVertex(F[i], nrm, Uv(l[i], 0f));
                 bi[i] = c.mb.AddVertex(B[i], nrm, Uv(l[i], d));
             }
-            for (int i = 0; i < m - 1; i++) EmitQuad(c, fi[i], fi[i + 1], bi[i + 1], bi[i], SlotJamb);
+            for (int i = 0; i < m - 1; i++) EmitQuad(c, fi[i], fi[i + 1], bi[i + 1], bi[i], JambSlot(h));
         }
 
-        static void NicheBack(Ctx c, List<Vector2> loop, float x, int side)
+        static void NicheBack(Ctx c, List<Vector2> loop, float x, int side, int slot)
         {
             var face = new SideFace(c, side, x);
-            face.Fill(new List<Vector2>(loop));
+            face.Fill(new List<Vector2>(loop), slot);
         }
 
         /// <summary>

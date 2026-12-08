@@ -25,6 +25,8 @@ namespace BasicBuilder.EditorTools
         bool hoverValid;
         Rect panel;
         double lastClick;
+        /// <summary>A length being typed (Enter places the next corner that far towards the mouse).</summary>
+        string typed = "";
 
         internal static Mode CurrentMode
         {
@@ -36,6 +38,16 @@ namespace BasicBuilder.EditorTools
         {
             get => EditorPrefs.GetFloat(ThicknessPref, BuilderSettings.instance.wallThickness);
             set => EditorPrefs.SetFloat(ThicknessPref, Mathf.Max(0.01f, value));
+        }
+
+        internal static WallStyle Style
+        {
+            get
+            {
+                string guid = EditorPrefs.GetString("BasicBuilder.Draw.WallStyle", "");
+                return string.IsNullOrEmpty(guid) ? null : AssetDatabase.LoadAssetAtPath<WallStyle>(AssetDatabase.GUIDToAssetPath(guid));
+            }
+            set => EditorPrefs.SetString("BasicBuilder.Draw.WallStyle", value != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(value)) : "");
         }
 
         static bool FloorUnderRoom
@@ -54,9 +66,9 @@ namespace BasicBuilder.EditorTools
             SceneView.lastActiveSceneView?.Focus();
         }
 
-        public override void OnActivated() => points.Clear();
+        public override void OnActivated() { points.Clear(); typed = ""; }
 
-        public override void OnWillBeDeactivated() => points.Clear();
+        public override void OnWillBeDeactivated() { points.Clear(); typed = ""; }
 
         public override void OnToolGUI(EditorWindow window)
         {
@@ -75,12 +87,26 @@ namespace BasicBuilder.EditorTools
 
             if (e.type == EventType.KeyDown)
             {
-                if (e.keyCode == KeyCode.Escape)
+                char ch = e.character;
+                if (points.Count > 0 && (char.IsDigit(ch) || ch == '.' || ch == ',') && !e.control && !e.alt)
                 {
-                    if (points.Count > 0) points.Clear(); else ToolManager.RestorePreviousPersistentTool();
+                    typed += ch == ',' ? '.' : ch;
+                    e.Use();
+                    view.Repaint();
+                }
+                else if (e.keyCode == KeyCode.Escape)
+                {
+                    if (typed.Length > 0) typed = "";
+                    else if (points.Count > 0) points.Clear(); else ToolManager.RestorePreviousPersistentTool();
                     e.Use();
                 }
+                else if (e.keyCode == KeyCode.Backspace && typed.Length > 0) { typed = typed.Substring(0, typed.Length - 1); e.Use(); }
                 else if (e.keyCode == KeyCode.Backspace && points.Count > 0) { points.RemoveAt(points.Count - 1); e.Use(); }
+                else if ((e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) && typed.Length > 0)
+                {
+                    PlaceTyped();
+                    e.Use();
+                }
                 else if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { Finish(CurrentMode == Mode.Floor); e.Use(); }
             }
 
@@ -97,6 +123,22 @@ namespace BasicBuilder.EditorTools
             }
 
             if (e.type == EventType.Repaint) DrawPreview();
+        }
+
+        /// <summary>The next corner at the typed length from the last one, towards the mouse.</summary>
+        void PlaceTyped()
+        {
+            if (!float.TryParse(typed, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float len) || len <= 1e-4f || points.Count == 0)
+            {
+                typed = "";
+                return;
+            }
+            Vector3 last = points[points.Count - 1];
+            Vector3 dir = hoverValid ? hover - last : points.Count > 1 ? last - points[points.Count - 2] : Vector3.right;
+            dir.y = 0f;
+            if (dir.sqrMagnitude < 1e-8f) dir = Vector3.right;
+            points.Add(last + dir.normalized * len);
+            typed = "";
         }
 
         bool Pick(Vector2 mouse, float y, Event e, out Vector3 p)
@@ -151,7 +193,8 @@ namespace BasicBuilder.EditorTools
                 if (points.Count > 0)
                 {
                     float len = (hover - points[points.Count - 1]).magnitude;
-                    Handles.Label((hover + points[points.Count - 1]) * 0.5f, $"{len:0.00} m", EditorStyles.whiteBoldLabel);
+                    string text = typed.Length > 0 ? $"{typed}_ m  (Enter)" : Units.Length(len);
+                    Handles.Label((hover + points[points.Count - 1]) * 0.5f, text, EditorStyles.whiteBoldLabel);
                 }
             }
         }
@@ -159,19 +202,21 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 160, 320, 128);
+            panel = new Rect(10, view.position.height - 180, 320, 148);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
             CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing" });
             if (CurrentMode == Mode.Walls)
             {
-                Thickness = EditorGUILayout.FloatField("Thickness (m)", Thickness);
+                Style = (WallStyle)EditorGUILayout.ObjectField(new GUIContent("Style", "A saved wall (Tools > Basic Builder > Styles)."), Style, typeof(WallStyle), false);
+                using (new EditorGUI.DisabledScope(Style != null))
+                    Thickness = EditorGUILayout.FloatField("Thickness (m)", Thickness);
                 FloorUnderRoom = EditorGUILayout.ToggleLeft("Add a floor when the walls form a room", FloorUnderRoom);
             }
             var b = LevelOps.FindBuilding();
             string where = b != null && b.ActiveLevel != null ? $"On {b.name} / {b.ActiveLevel.name}" : "No building selected: drawing at height 0";
             GUILayout.Label(where, EditorStyles.miniLabel);
-            GUILayout.Label("Click: corner   First corner / Enter: finish   Backspace: undo corner   Esc: cancel   Shift: 45°   Ctrl: free", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.Label("Click: corner   Type a length + Enter: exact corner   First corner / Enter: finish   Backspace: undo   Esc: cancel   Shift: 45°   Ctrl: free", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();
             Handles.EndGUI();
         }
@@ -204,8 +249,10 @@ namespace BasicBuilder.EditorTools
             }
             else
             {
-                var w = PartOps.CreateWall(local, closed, parent, Thickness);
+                var style = Style;
+                var w = PartOps.CreateWall(local, closed, parent, style != null ? style.thickness : Thickness);
                 w.transform.localPosition = new Vector3(0f, y, 0f);
+                if (style != null) StyleOps.Apply(style, w);
                 created = w.gameObject;
                 if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
             }

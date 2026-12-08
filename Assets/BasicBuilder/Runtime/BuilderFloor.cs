@@ -30,6 +30,15 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Slab edges. Empty = top material.")]
         internal Material edgeMaterial;
 
+        [SerializeField, Tooltip("Stairs that arrive at this floor cut a stairwell into it, wide enough for the headroom.")]
+        internal bool stairwells = true;
+
+        [SerializeField, Min(1.5f), Tooltip("Clear height kept above the treads of stairs coming up through the floor (m).")]
+        internal float headroom = 2.1f;
+
+        [SerializeField, Min(0f), Tooltip("Gap between a stairwell's edge and the stairs (m).")]
+        internal float stairwellMargin = 0.05f;
+
         [SerializeField] internal bool generateCollider = true;
 
         [SerializeField, HideInInspector] internal string signature = "";

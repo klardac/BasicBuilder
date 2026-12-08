@@ -52,9 +52,16 @@ namespace BasicBuilder.EditorTools
                 new PlanPoint(-4.5f, 3f), new PlanPoint(-4.5f, -3f, 1f, 12), new PlanPoint(1.5f, -3f), new PlanPoint(1.5f, -1.5f),
             }, false, ground.transform, 0.25f, "Wall (openings, rounded + sharp corner)");
             wall.frontMaterial = planks;
-            Opening(wall, "Window", OpeningKind.Window, OpeningShape.Rectangle, 1.2f, 1.3f, new Vector3(-4.5f, 0.9f, 1.2f));
-            Opening(wall, "Arched Door", OpeningKind.Door, OpeningShape.Arch, 1.0f, 2.3f, new Vector3(-1.5f, 0f, -3f));
-            Opening(wall, "Round Window", OpeningKind.Window, OpeningShape.Circle, 0.8f, 0.8f, new Vector3(0.5f, 1.4f, -3f));
+            var window = Opening(wall, "Window (trim, sill)", OpeningKind.Window, OpeningShape.Rectangle, 1.2f, 1.3f, new Vector3(-4.5f, 0.9f, 1.2f));
+            window.trim = true;
+            window.sill = true;
+            window.trimMaterial = tiles;
+            var arched = Opening(wall, "Arched Door (trim both sides)", OpeningKind.Door, OpeningShape.Arch, 1.0f, 2.3f, new Vector3(-1.5f, 0f, -3f));
+            arched.trim = true;
+            arched.trimSides = TrimSides.Both;
+            var roundWindow = Opening(wall, "Round Window (trim, tiled reveal)", OpeningKind.Window, OpeningShape.Circle, 0.8f, 0.8f, new Vector3(0.5f, 1.4f, -3f));
+            roundWindow.trim = true;
+            roundWindow.jambMaterial = tiles;
             Opening(wall, "Niche", OpeningKind.Niche, OpeningShape.Arch, 0.6f, 1.0f, new Vector3(-4.5f, 0.8f, -0.8f)).nicheDepth = 0.12f;
             BuilderSystem.Refresh(wall, true);
 
@@ -120,6 +127,39 @@ namespace BasicBuilder.EditorTools
             roomFloor.topMaterial = tiles;
             roomFloor.edgeMaterial = planks;
             BuilderSystem.Refresh(roomFloor, true);
+
+            // the room's roof, mouldings and a skylight in its floor; a generated model in the L wall's window
+            var roof = RoofOps.OnWall(room);
+            roof.roofMaterial = tiles;
+            roof.edgeMaterial = planks;
+            roof.gableMaterial = planks;
+            BuilderSystem.Refresh(roof, true);
+            MouldingOps.Add(room, MouldingPreset.Skirting, MouldingSides.Both);
+            MouldingOps.Add(room, MouldingPreset.Cornice, MouldingSides.Back);
+            var skylight = PartOps.AddFloorHole(roomFloor);
+            skylight.transform.localPosition += new Vector3(1f, 0f, 0f);
+            skylight.cornerRadius = 0.5f;
+            BuilderSystem.Refresh(roomFloor, true);
+            var model = OpeningOps.AddModel(window);
+            model.frameMaterial = planks;
+            model.glassMaterial = Mat(folder, "Glass", null);
+            if (model.glassMaterial.HasProperty("_BaseColor")) model.glassMaterial.SetColor("_BaseColor", new Color(0.55f, 0.75f, 0.85f));
+            if (model.glassMaterial.HasProperty("_Color")) model.glassMaterial.SetColor("_Color", new Color(0.55f, 0.75f, 0.85f));
+            if (model.glassMaterial.HasProperty("_Smoothness")) model.glassMaterial.SetFloat("_Smoothness", 0.9f);
+            BuilderSystem.Refresh(model, true);
+
+            // spiral stairs beside the slab, and an imported box (a plain mesh) cut by an opening
+            var spiral = StairOps.CreateSpiral(ground.transform, new Vector3(-7f, 0f, -1f));
+            spiral.stepMaterial = planks;
+            BuilderSystem.Refresh(spiral, true);
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            Undo.RegisterCreatedObjectUndo(box, "Create Imported Wall");
+            box.name = "Imported Wall (cut target)";
+            box.transform.SetParent(ground.transform, false);
+            box.transform.localPosition = new Vector3(0f, 1.5f, -6f);
+            box.transform.localScale = new Vector3(4f, 3f, 0.3f);
+            box.GetComponent<MeshRenderer>().sharedMaterial = planks;
+            OpeningOps.AddToMesh(box);
 
             return b;
         }

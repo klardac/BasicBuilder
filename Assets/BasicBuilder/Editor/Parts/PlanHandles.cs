@@ -110,16 +110,24 @@ namespace BasicBuilder.EditorTools
                 if (sel >= 0 && (loop || sel > 0 && sel < n - 1))
                     changed |= RadiusHandle(owner, points, sel, y, snap);
 
-                // edge lengths next to the selected corner
+                // edge lengths next to the selected corner: click one to type an exact length
                 if (sel >= 0)
                 {
-                    Handles.color = Color.white;
+                    var m = Handles.matrix;
                     foreach (int k in new[] { sel - 1, sel })
                     {
                         if (!loop && (k < 0 || k >= n - 1)) continue;
                         int a = (k + n) % n, b = (a + 1) % n;
                         float len = (points[b].position - points[a].position).magnitude;
-                        Handles.Label(P((points[a].position + points[b].position) * 0.5f, y), $"{len:0.00} m", EditorStyles.whiteMiniLabel);
+                        Vector2 gui = HandleUtility.WorldToGUIPoint(m.MultiplyPoint3x4(P((points[a].position + points[b].position) * 0.5f, y)));
+                        Handles.BeginGUI();
+                        var content = new GUIContent(Units.Length(len), "Click to type the length (moves the edge's far corner).");
+                        var rect = new Rect(gui, EditorStyles.miniButton.CalcSize(content));
+                        // the corner that moves: the one away from the selected corner
+                        int move = a == sel ? b : a, keep = a == sel ? a : b;
+                        if (GUI.Button(rect, content, EditorStyles.miniButton))
+                            PopupWindow.Show(rect, new LengthPopup(owner, points, keep, move, len));
+                        Handles.EndGUI();
                     }
                 }
             }
@@ -170,5 +178,46 @@ namespace BasicBuilder.EditorTools
         }
 
         static Vector3 P(Vector2 p, float y) => new Vector3(p.x, y, p.y);
+    }
+
+    /// <summary>Types an exact edge length: moves one corner along the edge.</summary>
+    internal sealed class LengthPopup : PopupWindowContent
+    {
+        readonly Object owner;
+        readonly List<PlanPoint> points;
+        readonly int keep, move;
+        float value;
+        bool focused;
+
+        public LengthPopup(Object owner, List<PlanPoint> points, int keep, int move, float length)
+        {
+            this.owner = owner; this.points = points; this.keep = keep; this.move = move;
+            value = BuilderSettings.instance.centimetres ? length * 100f : length;
+        }
+
+        public override Vector2 GetWindowSize() => new Vector2(200, 48);
+
+        public override void OnGUI(Rect rect)
+        {
+            bool cm = BuilderSettings.instance.centimetres;
+            GUI.SetNextControlName("BBLength");
+            value = EditorGUILayout.FloatField(cm ? "Length (cm)" : "Length (m)", value);
+            if (!focused) { EditorGUI.FocusTextInControl("BBLength"); focused = true; }
+            var e = Event.current;
+            bool enter = e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter);
+            if (GUILayout.Button("Set") || enter)
+            {
+                float len = Mathf.Max(0.01f, cm ? value / 100f : value);
+                Vector2 a = points[keep].position, b = points[move].position;
+                Vector2 dir = (b - a).sqrMagnitude > 1e-10f ? (b - a).normalized : Vector2.right;
+                Undo.RecordObject(owner, "Edge Length");
+                var p = points[move];
+                p.position = a + dir * len;
+                points[move] = p;
+                EditorUtility.SetDirty(owner);
+                BuilderSystem.MarkDirty();
+                editorWindow.Close();
+            }
+        }
     }
 }

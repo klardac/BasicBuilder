@@ -293,5 +293,130 @@ namespace BasicBuilder.Tests
                 if (a > 1e-6f) Assert.AreEqual(1f, ua / a, 1e-3f);
             }
         }
-    }
+    
+        [Test]
+        public void Reveals_AreSquareToTheWall_NextToAMitredCorner()
+        {
+            // a sharp 60 degree corner and a rounded corner: the reveals of openings on the straight pieces must go
+            // straight through (front and back points of one station face each other), not follow the mitre
+            var path = Polyline.RoundCorners(new List<Node2> { Node2.Hard(0, 0), Node2.Hard(5, 0), Node2.Hard(7, 3.5f), Node2.Hard(7, 7) }, false,
+                new[] { 0f, 0f, 1f, 0f }, new[] { 1, 1, 8, 1 });
+            var spec = new WallSpec { path = path, thickness = 0.3f, top = 3f };
+            spec.openings.Add(Hole(1.2f, 1f, 1f, 1.2f));
+            spec.openings.Add(Hole(3.8f, 0.8f, 0.9f, 0.8f, OpeningKind.Window, OpeningShape.Circle));
+            spec.openings.Add(Hole(5.9f, 0.6f, 1f, 1f));
+            var m = Build(spec, out var mb, out var res);
+            Assert.IsEmpty(res.warnings);
+            AssertWatertight(m);
+            var wp = res.path;
+            var v = m.vertices;
+            var t = m.GetTriangles(WallMesher.SlotJamb);
+            int checkedFaces = 0;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                Vector3 a = v[t[i]], b = v[t[i + 1]], c = v[t[i + 2]];
+                Vector3 g = Vector3.Cross(b - a, c - a);
+                if (g.sqrMagnitude < 1e-12f) continue;
+                float st = wp.Project((a + b + c) / 3f, 0f, out _);
+                Vector3 n = wp.FaceNormal(wp.Piece(st));
+                Assert.Less(Mathf.Abs(Vector3.Dot(g.normalized, n)), 1e-3f, $"reveal face at station {st:0.00} is slanted");
+                checkedFaces++;
+            }
+            Assert.Greater(checkedFaces, 20);
+        }
+
+        [Test]
+        public void Opening_TooCloseToTheInsideOfACorner_IsRefused()
+        {
+            var path = new List<Node2> { Node2.Hard(0, 0), Node2.Hard(4, 0), Node2.Hard(4, 4) };
+            var spec = new WallSpec { path = path, thickness = 0.4f, top = 3f };
+            // the right-hand side (front) of a left turn is the outside; the inside (back) is 0.2 m shorter
+            spec.openings.Add(Hole(3.6f, 0.6f, 1f, 1f));
+            Build(spec, out _, out var res);
+            Assert.AreEqual(1, res.warnings.Count);
+            StringAssert.Contains("too close to a sharp corner", res.warnings[0]);
+        }
+
+        static OpeningSpec Trimmed(OpeningSpec o, bool sill = false, TrimSides sides = TrimSides.Outside)
+        {
+            o.trim = true; o.trimSides = sides; o.trimWidth = 0.08f; o.trimDepth = 0.03f; o.trimSlot = null; o.jambSlot = null;
+            o.sill = sill; o.sillDepth = 0.03f; o.sillOverhang = 0.04f; o.sillThickness = 0.05f;
+            return o;
+        }
+
+        /// <summary>Each edge is used as often in one direction as in the other (the wall and its trims are closed solids).</summary>
+        static void AssertClosed(Mesh m)
+        {
+            var v = m.vertices; var t = m.triangles;
+            var directed = new Dictionary<(Vector3Int, Vector3Int), int>();
+            for (int i = 0; i < t.Length; i += 3)
+                for (int j = 0; j < 3; j++)
+                {
+                    var k = (Vector3Int.RoundToInt(v[t[i + j]] * 10000f), Vector3Int.RoundToInt(v[t[i + (j + 1) % 3]] * 10000f));
+                    if (k.Item1 == k.Item2) continue;
+                    directed[k] = directed.TryGetValue(k, out int c) ? c + 1 : 1;
+                }
+            foreach (var kv in directed)
+            {
+                directed.TryGetValue((kv.Key.Item2, kv.Key.Item1), out int back);
+                Assert.AreEqual(kv.Value, back, $"open edge {(Vector3)kv.Key.Item1 / 10000f} - {(Vector3)kv.Key.Item2 / 10000f}");
+            }
+        }
+
+        [Test]
+        public void TrimAndSill_StandOutOfTheFace_AndAreClosed()
+        {
+            var spec = Straight(6f, 0.2f, 3f);
+            spec.openings.Add(Trimmed(Hole(2f, 1.2f, 0.9f, 1.3f), sill: true));
+            spec.openings.Add(Trimmed(Hole(4.5f, 1f, 0f, 2.2f, OpeningKind.Door, OpeningShape.Arch), sides: TrimSides.Both));
+            var m = Build(spec, out var mb, out var res);
+            Assert.IsEmpty(res.warnings);
+            AssertClosed(m);
+            AssertNotMirrored(m, "trims");
+            AssertNormalsMatchWinding(m, 0.2f);
+            // the front is -Z for a wall along +X: face at 0.1, trim 3 cm more, sill 3 cm more than the trim
+            Assert.AreEqual(-0.16f, m.bounds.min.z, 1e-4f, "the sill stands out furthest");
+            Assert.AreEqual(0.13f, m.bounds.max.z, 1e-4f, "the door's trim on the back");
+            Assert.Greater(mb.QuadCount, 10 * mb.TriangleCount);
+        }
+
+        [Test]
+        public void DoorTrim_IsOpenAtTheBottom()
+        {
+            var spec = Straight(6f, 0.2f, 3f);
+            spec.openings.Add(Trimmed(Hole(3f, 1f, 0f, 2.1f, OpeningKind.Door)));
+            var m = Build(spec, out _, out var res);
+            Assert.IsEmpty(res.warnings);
+            var v = m.vertices;
+            // nothing of the trim crosses the doorway at the floor
+            foreach (var p in v)
+                if (p.z < -0.1f + 1e-4f && p.y < 1e-4f) Assert.IsTrue(p.x <= 2.5f + 1e-4f || p.x >= 3.5f - 1e-4f, $"trim at the threshold {p}");
+        }
+
+        [Test]
+        public void RoundTrim_AndOwnRevealMaterial_UseTheirSlots()
+        {
+            var spec = Straight(6f, 0.2f, 3f);
+            var o = Trimmed(Hole(3f, 0.8f, 1.2f, 0.8f, OpeningKind.Window, OpeningShape.Circle));
+            o.jambSlot = 4;
+            o.trimSlot = 5;
+            spec.openings.Add(o);
+            var m = Build(spec, out _, out var res);
+            Assert.IsEmpty(res.warnings);
+            AssertClosed(m);
+            Assert.AreEqual(0, m.GetTriangles(WallMesher.SlotJamb).Length, "the reveal uses the opening's own slot");
+            Assert.Greater(m.GetTriangles(4).Length, 0);
+            Assert.Greater(m.GetTriangles(5).Length, 0);
+        }
+
+        [Test]
+        public void Trim_WithoutRoom_IsLeftOut()
+        {
+            var spec = Straight(6f, 0.2f, 3f);
+            spec.openings.Add(Trimmed(Hole(0.5f, 0.8f, 1f, 1f), sill: true)); // the trim would pass the wall's start
+            Build(spec, out _, out var res);
+            Assert.AreEqual(1, res.warnings.Count);
+            StringAssert.Contains("no room for its trim", res.warnings[0]);
+        }
+}
 }

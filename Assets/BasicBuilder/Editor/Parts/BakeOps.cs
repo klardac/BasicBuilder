@@ -73,6 +73,11 @@ namespace BasicBuilder.EditorTools
                 parts.AddRange(r.GetComponentsInChildren<BuilderColumn>(true));
                 parts.AddRange(r.GetComponentsInChildren<BuilderStairs>(true));
                 parts.AddRange(r.GetComponentsInChildren<BuilderRailing>(true));
+                parts.AddRange(r.GetComponentsInChildren<BuilderRoof>(true));
+                parts.AddRange(r.GetComponentsInChildren<BuilderMoulding>(true));
+                parts.AddRange(r.GetComponentsInChildren<BuilderOpeningModel>(true));
+                parts.AddRange(r.GetComponentsInChildren<BuilderSpiralStairs>(true));
+                parts.AddRange(r.GetComponentsInChildren<BuilderCutTarget>(true));
             }
             return parts.Distinct().ToList();
         }
@@ -96,11 +101,19 @@ namespace BasicBuilder.EditorTools
                 if (p.gameObject.scene.IsValid()) scenes.Add(p.gameObject.scene);
             }
             var baked = new List<GameObject>();
+            // opening models first: they depend on their openings, which go with their walls
+            parts.Sort((a, b) => (b is BuilderOpeningModel ? 1 : 0).CompareTo(a is BuilderOpeningModel ? 1 : 0));
             foreach (var p in parts)
             {
                 if (p is BuilderWall w)
                     foreach (var o in w.GetComponentsInChildren<BuilderOpening>(true))
                         if (o.Wall == w) Object.DestroyImmediate(o);
+                if (p is BuilderCutTarget cutTarget)
+                    foreach (var o in cutTarget.GetComponentsInChildren<BuilderOpening>(true))
+                        if (o.CutTarget == cutTarget && o.GetComponent<BuilderOpeningModel>() == null) Object.DestroyImmediate(o);
+                if (p is BuilderFloor fl)
+                    foreach (var fh in fl.GetComponentsInChildren<BuilderFloorHole>(true))
+                        if (fh.Floor == fl) Object.DestroyImmediate(fh);
                 var mf = p.GetComponent<MeshFilter>();
                 if (mf != null && mf.sharedMesh != null)
                 {
@@ -153,6 +166,11 @@ namespace BasicBuilder.EditorTools
                 case BuilderColumn c: BuilderSystem.Refresh(c, true); break;
                 case BuilderStairs st: BuilderSystem.Refresh(st, true); break;
                 case BuilderRailing rl: BuilderSystem.Refresh(rl, true); break;
+                case BuilderRoof rf: BuilderSystem.Refresh(rf, true); break;
+                case BuilderMoulding md: BuilderSystem.Refresh(md, true); break;
+                case BuilderOpeningModel om: BuilderSystem.Refresh(om, true); break;
+                case BuilderSpiralStairs sp: BuilderSystem.Refresh(sp, true); break;
+                case BuilderCutTarget ct: BuilderSystem.Refresh(ct, true); break;
             }
         }
 
