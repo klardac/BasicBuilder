@@ -453,5 +453,24 @@ namespace BasicBuilder.Tests
             Assert.IsNull(go.GetComponent<BuilderWall>());
             Assert.AreEqual(cut, Facing(go.GetComponent<MeshFilter>().sharedMesh, Vector3.back), 1e-3f);
         }
+
+        [Test]
+        public void Bake_KeepsACutter_ThatStillCutsAnUnbakedPart()
+        {
+            var a = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(6, 0) }, false, Ground.transform, 0.2f);
+            var c2 = PartOps.CreateWall(new[] { new PlanPoint(0, 0.6f), new PlanPoint(6, 0.6f) }, false, Ground.transform, 0.2f);
+            BuilderSystem.Refresh(a, true);
+            BuilderSystem.Refresh(c2, true);
+            int whole = Tris(MeshOf(c2));
+            var c = Cutter(PrimitiveType.Sphere, new Vector3(3f, 1.5f, 0.3f), Vector3.one * 1.2f, Quaternion.identity); // through both walls
+            c.transform.SetParent(a.transform, true);
+            BuilderSystem.Refresh(a);
+            BuilderSystem.Refresh(c2);
+            Assert.AreNotEqual(whole, Tris(MeshOf(c2)));
+            BakeOps.Bake(new[] { a.gameObject }, new BakeOptions()); // only the first wall
+            Assert.IsTrue(c != null, "the cutter still cuts the second wall: it stays");
+            BuilderSystem.Refresh(c2);
+            Assert.AreNotEqual(whole, Tris(MeshOf(c2)), "the second wall keeps its cut");
+        }
     }
 }

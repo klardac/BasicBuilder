@@ -2,6 +2,26 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.6.0] - 2026-12-09
+
+### Added
+- Wall joints: walls of different thicknesses meet cleanly in an L (cut through the outer and the inner corner);
+  three or more walls ending at one point (Y, X) are cut between their neighbours and the hub is filled; too sharp a
+  V leaves the ends square.
+- Bake checks: before a bake (quick bake and the Bake window) faces of two parts over each other, open edges and
+  degenerate triangles are listed, with Bake Anyway / Cancel / Show The First.
+- Levels: hide, ghost (hidden, drawn as outlines) and lock each level in the building's inspector.
+- Presets: the Library's My Presets tab saves a selected part as a Unity preset and applies presets to selected
+  parts; their settings are copied, never their corners.
+- Texture Tiling (`BuilderUv`): scale, turn and move one part's textures on top of the material's tiling.
+- Own window and door models: `BuilderOpeningFrame` marks a model's frame (bottom middle and size); Fit To Model sizes
+  the hole to it, or Scale To Hole scales the model to the hole and keeps following it. Scripts stay untouched.
+- Wall material zones: other materials on parts of a face (Advanced > Material Zones); a floor's
+  **Paint The Room's Walls** gives every wall face around its room a material.
+- Ramps: stairs style **Ramp** (each flight one slope, flat landings) with its slope shown and **Make It 1:12**.
+- Collider mode (Settings > Colliders): Mesh, Boxes (walls filled with box colliders around their openings) or None.
+- Presentation: an editing slide.
+
 ## [2.2.0] - 2026-12-09
 
 ### Added

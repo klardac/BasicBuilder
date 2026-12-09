@@ -14,6 +14,16 @@ namespace BasicBuilder
         Back = 2,
     }
 
+    /// <summary>A material on part of one face of a wall, from one distance along it to another (metres).</summary>
+    [System.Serializable]
+    public struct MaterialZone
+    {
+        [Tooltip("On the back face (else the front).")] public bool back;
+        [Min(0f)] public float from;
+        [Min(0f)] public float to;
+        public Material material;
+    }
+
     /// <summary>
     /// A wall drawn as a line of corners (open or closed). Its mesh is generated in the editor from clean quads,
     /// with the openings (<see cref="BuilderOpening"/> children) woven into the quad grid. Bake it to keep the
@@ -55,6 +65,9 @@ namespace BasicBuilder
 
         [SerializeField, Tooltip("Join the wall's open ends to other walls they touch: mitred where two ends meet, cut at the other wall's face where an end meets its side.")]
         internal bool autoJoin = true;
+
+        [SerializeField, Tooltip("Other materials on parts of a face (along the wall, in metres from its start): a room's paint, a tiled strip.")]
+        internal System.Collections.Generic.List<MaterialZone> zones = new System.Collections.Generic.List<MaterialZone>();
 
         [SerializeField, Tooltip("Keep a Mesh Collider with the generated mesh.")]
         internal bool generateCollider = true;

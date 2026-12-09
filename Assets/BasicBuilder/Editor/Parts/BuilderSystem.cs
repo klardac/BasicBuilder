@@ -167,6 +167,9 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderWall w, bool force = false)
         {
+            if (w != null)
+                foreach (var o in w.GetComponentsInChildren<BuilderOpening>())
+                    if (o.Wall == w) OpeningOps.FitModelToHole(o);
             if (w == null || w.points.Count < 2) return false;
             var info = Describe(w);
             foreach (var o in info.openings) Snap(o, w, info);
@@ -179,6 +182,12 @@ namespace BasicBuilder.EditorTools
                 int i = mats.IndexOf(m);
                 if (i < 0) { mats.Add(m); wallFields.Add((owner, field)); i = mats.Count - 1; }
                 return i;
+            }
+            for (int zi = 0; zi < w.zones.Count; zi++)
+            {
+                var z = w.zones[zi];
+                int? zs = SlotOf(z.material, w, $"zones.Array.data[{zi}].material");
+                if (zs.HasValue && z.to > z.from) info.spec.zones.Add((z.back ? -1 : 1, z.from, z.to, zs.Value));
             }
             foreach (var o in info.openings)
             {
@@ -229,6 +238,7 @@ namespace BasicBuilder.EditorTools
             }
             warnings[w.GetInstanceID()] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
             Apply(w, mb, mats.ToArray(), mats.Count, w.generateCollider, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb);
+            WallBoxes(w, info, w.generateCollider && BuilderSettings.instance.colliders == ColliderMode.Boxes);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -247,6 +257,65 @@ namespace BasicBuilder.EditorTools
             };
         }
 
+        public const string CollidersName = "Colliders (Basic Builder)";
+
+        /// <summary>
+        /// Box colliders for a wall: one per piece between its corners and openings, around the openings' boxes.
+        /// shortcut: round and arched openings are blocked by their bounding box; use mesh colliders where that matters.
+        /// </summary>
+        static void WallBoxes(BuilderWall w, WallInfo info, bool on)
+        {
+            var holder = w.transform.Find(CollidersName);
+            if (!on)
+            {
+                if (holder != null) Object.DestroyImmediate(holder.gameObject);
+                return;
+            }
+            if (holder == null)
+            {
+                holder = new GameObject(CollidersName).transform;
+                holder.SetParent(w.transform, false);
+            }
+            for (int i = holder.childCount - 1; i >= 0; i--) Object.DestroyImmediate(holder.GetChild(i).gameObject);
+            var path = info.path;
+            float bottom = info.Bottom, top = info.Top, t = Mathf.Max(0.01f, info.spec.thickness), x = info.spec.offset;
+            var through = info.spec.openings.FindAll(o => o.kind != OpeningKind.Niche);
+            var cuts = new List<float>(path.stations);
+            foreach (var o in through) { cuts.Add(o.s0); cuts.Add(o.s1); }
+            cuts.RemoveAll(c => c < 0f || c > path.Length);
+            cuts.Add(0f); cuts.Add(path.Length);
+            cuts.Sort();
+            for (int i = 0; i + 1 < cuts.Count; i++)
+            {
+                float s0 = cuts[i], s1 = cuts[i + 1];
+                if (s1 - s0 < 1e-3f) continue;
+                // the heights left solid over this piece
+                var free = new List<(float a, float b)> { (bottom, top) };
+                foreach (var o in through)
+                {
+                    if (o.s1 <= s0 + 1e-4f || o.s0 >= s1 - 1e-4f) continue;
+                    var next = new List<(float, float)>();
+                    foreach (var (a, b) in free)
+                    {
+                        if (o.v0 > a) next.Add((a, Mathf.Min(b, o.v0)));
+                        if (o.v1 < b) next.Add((Mathf.Max(a, o.v1), b));
+                    }
+                    free = next;
+                }
+                foreach (var (a, b) in free)
+                {
+                    if (b - a < 1e-3f) continue;
+                    Vector3 p0 = path.Position(s0, x, (a + b) * 0.5f), p1 = path.Position(s1, x, (a + b) * 0.5f);
+                    var d = p1 - p0;
+                    var go = new GameObject("Box");
+                    go.transform.SetParent(holder, false);
+                    go.transform.localPosition = (p0 + p1) * 0.5f;
+                    go.transform.localRotation = Quaternion.FromToRotation(Vector3.right, new Vector3(d.x, 0f, d.z).normalized);
+                    go.AddComponent<BoxCollider>().size = new Vector3(d.magnitude, b - a, t);
+                }
+            }
+        }
+
         static string WallSignature(BuilderWall w, WallSpec spec, Material[] mats, List<BuilderBooleanCutter> cutters)
         {
             var sb = new StringBuilder("W");
@@ -259,11 +328,13 @@ namespace BasicBuilder.EditorTools
                 Vector2 sc = spec.startCap ?? Vector2.zero, ec = spec.endCap ?? Vector2.zero;
                 Add(sb, a.x, a.y, b.x, b.y, sc.x, sc.y, ec.x, ec.y);
             }
+            foreach (var hub in spec.hubs) { sb.Append('U'); foreach (var q in hub) Add(sb, q.x, q.y); }
+            foreach (var z in spec.zones) Add(sb, z.side, z.s0, z.s1, z.slot);
             foreach (var o in spec.openings)
                 Add(sb, o.s0, o.s1, o.v0, o.v1, (int)o.kind, (int)o.shape, o.rise, o.quarterSegments, o.nicheDepth, o.back ? 1 : 0,
                     o.jambSlot ?? -1, o.trim ? 1 : 0, (int)o.trimSides, o.trimWidth, o.trimDepth, o.trimSlot ?? -1,
                     o.sill ? 1 : 0, o.sillDepth, o.sillOverhang, o.sillThickness);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, w);
             return Hash128.Compute(sb.ToString()).ToString();
         }
 
@@ -288,7 +359,7 @@ namespace BasicBuilder.EditorTools
             foreach (var p in f.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, thick, f.topOffset, f.generateCollider ? 1 : 0);
             foreach (var h in holes) { sb.Append('H'); foreach (var n in h.outline) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0); }
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, f);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = f.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, f, sig, f.signature)) return false;
@@ -348,7 +419,7 @@ namespace BasicBuilder.EditorTools
             Add(sb, (int)spec.section, spec.width, spec.depth, spec.cornerRadius, spec.cornerSegments, spec.sides, spec.height,
                 spec.taper, spec.entasis, spec.shaftSegments, spec.capBottom ? 1 : 0, c.generateCollider ? 1 : 0);
             foreach (var r in spec.rings) Add(sb, (int)r.anchor, r.height, r.offset, r.radius, r.segments);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, c);
             var booleans = Booleans(c, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = c.GetComponent<MeshFilter>();
@@ -401,7 +472,7 @@ namespace BasicBuilder.EditorTools
             foreach (var m in spec.modules) Add(sb, (int)m.kind, m.steps, m.depth, (int)m.turn);
             Add(sb, spec.width, spec.going, spec.rise, spec.autoSteps ? 1 : 0, spec.targetRiser, (int)spec.style, spec.slabThickness,
                 spec.nosing, spec.nosingThickness, spec.uTurnGap, (int)st.colliderMode);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, st);
             var booleans = Booleans(st, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = st.GetComponent<MeshFilter>();
@@ -410,7 +481,7 @@ namespace BasicBuilder.EditorTools
             if (!force && UpToDate(mf.sharedMesh, st, sig, st.signature) && rampOk) return false;
 
             var mb = new MeshBuilder();
-            StairMesher.Build(mb, spec);
+            StairMesher.Build(mb, spec, spec.style == StairStyle.Ramp);
             Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs", Fields(st, "stepMaterial", "sideMaterial", "undersideMaterial"), booleans, 2);
             if (st.colliderMode == StairCollider.Ramp)
             {
@@ -482,7 +553,7 @@ namespace BasicBuilder.EditorTools
             Add(sb, spec.closed ? 1 : 0, spec.height, (int)spec.railShape, spec.railWidth, spec.railHeight, spec.bottomRail ? 1 : 0,
                 spec.bottomRailHeight, spec.postSize, spec.postSpacing, (int)spec.infill, (int)spec.balusterShape, spec.balusterSize,
                 spec.balusterGap, spec.panelThickness, spec.barCount, spec.going, rl.generateCollider ? 1 : 0);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, rl);
             var booleans = Booleans(rl, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = rl.GetComponent<MeshFilter>();
@@ -524,7 +595,7 @@ namespace BasicBuilder.EditorTools
             var sb = new StringBuilder("O");
             foreach (var p in r.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, (int)spec.type, spec.pitch, spec.overhang, spec.thickness, spec.gableThickness, spec.turn ? 1 : 0, spec.fillGables ? 1 : 0, r.generateCollider ? 1 : 0);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, r);
             var booleans = Booleans(r, CutterTargets.Roofs, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = r.GetComponent<MeshFilter>();
@@ -576,7 +647,7 @@ namespace BasicBuilder.EditorTools
             Add(sb, sc.x, sc.y, ec.x, ec.y);
             foreach (var n in section) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0);
             foreach (var c in cuts) Add(sb, c.Item1, c.Item2);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, md);
             var booleans = Booleans(md, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = md.GetComponent<MeshFilter>();
@@ -630,7 +701,7 @@ namespace BasicBuilder.EditorTools
             var sb = new StringBuilder("D");
             Add(sb, (int)spec.shape, spec.door ? 1 : 0, spec.x0, spec.x1, spec.y0, spec.y1, spec.rise, spec.quarterSegments, (int)spec.style, spec.frameWidth,
                 spec.frameDepth, spec.z, spec.barWidth, spec.glass, spec.leaf, spec.columns, spec.rows);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, m);
             var booleans = Booleans(m, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = m.GetComponent<MeshFilter>();
@@ -678,7 +749,7 @@ namespace BasicBuilder.EditorTools
             var sb = new StringBuilder("P");
             Add(sb, spec.columnRadius, spec.radius, spec.turn, spec.rise, spec.targetRiser, spec.thickness, spec.railingHeight,
                 spec.clockwise ? 1 : 0, spec.column ? 1 : 0, spec.railing ? 1 : 0, st.generateCollider ? 1 : 0);
-            AddCommon(sb, mats);
+            AddCommon(sb, mats, st);
             var booleans = Booleans(st, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = st.GetComponent<MeshFilter>();
@@ -802,19 +873,29 @@ namespace BasicBuilder.EditorTools
             sb.Append(';');
         }
 
-        static void AddCommon(StringBuilder sb, Material[] mats)
+        /// <summary>A material's texture mapping on this part: its tiling, adjusted by the part's <see cref="BuilderUv"/>.</summary>
+        internal static SurfaceUv UvFor(Material m, Component part)
+        {
+            var map = SurfaceUv.For(m);
+            if (part == null || !part.TryGetComponent<BuilderUv>(out var uv) || !uv.enabled) return map;
+            var k = new Vector2(Mathf.Max(1e-3f, Mathf.Abs(uv.scale.x)), Mathf.Max(1e-3f, Mathf.Abs(uv.scale.y)));
+            var tile = Vector2.Scale(map.tileSize, k);
+            return new SurfaceUv(tile, map.rotation + uv.rotation, map.offset + new Vector2(uv.offset.x / tile.x, uv.offset.y / tile.y), map.textureSize);
+        }
+
+        static void AddCommon(StringBuilder sb, Material[] mats, Component part)
         {
             var s = BuilderSettings.instance;
             foreach (var m in mats)
             {
-                var map = SurfaceUv.For(m);
+                var map = UvFor(m, part);
                 // asset ids, not instance ids: those change between sessions and would rebuild every wall on load
                 if (m != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(m, out string guid, out long local)) sb.Append(guid).Append('/').Append(local);
                 else sb.Append(m != null ? m.name : "-");
                 sb.Append(':');
                 Add(sb, map.tileSize.x, map.tileSize.y, map.rotation, map.offset.x, map.offset.y);
             }
-            sb.Append(s.lightmapUvs ? "L" : "-");
+            sb.Append(s.lightmapUvs ? "L" : "-").Append((int)s.colliders);
         }
 
         /// <summary>
@@ -921,7 +1002,7 @@ namespace BasicBuilder.EditorTools
             }
             mb.RemapSubmeshes(map, distinct.Count);
             var surfaces = new List<SurfaceUv>();
-            foreach (var m in distinct) surfaces.Add(SurfaceUv.For(m));
+            foreach (var m in distinct) surfaces.Add(UvFor(m, part));
 
             var mf = part.GetComponent<MeshFilter>();
             var mesh = Owns(mf.sharedMesh, part) ? mf.sharedMesh : null;
@@ -952,12 +1033,14 @@ namespace BasicBuilder.EditorTools
             if (!same) r.sharedMaterials = distinct.ToArray();
 
             var mc = part.GetComponent<MeshCollider>();
-            if (collider)
+            var mode = BuilderSettings.instance.colliders;
+            if (collider && (mode == ColliderMode.Mesh || mode == ColliderMode.Boxes && !(part is BuilderWall)))
             {
                 if (mc == null) mc = part.gameObject.AddComponent<MeshCollider>();
                 mc.sharedMesh = null;
                 mc.sharedMesh = mesh;
             }
+            else if (mc != null && mc.sharedMesh == mesh) Object.DestroyImmediate(mc); // our collider, no longer wanted
             if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
         }
 

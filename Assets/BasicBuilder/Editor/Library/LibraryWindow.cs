@@ -10,7 +10,7 @@ namespace BasicBuilder.EditorTools
     /// </summary>
     internal sealed class LibraryWindow : EditorWindow
     {
-        static readonly string[] Tabs = { "Windows & Doors", "Materials" };
+        static readonly string[] Tabs = { "Windows & Doors", "Materials", "My Presets" };
         int tab;
         string category = "All";
         Vector2 scroll;
@@ -22,6 +22,8 @@ namespace BasicBuilder.EditorTools
 
         void OnGUI()
         {
+            tab = GUILayout.Toolbar(tab, Tabs, GUILayout.Height(26));
+            if (tab == 2) { Presets(); return; }
             if (!Library.Installed)
             {
                 EditorGUILayout.Space(10);
@@ -30,7 +32,6 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button("Install Library", GUILayout.Height(32))) Library.Install();
                 return;
             }
-            tab = GUILayout.Toolbar(tab, Tabs, GUILayout.Height(26));
             var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Floor", "Wall", "Roof", "Openings" };
             if (!cats.Contains(category)) category = "All";
             category = cats[GUILayout.Toolbar(System.Array.IndexOf(cats, category), cats, EditorStyles.miniButton)];
@@ -42,9 +43,36 @@ namespace BasicBuilder.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button(new GUIContent("Update Library", "Makes the textures, materials, prefabs and icons again (your changes to them are replaced)."), EditorStyles.miniButton))
+                if (GUILayout.Button(new GUIContent("Update Library", "Makes the textures, materials, prefabs and icons again (your changes to them are replaced)."), EditorStyles.miniButton)
+                    && EditorUtility.DisplayDialog("Update Library", $"Make every texture, material, window and door in '{Library.Folder}' again?\n\nChanges you made to them are replaced. Copy the ones you changed first.", "Update", "Cancel"))
                     Library.Install();
             }
+        }
+
+        void OnSelectionChange() => Repaint();
+
+        /// <summary>Your presets of Basic Builder parts: apply one to the selected parts (their shape stays).</summary>
+        void Presets()
+        {
+            var part = PresetOps.PartOf(Selection.activeGameObject);
+            using (new EditorGUI.DisabledScope(part == null))
+                if (GUILayout.Button(part != null ? $"Save Selected {ObjectNames.NicifyVariableName(part.GetType().Name.Replace("Builder", ""))} As Preset" : "Select a part to save it as a preset"))
+                    EditorGUIUtility.PingObject(PresetOps.Save(part, part.name));
+            EditorGUILayout.LabelField("Applying a preset copies the settings, not the part's corners.", EditorStyles.centeredGreyMiniLabel);
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            var list = PresetOps.All();
+            if (list.Count == 0) EditorGUILayout.HelpBox("No presets yet. Save one from a selected part, or with the preset button in a part's header.", MessageType.None);
+            foreach (var p in list)
+                using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
+                {
+                    if (GUILayout.Button(p.name, EditorStyles.label)) EditorGUIUtility.PingObject(p);
+                    GUILayout.Label(p.GetTargetTypeName().Replace("Builder", ""), EditorStyles.miniLabel, GUILayout.Width(90));
+                    var targets = Selection.gameObjects.Select(PresetOps.PartOf).Where(c => PresetOps.Fits(p, c)).ToArray();
+                    using (new EditorGUI.DisabledScope(targets.Length == 0))
+                        if (GUILayout.Button(new GUIContent("Apply", "Apply to the selected parts of this kind."), GUILayout.Width(56)))
+                            foreach (var t in targets) PresetOps.Apply(p, t);
+                }
+            EditorGUILayout.EndScrollView();
         }
 
         void Openings()

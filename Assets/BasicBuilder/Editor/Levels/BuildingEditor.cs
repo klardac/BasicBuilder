@@ -29,7 +29,7 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label("Height", EditorStyles.miniLabel, GUILayout.Width(56));
                 GUILayout.Label("Slab", EditorStyles.miniLabel, GUILayout.Width(48));
                 GUILayout.Label("Floor at", EditorStyles.miniLabel, GUILayout.Width(64));
-                GUILayout.Space(48);
+                GUILayout.Space(48 + 76);
             }
             for (int i = levels.Count - 1; i >= 0; i--)
             {
@@ -63,6 +63,17 @@ namespace BasicBuilder.EditorTools
                             LevelOps.Restack(b);
                         }
                     }
+                    bool hidden = LevelOps.IsHidden(l), locked = LevelOps.IsLocked(l), ghost = LevelOps.IsGhost(l);
+                    var eye = EditorGUIUtility.IconContent(hidden ? "scenevis_hidden_hover" : "scenevis_visible_hover").image;
+                    if (GUILayout.Button(new GUIContent(eye, hidden ? "Hidden in the Scene view: click to show" : "Click to hide in the Scene view"),
+                            EditorStyles.miniButtonLeft, GUILayout.Width(26), GUILayout.Height(18))) LevelOps.SetHidden(l, !hidden);
+                    if (GUILayout.Toggle(ghost, new GUIContent("G", "Ghost: hidden, its walls and floors drawn as outlines"), EditorStyles.miniButtonMid, GUILayout.Width(22)) != ghost)
+                    {
+                        if (ghost) LevelOps.SetHidden(l, false);
+                        else LevelOps.SetGhost(l, true);
+                    }
+                    if (GUILayout.Toggle(locked, new GUIContent("L", "Locked: parts cannot be picked in the Scene view"), EditorStyles.miniButtonRight, GUILayout.Width(22)) != locked)
+                        LevelOps.SetLocked(l, !locked);
                     if (GUILayout.Button("Select", EditorStyles.miniButton, GUILayout.Width(48))) Selection.activeGameObject = l.gameObject;
                 }
             }

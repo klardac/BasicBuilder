@@ -42,3 +42,6 @@ crashlytics-build.properties
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# presentation slides (made by the renderer, kept out of the repo)
+/[Pp]resentation/

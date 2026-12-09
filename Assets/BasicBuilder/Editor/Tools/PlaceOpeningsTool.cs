@@ -185,12 +185,18 @@ namespace BasicBuilder.EditorTools
         static void Pose(Hover hv, out float s, out float v0, out float w, out float h)
         {
             Settings(out var kind, out _, out w, out h);
-            s = hv.s;
-            if (Step > 0f) s = Mathf.Round(s / Step) * Step;
-            float L = hv.info.path.Length;
-            if (!hv.info.path.closed) s = Mathf.Clamp(s, w * 0.5f + 0.03f, Mathf.Max(w * 0.5f + 0.03f, L - w * 0.5f - 0.03f));
             var preset = Style == null && Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
             float sill = Style != null ? Style.sillHeight : preset != null ? preset.placeHeight : Sill;
+            Pose(hv, kind, w, h, sill, Step, out s, out v0);
+        }
+
+        /// <summary>Where an opening goes on the wall under the mouse (also for openings dropped onto walls).</summary>
+        internal static void Pose(Hover hv, OpeningKind kind, float w, float h, float sill, float step, out float s, out float v0)
+        {
+            s = hv.s;
+            if (step > 0f) s = Mathf.Round(s / step) * step;
+            float L = hv.info.path.Length;
+            if (!hv.info.path.closed) s = Mathf.Clamp(s, w * 0.5f + 0.03f, Mathf.Max(w * 0.5f + 0.03f, L - w * 0.5f - 0.03f));
             v0 = kind == OpeningKind.Door ? hv.info.Bottom : kind == OpeningKind.Window ? hv.info.Bottom + sill : hv.y - h * 0.5f;
         }
 
@@ -216,6 +222,7 @@ namespace BasicBuilder.EditorTools
             var wall = hv.wall;
             var style = Style;
             var prefab = style != null ? (style.model == StyleModel.Prefab ? style.prefab : null) : Prefab;
+            if (style == null && prefab != null && prefab.GetComponent<BuilderOpening>() != null) { PlacePrefab(prefab, hv, s, v0); return; }
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             GameObject go;
@@ -253,6 +260,29 @@ namespace BasicBuilder.EditorTools
             Undo.SetCurrentGroupName("Place Opening");
             Undo.CollapseUndoOperations(group);
             Selection.activeGameObject = go;
+        }
+
+        /// <summary>A ready opening prefab (a window or door with its <see cref="BuilderOpening"/>) on the wall. One undo step.</summary>
+        internal static GameObject PlacePrefab(GameObject prefab, Hover hv, float s, float v0)
+        {
+            var wall = hv.wall;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, wall.gameObject.scene);
+            Undo.RegisterCreatedObjectUndo(go, "Place Opening");
+            OpeningOps.DisableBasicCutter(go);
+            Undo.SetTransformParent(go.transform, wall.transform, "Place Opening");
+            var o = go.GetComponent<BuilderOpening>();
+            Undo.RecordObject(o, "Place Opening");
+            o.faceBack = hv.side < 0;
+            go.transform.position = wall.transform.TransformPoint(hv.info.path.Position(s, hv.info.spec.offset, v0 - o.holeOffset.y));
+            BuilderSystem.Refresh(wall);
+            var model = go.GetComponent<BuilderOpeningModel>();
+            if (model != null) BuilderSystem.Refresh(model, true);
+            Undo.SetCurrentGroupName("Place " + prefab.name);
+            Undo.CollapseUndoOperations(group);
+            Selection.activeGameObject = go;
+            return go;
         }
     }
 }

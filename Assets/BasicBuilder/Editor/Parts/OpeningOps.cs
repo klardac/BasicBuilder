@@ -46,10 +46,27 @@ namespace BasicBuilder.EditorTools
             return pts;
         }
 
-        /// <summary>Sizes the hole to the model under the opening (its renderers' bounds, seen from the front).</summary>
+        /// <summary>
+        /// Sizes the hole to the model under the opening: its <see cref="BuilderOpeningFrame"/> if it has one, else its
+        /// renderers' bounds seen from the front. A frame set to scale to the hole leaves the hole as it is.
+        /// </summary>
         public static void FitToModel(BuilderOpening o)
         {
             var t = o.transform;
+            var frame = o.GetComponentInChildren<BuilderOpeningFrame>();
+            if (frame != null)
+            {
+                if (frame.scaleToHole) { FitModelToHole(o); return; }
+                var ft = frame.transform;
+                Vector3 bl = t.InverseTransformPoint(ft.TransformPoint(new Vector3(-frame.size.x * 0.5f, 0f, 0f)));
+                Vector3 tr = t.InverseTransformPoint(ft.TransformPoint(new Vector3(frame.size.x * 0.5f, frame.size.y, 0f)));
+                Undo.RecordObject(o, "Fit Opening To Model");
+                o.width = Mathf.Max(0.05f, Mathf.Abs(tr.x - bl.x));
+                o.height = Mathf.Max(0.05f, Mathf.Abs(tr.y - bl.y));
+                o.holeOffset = new Vector2((bl.x + tr.x) * 0.5f, Mathf.Min(bl.y, tr.y));
+                BuilderSystem.MarkDirty();
+                return;
+            }
             bool any = false;
             Bounds b = default;
             foreach (var r in o.GetComponentsInChildren<Renderer>())
@@ -76,6 +93,28 @@ namespace BasicBuilder.EditorTools
             o.height = Mathf.Max(0.05f, b.size.y);
             o.holeOffset = new Vector2(b.center.x, b.min.y);
             BuilderSystem.MarkDirty();
+        }
+
+        /// <summary>
+        /// A frame set to scale to the hole: the model is scaled and moved so its frame is the hole (run with every
+        /// wall rebuild, so it follows the hole's size). Only the frame's own object changes, never the opening's.
+        /// </summary>
+        public static void FitModelToHole(BuilderOpening o)
+        {
+            var frame = o.GetComponentInChildren<BuilderOpeningFrame>();
+            if (frame == null || !frame.scaleToHole || frame.transform == o.transform || frame.size.x <= 0f || frame.size.y <= 0f) return;
+            var ft = frame.transform;
+            var parent = ft.parent;
+            // the hole's size and bottom middle in the frame's parent space
+            Vector3 a = parent.InverseTransformPoint(o.transform.TransformPoint(new Vector3(o.holeOffset.x - o.width * 0.5f, o.holeOffset.y, 0f)));
+            Vector3 c = parent.InverseTransformPoint(o.transform.TransformPoint(new Vector3(o.holeOffset.x + o.width * 0.5f, o.holeOffset.y + o.height, 0f)));
+            var scale = new Vector3(Mathf.Abs(c.x - a.x) / frame.size.x, Mathf.Abs(c.y - a.y) / frame.size.y, ft.localScale.z);
+            var pos = new Vector3((a.x + c.x) * 0.5f, Mathf.Min(a.y, c.y), ft.localPosition.z);
+            if ((ft.localScale - scale).sqrMagnitude < 1e-10f && (ft.localPosition - pos).sqrMagnitude < 1e-10f) return;
+            // derived from the hole like a mesh, so not an undo step of its own (undoing the hole brings it back)
+            ft.localScale = scale;
+            ft.localPosition = pos;
+            EditorUtility.SetDirty(ft);
         }
 
         public static void Flip(BuilderOpening o)

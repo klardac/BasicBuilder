@@ -28,6 +28,21 @@ namespace BasicBuilder.EditorTools
                 Prop("rise", "Rise (m)");
             var style = serializedObject.FindProperty("style");
             EditorGUILayout.PropertyField(style);
+            if (style.enumValueIndex == (int)StairStyle.Ramp && targets.Length == 1)
+            {
+                var st = (BuilderStairs)target;
+                float riser = StairMesher.Plan(BuilderSystem.Describe(st)).riser, slope = riser / Mathf.Max(0.01f, st.going);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.HelpBox($"Slope {slope * 100f:0.#}% (1:{1f / Mathf.Max(1e-4f, slope):0.#}). The length per step (Going) sets it.", slope > 1f / 12f + 1e-4f ? MessageType.Warning : MessageType.None);
+                    if (GUILayout.Button(new GUIContent("Make It 1:12", "A wheelchair ramp's usual slope: the going becomes 12 risers long."), GUILayout.Width(90), GUILayout.Height(38)))
+                    {
+                        Undo.RecordObject(st, "Ramp Slope");
+                        st.going = riser * 12f;
+                        BuilderSystem.MarkDirty();
+                    }
+                }
+            }
             Prop("stepMaterial", "Material");
             if (InspectorUI.Advanced("Stairs"))
                 using (new EditorGUI.IndentLevelScope())

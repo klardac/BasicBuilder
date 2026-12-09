@@ -5,6 +5,17 @@ using UnityEngine;
 
 namespace BasicBuilder.EditorTools
 {
+    /// <summary>What colliders the parts get.</summary>
+    internal enum ColliderMode
+    {
+        /// <summary>A mesh collider of the part's mesh.</summary>
+        Mesh = 0,
+        /// <summary>Box colliders: cheaper, and smooth for characters. Walls only; other parts keep their mesh.</summary>
+        Boxes = 1,
+        /// <summary>No colliders.</summary>
+        None = 2,
+    }
+
     /// <summary>How a surface rule decides the size of one texture tile in the world.</summary>
     internal enum TileSizeMode
     {
@@ -76,6 +87,9 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Generate lightmap UVs (UV2) for builder meshes.")]
         public bool lightmapUvs = true;
 
+        [Tooltip("Colliders of the parts that make one: their mesh, boxes (walls; the other parts keep their mesh), or none.")]
+        public ColliderMode colliders = ColliderMode.Mesh;
+
         [Tooltip("Show lengths in the Scene view in centimetres instead of metres.")]
         public bool centimetres;
 
@@ -129,6 +143,7 @@ namespace BasicBuilder.EditorTools
                     float tile = s.defaultTextureSize / Mathf.Max(1f, s.texelDensity);
                     EditorGUILayout.HelpBox($"A {s.defaultTextureSize} px texture covers {tile:0.##} m at {s.texelDensity:0} px/m.", MessageType.None);
                     Field("lightmapUvs", "Lightmap UVs");
+                    Field("colliders", "Colliders");
                     Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();

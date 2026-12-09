@@ -30,6 +30,7 @@ namespace BasicBuilder.EditorTools
                     Prop("backMaterial", "Back");
                     Prop("edgeMaterial", "Top / Ends");
                     Prop("jambMaterial", "Openings");
+                    Prop("zones", "Material Zones");
                     Prop("generateCollider", "Mesh Collider");
                     Prop("points", "Corners");
                 }
@@ -117,6 +118,8 @@ namespace BasicBuilder.EditorTools
     [CustomEditor(typeof(BuilderFloor)), CanEditMultipleObjects]
     internal sealed class BuilderFloorEditor : Editor
     {
+        static Material roomPaint;
+
         static readonly Color HandleColor = new Color(0.3f, 0.75f, 1f, 1f);
 
         public override void OnInspectorGUI()
@@ -157,6 +160,19 @@ namespace BasicBuilder.EditorTools
                 foreach (var t in targets) Selection.activeGameObject = PartOps.AddFloorHole((BuilderFloor)t).gameObject;
             if (GUILayout.Button("Add Railing Along The Edge"))
                 foreach (var t in targets) Selection.activeGameObject = RailingOps.AlongFloor((BuilderFloor)t).gameObject;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                roomPaint = (Material)EditorGUILayout.ObjectField(roomPaint, typeof(Material), false);
+                using (new EditorGUI.DisabledScope(roomPaint == null))
+                    if (GUILayout.Button(new GUIContent("Paint The Room's Walls", "Every wall face around this floor's room gets the material (zones on the walls).")))
+                        foreach (var t in targets)
+                        {
+                            var f = (BuilderFloor)t;
+                            var level = f.GetComponentInParent<BuildingLevel>();
+                            if (level == null || RoomOps.PaintRoom(level, RoomOps.PointIn(f), roomPaint) == 0)
+                                Debug.LogWarning($"[Basic Builder] '{f.name}' is not inside a room closed by walls on its level.", f);
+                        }
+            }
             if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 

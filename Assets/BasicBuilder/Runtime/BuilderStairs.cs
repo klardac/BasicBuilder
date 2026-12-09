@@ -34,6 +34,8 @@ namespace BasicBuilder
         Solid = 0,
         /// <summary>A slab of even thickness under the steps (concrete stairs).</summary>
         Slab = 1,
+        /// <summary>A ramp: each flight one slope (its riser over its going), the landings flat.</summary>
+        Ramp = 2,
     }
 
     /// <summary>One module of a staircase: a flight of steps or a landing.</summary>

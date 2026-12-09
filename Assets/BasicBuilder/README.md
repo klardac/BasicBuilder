@@ -1,4 +1,4 @@
-# Basic Builder 2.2.0
+# Basic Builder 2.6.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -139,6 +139,22 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## 2.6 eklemeleri
+
+- **Duvar birleşimleri:** Farklı kalınlıktaki duvarlar L köşede dış ve iç köşeden kesilir. Bir noktada 3+ duvar
+  bitince (Y, X) her biri komşularının arasından kesilir, ortası doldurulur. Çok dar V'de uçlar dik kalır.
+- **Bake kontrolü:** Bake'ten önce üst üste binen yüzler, açık kenarlar ve bozuk üçgenler listelenir.
+- **Katlar:** Binanın inspector'ında her kat için göz (gizle), G (soluk: gizli, çizgiyle çizilir) ve L (kilit).
+- **Presetler:** Library > My Presets: seçili parçayı preset olarak kaydet, seçili parçalara uygula (köşeler
+  kopyalanmaz). Bileşen başlığındaki Unity preset düğmesi de çalışır.
+- **Doku döşemesi:** Parçaya **Texture Tiling (UV)** bileşeni ekle: ölçek, dönüş, kaydırma.
+- **Kendi pencere/kapı modelin:** Modele **Opening Frame** ekle (konumu kasanın alt ortası, Size dış ölçüsü).
+  Fit To Model deliği kasaya uydurur; Scale To Hole açıksa model deliğe ölçeklenir ve onu izler. Script'ler bozulmaz.
+- **Materyal bölgeleri:** Duvar > Advanced > Material Zones: yüzün bir kısmına başka materyal. Döşemede
+  **Paint The Room's Walls**: odanın bütün duvar yüzleri tek tıkla boyanır.
+- **Rampa:** Merdiven Style = Ramp (her kol tek eğim). Eğim inspector'da görünür; **Make It 1:12** düğmesi.
+- **Collider:** Settings > Colliders: Mesh, Boxes (duvarlar açıklıkların etrafında box collider'larla) ya da None.
 
 ## Kütüphane (hazır materyaller, pencere ve kapılar)
 

@@ -50,13 +50,8 @@ namespace BasicBuilder.EditorTools
             view.Repaint();
         }
 
-        static void Pose(BuilderOpening o, PlaceOpeningsTool.Hover hv, out float s, out float v0)
-        {
-            float w = o.width, h = o.height, L = hv.info.path.Length;
-            s = hv.s;
-            if (!hv.info.path.closed) s = Mathf.Clamp(s, w * 0.5f + 0.03f, Mathf.Max(w * 0.5f + 0.03f, L - w * 0.5f - 0.03f));
-            v0 = o.kind == OpeningKind.Door ? hv.info.Bottom : o.kind == OpeningKind.Window ? hv.info.Bottom + o.placeHeight : hv.y - h * 0.5f;
-        }
+        static void Pose(BuilderOpening o, PlaceOpeningsTool.Hover hv, out float s, out float v0) =>
+            PlaceOpeningsTool.Pose(hv, o.kind, o.width, o.height, o.placeHeight, 0f, out s, out v0);
 
         static void Outline(BuilderOpening o, PlaceOpeningsTool.Hover hv, float s, float v0)
         {
@@ -76,25 +71,8 @@ namespace BasicBuilder.EditorTools
 
         internal static GameObject Place(GameObject prefab, PlaceOpeningsTool.Hover hv)
         {
-            var src = prefab.GetComponent<BuilderOpening>();
-            Pose(src, hv, out float s, out float v0);
-            var wall = hv.wall;
-            Undo.IncrementCurrentGroup();
-            int group = Undo.GetCurrentGroup();
-            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, wall.gameObject.scene);
-            Undo.RegisterCreatedObjectUndo(go, "Place Opening");
-            Undo.SetTransformParent(go.transform, wall.transform, "Place Opening");
-            var o = go.GetComponent<BuilderOpening>();
-            Undo.RecordObject(o, "Place Opening");
-            o.faceBack = hv.side < 0;
-            go.transform.position = wall.transform.TransformPoint(hv.info.path.Position(s, hv.info.spec.offset, v0 - o.holeOffset.y));
-            BuilderSystem.Refresh(wall);
-            var model = go.GetComponent<BuilderOpeningModel>();
-            if (model != null) BuilderSystem.Refresh(model, true);
-            Undo.SetCurrentGroupName("Place " + prefab.name);
-            Undo.CollapseUndoOperations(group);
-            Selection.activeGameObject = go;
-            return go;
+            Pose(prefab.GetComponent<BuilderOpening>(), hv, out float s, out float v0);
+            return PlaceOpeningsTool.PlacePrefab(prefab, hv, s, v0);
         }
     }
 }

@@ -43,6 +43,10 @@ namespace BasicBuilder.EditorTools
         /// <summary>Direction (plan) the wall's start / end is cut along, where it joins another wall; null = square.</summary>
         public Vector2? startCap, endCap;
         public readonly List<OpeningSpec> openings = new List<OpeningSpec>();
+        /// <summary>Material zones on the faces: side (+1 front, -1 back), from and to along the wall, slot.</summary>
+        public readonly List<(int side, float s0, float s1, int slot)> zones = new List<(int, float, float, int)>();
+        /// <summary>Joint hubs this wall fills (where three or more walls meet): outlines in plan.</summary>
+        public readonly List<List<Vector2>> hubs = new List<List<Vector2>>();
     }
 
     /// <summary>
@@ -160,6 +164,7 @@ namespace BasicBuilder.EditorTools
 
             // grid lines
             var us = new List<float>(path.stations);
+            foreach (var z in spec.zones) { us.Add(Mathf.Clamp(z.s0, 0f, L)); us.Add(Mathf.Clamp(z.s1, 0f, L)); }
             var vs = new List<float> { bottom, top };
             foreach (var h in holes)
             {
@@ -177,7 +182,7 @@ namespace BasicBuilder.EditorTools
             us = SortUnique(us);
             vs = SortUnique(vs);
 
-            var ctx = new Ctx { mb = mb, path = path, t = t, top = top, bottom = bottom, xF = xF, xB = xB, offset = spec.offset };
+            var ctx = new Ctx { mb = mb, path = path, t = t, top = top, bottom = bottom, xF = xF, xB = xB, offset = spec.offset, zones = spec.zones };
 
             // front and back faces
             foreach (int side in new[] { 1, -1 })
@@ -224,6 +229,13 @@ namespace BasicBuilder.EditorTools
             foreach (var h in holes) Jambs(ctx, h, us, vs);
             foreach (var h in holes) TrimAndSill(ctx, h, res);
             foreach (var h in holes) res.built.Add(h.spec);
+            // the hub where three or more walls meet: its top and bottom (its sides are the walls' ends)
+            foreach (var hub in spec.hubs)
+            {
+                if (hub.Count < 3) continue;
+                PlanarFill.Add(mb, hub.ConvertAll(q => new Vector3(q.x, top, q.y)), Vector3.up, UvFrame.Planar(Vector3.up), SlotEdge);
+                PlanarFill.Add(mb, hub.ConvertAll(q => new Vector3(q.x, bottom, q.y)), Vector3.down, UvFrame.Planar(Vector3.down), SlotEdge);
+            }
             return res;
         }
 
@@ -408,7 +420,16 @@ namespace BasicBuilder.EditorTools
 
             public float SideX(int side) => side > 0 ? xF : xB;
             public float SideV(int side, float v) => side > 0 ? v : 2f * top + t - v;
-            public int Slot(int side) => side > 0 ? SlotFront : SlotBack;
+            public List<(int side, float s0, float s1, int slot)> zones;
+
+            /// <summary>The face's slot at this distance along the wall (a zone's, else the side's own).</summary>
+            public int Slot(int side, float s = float.NaN)
+            {
+                if (zones != null && !float.IsNaN(s))
+                    for (int i = zones.Count - 1; i >= 0; i--)
+                        if (zones[i].side == side && s > zones[i].s0 && s < zones[i].s1) return zones[i].slot;
+                return side > 0 ? SlotFront : SlotBack;
+            }
         }
 
         /// <summary>Front or back face: polygons in (station, height) turned into quads on the wall.</summary>
@@ -442,12 +463,12 @@ namespace BasicBuilder.EditorTools
 
             public void Fill(List<Vector2> poly, int slot = -1)
             {
-                if (slot < 0) slot = c.Slot(side);
                 var pts = Clean(poly);
                 if (pts.Count < 3) return;
                 Vector2 centroid = Vector2.zero;
                 foreach (var p in pts) centroid += p;
                 centroid /= pts.Count;
+                if (slot < 0) slot = c.Slot(side, centroid.x);
                 int piece = c.path.Piece(centroid.x);
                 FillConvex(pts, out var quads, out var tris);
                 for (int i = 0; i < quads.Count; i += 4)

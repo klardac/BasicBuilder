@@ -54,6 +54,7 @@ namespace BasicBuilder.Tests
                     Debug.Log($"[Pres] cut target {t.name}: mesh {t.GetComponent<MeshFilter>().sharedMesh.name} tris {t.GetComponent<MeshFilter>().sharedMesh.triangles.Length / 3} openings {t.GetComponentsInChildren<BuilderOpening>().Length}");
             }
             foreach (var s in stages) AddWires(s);
+            foreach (var s in stages) AddHandles(s);
 
             Shot(0, "cover", new Vector3(-8.5f, 5.2f, -11f), new Vector3(4.8f, 2.6f, 3f), 40f);
             Shot(0, "hero_side", new Vector3(16f, 3.5f, -7f), new Vector3(4f, 2.8f, 3f), 40f);
@@ -65,6 +66,8 @@ namespace BasicBuilder.Tests
 
             Shot(1, "walls", new Vector3(-2.5f, 7.5f, -5f), new Vector3(3.3f, 0.8f, 2.6f), 42f);
             Shot(1, "walls_wire", new Vector3(-2.5f, 7.5f, -5f), new Vector3(3.3f, 0.8f, 2.6f), 42f, true);
+            Shot(1, "edit_walls", new Vector3(-2.5f, 7.5f, -5f), new Vector3(3.3f, 0.8f, 2.6f), 42f, false, false, false, true);
+            Shot(7, "edit_roofs", new Vector3(13.2f, 6.2f, -5.5f), new Vector3(13.2f, 2.6f, 1.5f), 45f, false, false, false, true);
             Shot(2, "openings", new Vector3(-2.5f, 2.2f, -8.5f), new Vector3(5.7f, 1.4f, 0f), 42f);
             Shot(2, "openings_wire", new Vector3(-2.5f, 2.2f, -8.5f), new Vector3(5.7f, 1.4f, 0f), 42f, true);
             Shot(2, "quads_closeup", new Vector3(3.1f, 1.9f, -3.2f), new Vector3(4.6f, 1.6f, 0f), 45f, true);
@@ -427,7 +430,6 @@ namespace BasicBuilder.Tests
             RenderSettings.ambientSkyColor = new Color(0.62f, 0.66f, 0.74f);
             RenderSettings.ambientEquatorColor = new Color(0.5f, 0.5f, 0.52f);
             RenderSettings.ambientGroundColor = new Color(0.32f, 0.3f, 0.28f);
-            QualitySettings.shadowDistance = 60f;
 
             brick = Mat("Brick", Bricks(), Color.white, 0.1f);
             plaster = Mat("Plaster", Noise(new Color(0.9f, 0.89f, 0.86f), 0.035f), Color.white, 0.05f);
@@ -641,7 +643,46 @@ namespace BasicBuilder.Tests
             return go;
         }
 
-        static void Shot(int stage, string name, Vector3 pos, Vector3 target, float fov, bool wire = false, bool ghosts = false, bool uncut = false)
+        static readonly Dictionary<GameObject, GameObject> handles = new Dictionary<GameObject, GameObject>();
+
+        /// <summary>The Scene view's editing handles, drawn as markers: corners (orange) and edge middles (white).</summary>
+        static void AddHandles(GameObject stage)
+        {
+            var root = new GameObject("~handles");
+            root.transform.SetParent(stage.transform, false);
+            var unlit = Shader.Find("Universal Render Pipeline/Unlit") ?? Shader.Find("Unlit/Color");
+            var corner = new Material(unlit); SetColor(corner, new Color(1f, 0.5f, 0.12f));
+            var middle = new Material(unlit); SetColor(middle, new Color(0.95f, 0.95f, 0.95f));
+            void Marker(Vector3 p, bool isCorner)
+            {
+                var m = GameObject.CreatePrimitive(isCorner ? PrimitiveType.Sphere : PrimitiveType.Cube);
+                Object.DestroyImmediate(m.GetComponent<Collider>());
+                m.transform.SetParent(root.transform, false);
+                m.transform.position = p;
+                m.transform.localScale = Vector3.one * (isCorner ? 0.28f : 0.18f);
+                m.GetComponent<MeshRenderer>().sharedMaterial = isCorner ? corner : middle;
+            }
+            void Outline(Transform t, List<PlanPoint> pts, bool closed, float y)
+            {
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    Vector3 a = t.TransformPoint(new Vector3(pts[i].position.x, y, pts[i].position.y));
+                    Marker(a, true);
+                    if (i + 1 < pts.Count || closed)
+                    {
+                        var q = pts[(i + 1) % pts.Count].position;
+                        Marker((a + t.TransformPoint(new Vector3(q.x, y, q.y))) * 0.5f, false);
+                    }
+                }
+            }
+            foreach (var w in stage.GetComponentsInChildren<BuilderWall>()) Outline(w.transform, w.points, w.closed, BuilderSystem.Describe(w).Top + 0.05f);
+            foreach (var f in stage.GetComponentsInChildren<BuilderFloor>()) Outline(f.transform, f.points, true, f.topOffset + 0.05f);
+            foreach (var r in stage.GetComponentsInChildren<BuilderRoof>()) Outline(r.transform, r.points, true, 0.05f);
+            root.SetActive(false);
+            handles[stage] = root;
+        }
+
+        static void Shot(int stage, string name, Vector3 pos, Vector3 target, float fov, bool wire = false, bool ghosts = false, bool uncut = false, bool showHandles = false)
         {
             for (int i = 0; i < stages.Count; i++) stages[i].SetActive(i == stage);
             var s = stages[stage];
@@ -654,6 +695,7 @@ namespace BasicBuilder.Tests
                 foreach (var c in cutters) c.enabled = false;
                 BuilderSystem.RefreshAll();
             }
+            handles[s].SetActive(showHandles);
             var go = new GameObject("Presentation Camera");
             var cam = go.AddComponent<Camera>();
             cam.transform.position = s.transform.position + pos;

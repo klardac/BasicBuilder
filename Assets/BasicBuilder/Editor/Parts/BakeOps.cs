@@ -42,11 +42,40 @@ namespace BasicBuilder.EditorTools
                 EditorUtility.DisplayDialog("Bake", "The selection has no Basic Builder parts (walls, floors, columns, stairs, railings).", "OK");
                 return;
             }
+            if (!PassesChecks(parts)) return;
             if (!EditorUtility.DisplayDialog("Bake",
                     $"Bake {parts.Count} part(s)? Their meshes stay as they are now and can no longer be edited with Basic Builder.\n\n" +
                     "A bake cannot be undone: Ctrl+Z will not bring the settings back. Use Tools > Basic Builder > Bake... to merge meshes or save them as assets.",
                     "Bake", "Cancel")) return;
             Bake(roots);
+        }
+
+        /// <summary>The checks before a bake (faces over each other, open edges, degenerate triangles); false: do not bake now.</summary>
+        internal static bool PassesChecks(List<Component> parts)
+        {
+            var issues = BakeChecks.Run(parts);
+            if (issues.Count == 0) return true;
+            foreach (var i in issues) Debug.LogWarning("[Basic Builder] Bake check: " + i, i.part);
+            string list = string.Join("\n", issues.Take(8).Select(i => "• " + i)) + (issues.Count > 8 ? $"\n… and {issues.Count - 8} more (see the Console)" : "");
+            int choice = EditorUtility.DisplayDialogComplex("Bake checks", $"{issues.Count} problem(s) found:\n\n{list}", "Bake Anyway", "Cancel", "Show The First");
+            if (choice == 2)
+            {
+                Selection.activeObject = issues[0].part.gameObject;
+                SceneView.lastActiveSceneView?.LookAt(issues[0].at, SceneView.lastActiveSceneView.rotation, 2f);
+            }
+            return choice == 0;
+        }
+
+        /// <summary>The cutter touches a Basic Builder part that is still a part (not baked).</summary>
+        static bool CutsUnbaked(BuilderBooleanCutter c)
+        {
+            foreach (var p in Collect(c.gameObject.scene.GetRootGameObjects()))
+            {
+                var kind = p is BuilderWall ? CutterTargets.Walls : p is BuilderFloor ? CutterTargets.Floors : p is BuilderRoof ? CutterTargets.Roofs
+                    : p is BuilderCutTarget ? CutterTargets.ImportedMeshes : CutterTargets.OtherParts;
+                if (BooleanOps.Touching(BooleanOps.PartBounds(p), kind).Contains(c)) return true;
+            }
+            return false;
         }
 
         internal static List<Component> Collect(GameObject[] roots)
@@ -125,10 +154,11 @@ namespace BasicBuilder.EditorTools
                 Object.DestroyImmediate(p);
             }
             report.parts = parts.Count;
-            // the cutters under the baked roots have done their work (their cuts are in the baked meshes)
+            // the cutters under the baked roots have done their work (their cuts are in the baked meshes),
+            // unless they still cut a part that was not baked
             foreach (var r in roots.Where(r => r != null))
                 foreach (var c in r.GetComponentsInChildren<BuilderBooleanCutter>(true))
-                    if (c != null) Object.DestroyImmediate(c.gameObject);
+                    if (c != null && !CutsUnbaked(c)) Object.DestroyImmediate(c.gameObject);
 
             var results = new List<GameObject>(baked);
 
@@ -246,6 +276,7 @@ namespace BasicBuilder.EditorTools
 
         static void Run(GameObject[] roots, BakeOptions o)
         {
+            if (!BakeOps.PassesChecks(BakeOps.Collect(roots))) return;
             if (!EditorUtility.DisplayDialog("Bake", "Bake now? A bake cannot be undone: Ctrl+Z will not bring the settings back.", "Bake", "Cancel")) return;
             var r = BakeOps.Bake(roots, o);
             Debug.Log($"[Basic Builder] Baked {r.parts} part(s)" +

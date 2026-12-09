@@ -197,6 +197,36 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        // per level, in the Scene view only: hidden, locked (not pickable), ghost (hidden, drawn as an outline)
+
+        public static bool IsHidden(BuildingLevel l) => SceneVisibilityManager.instance.IsHidden(l.gameObject, true);
+
+        public static void SetHidden(BuildingLevel l, bool hidden)
+        {
+            if (hidden) SceneVisibilityManager.instance.Hide(l.gameObject, true);
+            else SceneVisibilityManager.instance.Show(l.gameObject, true);
+            if (!hidden) SetGhost(l, false);
+        }
+
+        public static bool IsLocked(BuildingLevel l) => SceneVisibilityManager.instance.IsPickingDisabled(l.gameObject, true);
+
+        public static void SetLocked(BuildingLevel l, bool locked)
+        {
+            if (locked) SceneVisibilityManager.instance.DisablePicking(l.gameObject, true);
+            else SceneVisibilityManager.instance.EnablePicking(l.gameObject, true);
+        }
+
+        static string GhostKey(BuildingLevel l) => "BasicBuilder.Ghost." + l.GetInstanceID();
+
+        public static bool IsGhost(BuildingLevel l) => SessionState.GetBool(GhostKey(l), false);
+
+        public static void SetGhost(BuildingLevel l, bool ghost)
+        {
+            SessionState.SetBool(GhostKey(l), ghost);
+            if (ghost) SceneVisibilityManager.instance.Hide(l.gameObject, true);
+            SceneView.RepaintAll();
+        }
+
         // ------------------------------------------------------------------ selection helpers
 
         /// <summary>The building of the selection, else the only building in the open scenes.</summary>

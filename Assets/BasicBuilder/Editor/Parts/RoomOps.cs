@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -137,6 +138,92 @@ namespace BasicBuilder.EditorTools
         }
 
         static float Angle(Vector2 d) => Mathf.Atan2(d.y, d.x);
+
+        /// <summary>
+        /// Gives every wall face around the room containing <paramref name="inRoom"/> (level plan) the material, as
+        /// material zones exactly as long as the room (a face shared with the next room keeps its other part). One undo
+        /// step. Returns how many faces were painted.
+        /// </summary>
+        public static int PaintRoom(BuildingLevel level, Vector2 inRoom, Material material)
+        {
+            var room = FindRooms(level).Where(r => Inside(inRoom, r)).OrderBy(r => Mathf.Abs(Area(r))).FirstOrDefault(); // the innermost room around the point
+            if (room == null) return 0;
+            int painted = 0;
+            var lt = level.transform;
+            foreach (var w in level.GetComponentsInChildren<BuilderWall>())
+            {
+                if (w.GetComponentInParent<BuildingLevel>() != level) continue;
+                var info = BuilderSystem.Describe(w);
+                var path = info.path;
+                float L = path.Length, y = (info.Bottom + info.Top) * 0.5f;
+                if (L < 1e-3f) continue;
+                foreach (int side in new[] { 1, -1 })
+                {
+                    float x = (side > 0 ? info.XFront : info.XBack) + side * 0.05f; // just off the face
+                    bool In(float s)
+                    {
+                        Vector3 p = lt.InverseTransformPoint(w.transform.TransformPoint(path.Position(Mathf.Clamp(s, 0f, L), x, y)));
+                        return Inside(new Vector2(p.x, p.z), room);
+                    }
+                    // runs of the face that look into the room, their ends found to the millimetre
+                    const float step = 0.05f;
+                    for (float s = 0f; s < L;)
+                    {
+                        if (!In(s)) { s += step; continue; }
+                        float a = s;
+                        while (s < L && In(s)) s += step;
+                        float b = Mathf.Min(s, L);
+                        float a0 = Mathf.Max(0f, a - step), b1 = b;
+                        for (int k = 0; k < 14; k++) { float m = (a0 + a) * 0.5f; if (In(m)) a = m; else a0 = m; }
+                        if (b < L) { float b0 = b - step; for (int k = 0; k < 14; k++) { float m = (b0 + b1) * 0.5f; if (In(m)) b0 = m; else b1 = m; } b = b0; }
+                        if (a <= step * 0.5f) a = 0f;
+                        if (b - a < 0.01f) continue;
+                        if (painted == 0) Undo.IncrementCurrentGroup();
+                        Undo.RecordObject(w, "Paint Room");
+                        w.zones.RemoveAll(z => z.back == (side < 0) && z.from < b && z.to > a && z.from >= a - 1e-3f && z.to <= b + 1e-3f);
+                        w.zones.Add(new MaterialZone { back = side < 0, from = a, to = b, material = material });
+                        painted++;
+                    }
+                }
+            }
+            if (painted > 0) { Undo.SetCurrentGroupName("Paint Room"); BuilderSystem.MarkDirty(); }
+            return painted;
+        }
+
+        /// <summary>A point inside the floor, in its level's plan.</summary>
+        public static Vector2 PointIn(BuilderFloor f)
+        {
+            var pts = f.points.Select(p => p.position).ToList();
+            var c = pts.Aggregate(Vector2.zero, (a, b) => a + b) / Mathf.Max(1, pts.Count);
+            if (!Inside(c, pts) && pts.Count >= 3)
+            {
+                // a bent outline: a little inside its first edge
+                Vector2 a = pts[0], b = pts[1], n = new Vector2(-(b - a).y, (b - a).x).normalized * 0.05f;
+                c = (a + b) * 0.5f + (Inside((a + b) * 0.5f + n, pts) ? n : -n);
+            }
+            var level = f.GetComponentInParent<BuildingLevel>();
+            Vector3 w = f.transform.TransformPoint(new Vector3(c.x, 0f, c.y));
+            Vector3 l = level != null ? level.transform.InverseTransformPoint(w) : w;
+            return new Vector2(l.x, l.z);
+        }
+
+        static float Area(List<Vector2> p)
+        {
+            float a = 0f;
+            for (int i = 0; i < p.Count; i++) a += p[i].x * p[(i + 1) % p.Count].y - p[(i + 1) % p.Count].x * p[i].y;
+            return a * 0.5f;
+        }
+
+        static bool Inside(Vector2 p, List<Vector2> poly)
+        {
+            bool inside = false;
+            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+            {
+                Vector2 a = poly[i], b = poly[j];
+                if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+            }
+            return inside;
+        }
 
         /// <summary>Adds a floor to every room of the level that has none. Returns how many were added.</summary>
         public static int AddFloors(BuildingLevel level)
