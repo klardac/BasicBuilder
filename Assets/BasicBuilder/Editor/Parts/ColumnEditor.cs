@@ -84,7 +84,7 @@ namespace BasicBuilder.EditorTools
                     else if (kind == ColumnSection.Round) Prop("sides", "Segments Around");
                     Prop("shaftSegments", "Bands");
                     Prop("capBottom", "Close Bottom");
-                    Prop("generateCollider", "Collider");
+                    Prop("colliderType", "Collider");
                     Prop("rings", "Rings");
                 }
             if (EditorGUI.EndChangeCheck())

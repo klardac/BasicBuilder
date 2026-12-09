@@ -13,6 +13,8 @@ namespace BasicBuilder.EditorTools
         public Vector3 tangent;
         /// <summary>The segment to the next node climbs a flight: the ground under it steps with the treads.</summary>
         public bool pitch;
+        /// <summary>The railing stops here and starts again at the next node (no rail between them).</summary>
+        public bool breakAfter;
     }
 
     /// <summary>Everything that shapes a railing, resolved (path from its corners or its stairs).</summary>
@@ -32,6 +34,13 @@ namespace BasicBuilder.EditorTools
         public int barCount = 4;
         /// <summary>Tread depth of the stairs the railing follows (for the ground under pitched segments).</summary>
         public float going;
+
+        public RailingSpec WithPath(List<RailNode> nodes)
+        {
+            var c = (RailingSpec)MemberwiseClone();
+            c.path = nodes;
+            return c;
+        }
     }
 
     /// <summary>
@@ -113,7 +122,17 @@ namespace BasicBuilder.EditorTools
                     continue;
                 }
                 float turnSide = m.turn == StairTurn.Right || m.turn == StairTurn.UTurnRight ? 1f : -1f;
-                if (sigma == turnSide) { landingBefore = false; continue; } // inner side: the rail cuts the corner
+                if (sigma == turnSide)
+                {
+                    // inner side: the rail cuts the corner; round a U turn it would fold back on itself, so the
+                    // flights get a railing each
+                    if ((m.turn == StairTurn.UTurnLeft || m.turn == StairTurn.UTurnRight) && l.Count > 0)
+                    {
+                        var last = l[l.Count - 1]; last.breakAfter = true; l[l.Count - 1] = last;
+                    }
+                    landingBefore = false;
+                    continue;
+                }
                 // outer side: around the landing's far corners
                 Add(pl.Point(0f, across, y));
                 Add(pl.Point(pl.length - inset, across, y));
@@ -193,8 +212,10 @@ namespace BasicBuilder.EditorTools
             }
         }
 
-        /// <summary>Sweep frames for a 3D base line, lifted by <paramref name="lift"/>: profiles stay square to the line and upright.</summary>
-        static List<SweepFrame> Frames3D(List<RailNode> nodes, bool closed, float lift)
+        /// <summary>Sweep frames for a 3D base line, lifted by <paramref name="lift"/>: profiles stay square to the line and upright.
+        /// <paramref name="vertical"/>: the sections stand plumb instead (a panel stays upright on a flight, its ends
+        /// as plumb as the posts, and a flight's panel meets a landing's in one vertical cut).</summary>
+        static List<SweepFrame> Frames3D(List<RailNode> nodes, bool closed, float lift, bool vertical = false)
         {
             int n = nodes.Count;
             var frames = new List<SweepFrame>(n);
@@ -234,6 +255,7 @@ namespace BasicBuilder.EditorTools
                     f.tangent = (dIn + dOut).sqrMagnitude > 1e-8f ? (dIn + dOut).normalized : dOut;
                     f.hard = nodes[i].hard;
                 }
+                if (vertical) f.up = Vector3.up;
                 frames.Add(f);
             }
             return frames;
@@ -248,6 +270,17 @@ namespace BasicBuilder.EditorTools
             var path = new List<RailNode>(s.path);
             bool closed = s.closed && path.Count >= 3;
             if (path.Count < 2) return res;
+            int brk = closed ? -1 : path.FindIndex(n => n.breakAfter);
+            if (brk >= 0 && brk < path.Count - 1)
+            {
+                var a = Build(mb, s.WithPath(path.GetRange(0, brk + 1)));
+                var b = Build(mb, s.WithPath(path.GetRange(brk + 1, path.Count - brk - 1)));
+                return new Result
+                {
+                    posts = a.posts + b.posts, balusters = a.balusters + b.balusters,
+                    quads = a.quads + b.quads, triangles = a.triangles + b.triangles, length = a.length + b.length,
+                };
+            }
             int q0 = mb.QuadCount, t0 = mb.TriangleCount;
             var line = new PathLine(path, closed, s.going);
             res.length = line.Length;
@@ -304,7 +337,7 @@ namespace BasicBuilder.EditorTools
                 {
                     float t = Mathf.Max(0.005f, s.panelThickness);
                     float lo = s.bottomRail ? infillBottom : 0.05f;
-                    Rail(mb, path, closed, (lo + infillTop) * 0.5f, t, infillTop - lo, false, InfillSlot);
+                    Rail(mb, path, closed, (lo + infillTop) * 0.5f, t, infillTop - lo, false, InfillSlot, true);
                     break;
                 }
                 case RailingInfill.Bars:
@@ -315,7 +348,7 @@ namespace BasicBuilder.EditorTools
                     for (int k = 1; k <= count; k++)
                     {
                         float y = Mathf.Lerp(lo, H - rh, (float)k / (count + 1));
-                        Rail(mb, path, closed, y, bs, bs, s.balusterShape == RailingShape.Round, InfillSlot);
+                        Rail(mb, path, closed, y, bs, bs, s.balusterShape == RailingShape.Round, InfillSlot, true);
                     }
                     break;
                 }
@@ -354,9 +387,10 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A rail: a section of width x height, centred <paramref name="centre"/> above the line.</summary>
-        static void Rail(MeshBuilder mb, List<RailNode> path, bool closed, float centre, float width, float height, bool round, int slot)
+        static void Rail(MeshBuilder mb, List<RailNode> path, bool closed, float centre, float width, float height, bool round, int slot,
+            bool vertical = false)
         {
-            var frames = Frames3D(path, closed, centre);
+            var frames = Frames3D(path, closed, centre, vertical);
             SweepProfile profile;
             if (round)
             {

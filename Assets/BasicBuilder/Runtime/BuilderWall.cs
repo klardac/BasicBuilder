@@ -69,8 +69,15 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Other materials on parts of a face (along the wall, in metres from its start): a room's paint, a tiled strip.")]
         internal System.Collections.Generic.List<MaterialZone> zones = new System.Collections.Generic.List<MaterialZone>();
 
-        [SerializeField, Tooltip("Keep a Mesh Collider with the generated mesh.")]
+        [SerializeField, Tooltip("Simple: the fewest boxes that fill the wall and leave its openings open. Mesh: a Mesh Collider of the exact mesh. None: no collider.")]
+        internal PartCollider colliderType = (PartCollider)(-1); // -1: an older part, set from its old settings on its next build
+
+        // replaced by colliderType; read once to carry an older part's choice over
+        [SerializeField, HideInInspector, Tooltip("Replaced by Collider.")]
         internal bool generateCollider = true;
+
+        // new parts (and Reset in the inspector)
+        void Reset() => colliderType = PartCollider.Simple;
 
         [SerializeField, HideInInspector] internal string signature = "";
 

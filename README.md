@@ -2,7 +2,7 @@
 
 An editor-only building tool for Unity 6: walls, floors, doors, windows, niches, columns, stairs, railings, roofs and mouldings built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
 
-Version 2.8.1.
+Version 2.9.0.
 
 ## Features
 
@@ -14,7 +14,7 @@ Version 2.8.1.
 - **Railings:** drawn on the level, along a floor's edge, or following a side of stairs (up the nosings and around landings). Square or round handrails, posts at corners and at a maximum spacing, and balusters (never a gap wider than asked), panels or bars as infill.
 - **Roofs and mouldings:** flat, shed, gable and hip roofs; skirtings, cornices and string courses along walls.
 - **Library:** 36 ready-made materials (2K procedural textures with normal maps: tiles, parquet, marble, concrete, brick, drywall, wood, adobe, paint, clay and metal roofs, slate, frames, glass) and 24 window, door and niche prefabs. Drag a prefab onto a wall and it becomes an opening; drag a material onto a face.
-- **Joints, checks and workflow:** walls of different thicknesses and Y/X joints meet cleanly; bake checks for overlapping faces and open edges; hide, ghost and lock levels; part presets; per part texture tiling; your own window and door models fitted to openings; material zones and one-click room painting; ramps; box colliders.
+- **Joints, checks and workflow:** walls of different thicknesses and Y/X joints meet cleanly; bake checks for overlapping faces and open edges; hide, ghost and lock levels; part presets; per part texture tiling; your own window and door models fitted to openings; material zones and one-click room painting; ramps; simple colliders per part (boxes for walls, floors and railings, a capsule or box for columns) or mesh.
 - **Inspectors and shortcuts:** redrawn inspectors (summaries, cards, material swatches, icon buttons, previews), Scene view right-click actions on walls and floors, a two-click Room tool, Library search, always-on wall lengths.
 - **Export and bake:** OBJ export (FBX through Unity's FBX Exporter), bake with optional combining by material, level or room, copy and reorder levels, preset export/import, your own materials in the Library, align and distribute.
 - **Boolean Cutter:** any closed mesh (box, cylinder, sphere or your own) cuts the parts it touches and follows when moved. Prisms that go square through a wall or floor are woven into the quad grid like openings (windows, doors, niches, floor holes of any outline, with rings of quads); other shapes are true booleans whose cut faces are filled with quads again. Imported meshes with a Cut Target are cut too.

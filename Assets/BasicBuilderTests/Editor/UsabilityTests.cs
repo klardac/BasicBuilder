@@ -164,5 +164,23 @@ namespace BasicBuilder.Tests
             finally { Object.DestroyImmediate(go); }
             Assert.IsEmpty(missing, string.Join(", ", missing));
         }
+
+        [Test]
+        public void Plus_FromAMiddleCorner_StartsAJoinedWall()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(new Vector2(0, 0)), new PlanPoint(new Vector2(4, 0)) }, false, b.GetLevels()[0].transform, 0.2f);
+            WallEdits.InsertCorner(w, w.transform.TransformPoint(new Vector3(2f, 0f, 0f)));
+            Assert.AreEqual(3, w.points.Count);
+            Assert.AreEqual(new Vector2(0f, -1f), WallHandles.Outward(w.points, 1, false), "square to the side");
+            var t = WallHandles.Branch(w, w.points[1].position, new Vector2(2f, -3f));
+            Assert.AreNotSame(w, t);
+            Assert.AreEqual(w.transform.parent, t.transform.parent, "on the same level");
+            Assert.AreEqual(w.thickness, t.thickness);
+            BuilderSystem.Refresh(t, true);
+            // a T: the new wall stops at the old one's face
+            var bounds = t.GetComponent<MeshFilter>().sharedMesh.bounds;
+            Assert.AreEqual(-0.1f, bounds.max.z, 0.01f, "stops at the face, not the centre line");
+            Assert.AreEqual(new Vector2(1f, 0f), WallHandles.Outward(w.points, 2, false), "straight on at an end");
+        }
     }
 }

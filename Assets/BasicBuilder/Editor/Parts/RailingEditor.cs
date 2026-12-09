@@ -70,7 +70,7 @@ namespace BasicBuilder.EditorTools
             if (kind == RailingInfill.Bars || (int)kind < 0) Prop("barCount", "Bars");
 
             EditorGUILayout.Space();
-            Prop("generateCollider", "Mesh Collider");
+            Prop("colliderType", "Collider");
             if (!follows)
             {
                 EditorGUILayout.Space();

@@ -87,7 +87,9 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Generate lightmap UVs (UV2) for builder meshes.")]
         public bool lightmapUvs = true;
 
-        [Tooltip("Colliders of the parts that make one: their mesh, boxes (walls; the other parts keep their mesh), or none.")]
+        // no longer shown: each wall, floor, column and railing has its own Collider choice; read once to carry
+        // older parts over
+        [Tooltip("Colliders of parts made before each part had its own Collider choice.")]
         public ColliderMode colliders = ColliderMode.Mesh;
 
         [Tooltip("Show lengths in the Scene view in centimetres instead of metres.")]
@@ -143,7 +145,6 @@ namespace BasicBuilder.EditorTools
                     float tile = s.defaultTextureSize / Mathf.Max(1f, s.texelDensity);
                     EditorGUILayout.HelpBox($"A {s.defaultTextureSize} px texture covers {tile:0.##} m at {s.texelDensity:0} px/m.", MessageType.None);
                     Field("lightmapUvs", "Lightmap UVs");
-                    Field("colliders", "Colliders");
                     Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();

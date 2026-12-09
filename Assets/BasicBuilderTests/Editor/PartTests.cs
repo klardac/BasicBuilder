@@ -37,7 +37,7 @@ namespace BasicBuilder.Tests
             var mesh = w.GetComponent<MeshFilter>().sharedMesh;
             Assert.IsNotNull(mesh);
             Assert.AreEqual(2.75f, mesh.bounds.max.y, 1e-4f, "up to the underside of the next slab");
-            Assert.IsNotNull(w.GetComponent<MeshCollider>());
+            Assert.IsNotEmpty(w.GetComponentsInChildren<BoxCollider>(), "a simple collider by default");
 
             // a taller level: the wall follows
             Ground.height = 3.5f;

@@ -37,7 +37,7 @@ namespace BasicBuilder.EditorTools
                     InspectorUI.Length(serializedObject.FindProperty("baseOffset"), "Base Offset", -3f, 3f);
                     Prop("autoJoin", "Join Other Walls");
                     Prop("zones", "Material Zones");
-                    Prop("generateCollider", "Collider");
+                    Prop("colliderType", "Collider");
                     Prop("points", "Corners");
                 }
             if (EditorGUI.EndChangeCheck())
@@ -89,6 +89,7 @@ namespace BasicBuilder.EditorTools
             var w = (BuilderWall)target;
             if (PlanHandles.Draw(w, w.transform, w.points, w.closed, w.baseOffset, HandleColor, w.closed ? 3 : 2))
                 BuilderSystem.Refresh(w);
+            if (WallHandles.Draw(w, HandleColor)) BuilderSystem.Refresh(w);
             HeightHandle(w);
         }
 
@@ -162,7 +163,7 @@ namespace BasicBuilder.EditorTools
             if (InspectorUI.Advanced("Floor"))
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), InspectorUI.Tip(serializedObject.FindProperty("generateCollider"), "Collider"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("colliderType"), InspectorUI.Tip(serializedObject.FindProperty("colliderType"), "Collider"));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("points"), InspectorUI.Tip(serializedObject.FindProperty("points"), "Corners"), true);
                 }
             if (EditorGUI.EndChangeCheck())

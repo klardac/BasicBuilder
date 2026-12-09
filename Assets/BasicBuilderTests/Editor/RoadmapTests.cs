@@ -212,8 +212,8 @@ namespace BasicBuilder.Tests
         [Test]
         public void BoxColliders_FillTheWall_AroundItsWindow()
         {
-            BuilderSettings.instance.colliders = ColliderMode.Boxes;
             var w = Wall(false, 0.2f, new Vector2(0, 0), new Vector2(4, 0));
+            Assert.AreEqual(PartCollider.Simple, w.colliderType, "new walls start simple");
             Opening(w, new Vector3(2f, 0.9f, 0f));
             BuilderSystem.Refresh(w, true);
             Assert.IsNull(w.GetComponent<MeshCollider>(), "no mesh collider");
@@ -225,14 +225,143 @@ namespace BasicBuilder.Tests
             Assert.IsFalse(Physics.Raycast(new Vector3(2f, 1.6f, -2f), Vector3.forward, 4f), "through the window");
             Assert.IsTrue(Physics.Raycast(new Vector3(0.5f, 1.6f, -2f), Vector3.forward, 4f), "the wall");
 
-            BuilderSettings.instance.colliders = ColliderMode.None;
+            w.colliderType = PartCollider.None;
             BuilderSystem.Refresh(w);
             Assert.IsEmpty(w.GetComponentsInChildren<Collider>(), "none");
 
-            BuilderSettings.instance.colliders = ColliderMode.Mesh;
+            w.colliderType = PartCollider.Mesh;
             BuilderSystem.Refresh(w);
             Assert.IsNotNull(w.GetComponent<MeshCollider>());
             Assert.AreEqual(0, w.GetComponentsInChildren<BoxCollider>().Length);
         }
+
+        [Test]
+        public void BoxColliders_TwoWindowsInARow_ShareTheirStrips()
+        {
+            var w = Wall(false, 0.2f, new Vector2(0, 0), new Vector2(6, 0));
+            Opening(w, new Vector3(1.5f, 0.9f, 0f));
+            Opening(w, new Vector3(4.5f, 0.9f, 0f));
+            BuilderSystem.Refresh(w, true);
+            Assert.AreEqual(5, w.GetComponentsInChildren<BoxCollider>().Length, "a strip under, a strip over, three piers");
+        }
+
+        [Test]
+        public void BoxColliders_CloseTheCornersOfALoop()
+        {
+            var w = Wall(true, 0.2f, new Vector2(0, 0), new Vector2(4, 0), new Vector2(4, 3), new Vector2(0, 3));
+            BuilderSystem.Refresh(w, true);
+            Assert.AreEqual(4, w.GetComponentsInChildren<BoxCollider>().Length);
+            Physics.SyncTransforms();
+            // straight down onto the outer corner square
+            Assert.IsTrue(Physics.Raycast(new Vector3(-0.08f, 5f, -0.08f), Vector3.down, 10f), "the outer corner is closed");
+        }
+
+        [Test]
+        public void FloorBoxes_RectangleIsOne_LIsTwo_HoleAroundIsFour()
+        {
+            var rect = PartOps.CreateFloor(new[] { P(0, 0), P(4, 0), P(4, 3), P(0, 3) }, G.transform);
+            BuilderSystem.Refresh(rect, true);
+            Assert.AreEqual(1, rect.GetComponentsInChildren<BoxCollider>().Length);
+            Assert.IsNull(rect.GetComponent<MeshCollider>());
+
+            var l = PartOps.CreateFloor(new[] { P(10, 0), P(14, 0), P(14, 2), P(12, 2), P(12, 4), P(10, 4) }, G.transform);
+            BuilderSystem.Refresh(l, true);
+            var boxes = l.GetComponentsInChildren<BoxCollider>();
+            Assert.AreEqual(2, boxes.Length);
+            Assert.AreEqual(4f * 2f + 2f * 2f, boxes.Sum(b => b.size.x * b.size.z), 1e-3f, "the L's area");
+
+            var holed = PartOps.CreateFloor(new[] { P(20, 0), P(26, 0), P(26, 4), P(20, 4) }, G.transform);
+            var hole = new GameObject("Hole");
+            hole.transform.SetParent(holed.transform, false);
+            hole.transform.localPosition = new Vector3(23f, 0f, 2f);
+            var h = hole.AddComponent<BuilderFloorHole>();
+            h.width = 2f; h.depth = 1f;
+            BuilderSystem.Refresh(holed, true);
+            boxes = holed.GetComponentsInChildren<BoxCollider>();
+            Assert.AreEqual(4, boxes.Length, "both sides, before and after the hole");
+            Assert.AreEqual(6f * 4f - 2f, boxes.Sum(b => b.size.x * b.size.z), 1e-3f);
+        }
+
+        [Test]
+        public void FloorBoxes_FollowASlopedEdge_WithinAFewCentimetres()
+        {
+            var tri = PartOps.CreateFloor(new[] { P(0, 0), P(4, 0), P(0, 3) }, G.transform);
+            BuilderSystem.Refresh(tri, true);
+            var boxes = tri.GetComponentsInChildren<BoxCollider>();
+            Assert.Greater(boxes.Length, 1);
+            Assert.AreEqual(6f, boxes.Sum(b => b.size.x * b.size.z), 0.3f, "about the triangle's area");
+        }
+
+        [Test]
+        public void ColumnColliders_CapsuleWhenRound_BoxWhenSquare()
+        {
+            var round = ColumnOps.Create(ColumnSection.Round, ColumnPreset.Plain, G.transform, Vector3.zero);
+            BuilderSystem.Refresh(round, true);
+            var cap = round.GetComponentInChildren<CapsuleCollider>();
+            Assert.IsNotNull(cap);
+            Assert.AreEqual(round.width * 0.5f, cap.radius, 1e-4f);
+            Assert.IsNull(round.GetComponent<MeshCollider>());
+
+            var poly = ColumnOps.Create(ColumnSection.Polygon, ColumnPreset.Plain, G.transform, new Vector3(2f, 0f, 0f));
+            BuilderSystem.Refresh(poly, true);
+            Assert.IsNotNull(poly.GetComponentInChildren<CapsuleCollider>());
+
+            var square = ColumnOps.Create(ColumnSection.Rectangle, ColumnPreset.Plain, G.transform, new Vector3(4f, 0f, 0f));
+            BuilderSystem.Refresh(square, true);
+            Assert.IsNull(square.GetComponentInChildren<CapsuleCollider>());
+            Assert.AreEqual(1, square.GetComponentsInChildren<BoxCollider>().Length);
+
+            square.colliderType = PartCollider.Mesh;
+            BuilderSystem.Refresh(square);
+            Assert.IsNotNull(square.GetComponent<MeshCollider>());
+            Assert.AreEqual(0, square.GetComponentsInChildren<BoxCollider>().Length, "the box goes");
+        }
+
+        [Test]
+        public void RailingBoxes_OnePerStraightRun_AndSplitRoundAUTurn()
+        {
+            var r = RailingOps.Create(new[] { P(0, 0), P(3, 0), P(3, 2) }, false, G.transform, Vector3.zero);
+            BuilderSystem.Refresh(r, true);
+            Assert.AreEqual(2, r.GetComponentsInChildren<BoxCollider>().Length);
+            Assert.IsNull(r.GetComponent<MeshCollider>());
+
+            var st = StairOps.Create(StairPreset.UShape, G.transform, new Vector3(10f, 0f, 0f));
+            BuilderSystem.Refresh(st, true);
+            var inner = RailingOps.ForStairs(st, st.modules.Exists(m => m.turn == StairTurn.UTurnLeft) ? RailingSide.Left : RailingSide.Right);
+            BuilderSystem.Refresh(inner, true);
+            var path = BuilderSystem.Describe(inner).path;
+            Assert.AreEqual(1, path.Count(n => n.breakAfter), "the inner side stops at the turn");
+            Physics.SyncTransforms();
+            Assert.Greater(inner.GetComponentsInChildren<BoxCollider>().Length, 1);
+        }
+
+        [Test]
+        public void OlderParts_KeepTheirColliderChoice()
+        {
+            var saved = BuilderSettings.instance.colliders;
+            try
+            {
+                var w = Wall(false, 0.2f, new Vector2(0, 0), new Vector2(4, 0));
+                w.colliderType = (PartCollider)(-1);
+                w.generateCollider = true;
+                BuilderSettings.instance.colliders = ColliderMode.Boxes;
+                BuilderSystem.Refresh(w, true);
+                Assert.AreEqual(PartCollider.Simple, w.colliderType, "boxes for walls");
+
+                var f = PartOps.CreateFloor(new[] { P(0, 5), P(4, 5), P(4, 8), P(0, 8) }, G.transform);
+                f.colliderType = (PartCollider)(-1);
+                BuilderSystem.Refresh(f, true);
+                Assert.AreEqual(PartCollider.Mesh, f.colliderType, "the other parts kept their mesh");
+
+                var off = PartOps.CreateFloor(new[] { P(0, 10), P(4, 10), P(4, 13), P(0, 13) }, G.transform);
+                off.colliderType = (PartCollider)(-1);
+                off.generateCollider = false;
+                BuilderSystem.Refresh(off, true);
+                Assert.AreEqual(PartCollider.None, off.colliderType);
+            }
+            finally { BuilderSettings.instance.colliders = saved; }
+        }
+
+        static PlanPoint P(float x, float z) => new PlanPoint(new Vector2(x, z));
     }
 }

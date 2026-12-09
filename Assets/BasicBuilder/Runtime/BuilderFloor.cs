@@ -39,7 +39,15 @@ namespace BasicBuilder
         [SerializeField, Min(0f), Tooltip("Gap between a stairwell's edge and the stairs (m).")]
         internal float stairwellMargin = 0.05f;
 
-        [SerializeField, Tooltip("Give the floor a collider (mesh or none, as the Colliders setting says).")] internal bool generateCollider = true;
+        [SerializeField, Tooltip("Simple: box strips across the floor, around its holes (sloped or round edges are followed within a few cm). Mesh: a Mesh Collider of the exact mesh. None: no collider.")]
+        internal PartCollider colliderType = (PartCollider)(-1); // -1: an older part, set from its old settings on its next build
+
+        // replaced by colliderType; read once to carry an older part's choice over
+        [SerializeField, HideInInspector, Tooltip("Replaced by Collider.")]
+        internal bool generateCollider = true;
+
+        // new parts (and Reset in the inspector)
+        void Reset() => colliderType = PartCollider.Simple;
 
         [SerializeField, HideInInspector] internal string signature = "";
 

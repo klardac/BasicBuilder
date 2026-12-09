@@ -238,7 +238,7 @@ namespace BasicBuilder.Tests
             BuilderSystem.Refresh(c, true);
             var mesh = c.GetComponent<MeshFilter>().sharedMesh;
             Assert.AreEqual(2.75f, mesh.bounds.max.y, 1e-4f, "up to the underside of the next slab");
-            Assert.IsNotNull(c.GetComponent<MeshCollider>());
+            Assert.IsNotNull(c.GetComponentInChildren<CapsuleCollider>(), "a simple collider by default");
             Assert.IsFalse(BuilderSystem.Refresh(c), "nothing changed: no rebuild");
 
             // a ring dragged out: the column follows

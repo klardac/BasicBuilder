@@ -68,8 +68,8 @@ namespace BasicBuilder.Tests
             // box colliders
             Add(5, () =>
             {
-                BuilderSettings.instance.colliders = ColliderMode.Boxes;
-                BuilderSystem.RefreshAll();
+                wall.colliderType = PartCollider.Simple;
+                BuilderSystem.Refresh(wall, true);
             });
             Add(20, () =>
             {
@@ -79,7 +79,7 @@ namespace BasicBuilder.Tests
                 View(new Vector3(4f, 1.5f, 0f), Quaternion.Euler(20f, -25f, 0f), 6f);
             });
             Add(60, () => Grab(Scene(), "ed_box_colliders"));
-            Add(5, () => { BuilderSettings.instance.colliders = ColliderMode.Mesh; BuilderSystem.RefreshAll(); });
+            Add(5, () => { wall.colliderType = PartCollider.Mesh; BuilderSystem.Refresh(wall, true); });
             // own model with its frame
             Add(5, () =>
             {

@@ -31,13 +31,24 @@ namespace BasicBuilder.EditorTools
         public readonly List<int> edgeSubmesh = new List<int>();
         /// <summary>
         /// Edges that take U from their centre line instead of each edge's own length: use it for faces
-        /// that span from an inner to an outer side (a wall's top), so they do not shear after a curve.
+        /// that span from an inner to an outer side (a wall's top), so they do not shear after a curve. Each such face
+        /// is mapped flat along its own segment, so the texture keeps its shape up to a mitre (no diagonal crease).
         /// </summary>
         public readonly List<bool> edgeMidTrackU = new List<bool>();
 
         public int EdgeCount => closed ? points.Count : points.Count - 1;
         public int Submesh(int edge) => edge < edgeSubmesh.Count ? edgeSubmesh[edge] : 0;
-        public bool MidTrack(int edge) => edge < edgeMidTrackU.Count && edgeMidTrackU[edge];
+        public bool MidTrack(int edge) => edge < edgeMidTrackU.Count && edgeMidTrackU[edge] || Spans(edge);
+
+        /// <summary>
+        /// An edge whose ends sit at different x: its two ends follow tracks of different lengths round every bend
+        /// (a frame's face, a ring's top or underside), so it always takes U from its centre line.
+        /// </summary>
+        bool Spans(int edge)
+        {
+            if (edge >= EdgeCount) return false;
+            return Mathf.Abs(points[(edge + 1) % points.Count].p.x - points[edge].p.x) > 1e-4f;
+        }
 
         public SweepProfile Add(Node2 n, int submeshOfNextEdge = 0, bool midTrackU = false)
         {
@@ -137,6 +148,8 @@ namespace BasicBuilder.EditorTools
                 }
             }
 
+            Vector3 Mid(int i, int e) => (pos[i, e] + pos[i, e + 1]) * 0.5f;
+            Vector3 SegDir(int seg, int e) => (Mid(seg + 1, e) - Mid(seg, e)).normalized;
             var vertexOf = new Dictionary<(int, int, int, int, int), int>();
             int Vertex(int i, int k, int seg, int e)
             {
@@ -150,7 +163,8 @@ namespace BasicBuilder.EditorTools
                 int sideI = hardI ? (i == seg ? 1 : -1) : 0;
                 int sideK = hardK ? (k == e ? 1 : -1) : 0;
                 bool mid = profile.MidTrack(e);
-                var key = (i, k, sideI, sideK, mid ? e : -1);
+                // a mid-track face is mapped flat per segment: its vertices are its own on every segment
+                var key = (i, k, mid ? seg + 1 : sideI, sideK, mid ? e : -1);
                 if (vertexOf.TryGetValue(key, out int idx)) return idx;
 
                 // path tangent
@@ -184,7 +198,7 @@ namespace BasicBuilder.EditorTools
                 Vector3 n = Vector3.Cross(tk, tp);
                 if (n.sqrMagnitude < 1e-14f) n = Vector3.Cross(pos[i, e + 1] - pos[i, e], pos[seg + 1, k] - pos[seg, k]);
                 n = n.normalized * (opt.flip ? -1f : 1f);
-                Vector2 uv = new Vector2(mid ? um[i, e] : u[i, k], v[i, k]);
+                Vector2 uv = new Vector2(mid ? um[i, e] + uSign * Vector3.Dot(pos[i, k] - Mid(i, e), SegDir(seg, e)) : u[i, k], v[i, k]);
                 idx = mb.AddVertex(pos[i, k], n, uv);
                 vertexOf.Add(key, idx);
                 return idx;

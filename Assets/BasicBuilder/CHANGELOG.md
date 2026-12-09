@@ -2,6 +2,26 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.9.0] - 2026-12-09
+
+### Added
+- Each wall, floor, column and railing has its own **Collider**: Simple, Mesh or None. Simple is the default for new
+  parts: walls get the fewest boxes that leave their openings open (strips under and over windows in a row are
+  shared, corners closed), floors get box strips round their holes (sloped and round edges followed within a few
+  cm), round and polygon columns a capsule and square ones a box, railings a box along every straight run. Older
+  parts keep what they had. The project-wide Colliders setting is gone; roofs, mouldings and spiral stairs follow
+  their own Collider switch.
+- Walls: a green **+** beside the selected corner drags out a new side (an end corner: the wall grows; any other
+  corner: a new wall starts there and joins it), and a corner button in the middle of every side adds a corner
+  there, so a T is two clicks and a drag.
+
+### Fixed
+- Textures on trims, wall tops, column rings and every other swept face that spans a bend: they no longer shear
+  round a frame or show a diagonal crease on a ring's underside. Parts made before rebuild once.
+- Railing panels and bars stand plumb on flights (they leaned with the pitch and missed the posts).
+- The inner railing of a U-turn stops at the turn and starts again with the next flight, instead of folding back on
+  itself.
+
 ## [2.8.1] - 2026-12-09
 
 ### Added

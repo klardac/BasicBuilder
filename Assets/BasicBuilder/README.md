@@ -1,4 +1,4 @@
-# Basic Builder 2.8.1
+# Basic Builder 2.9.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -84,7 +84,9 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   - Kalınlık ve hizalama: çizilen çizgi duvarın ortasında, önünde ya da arkasında olabilir.
   - Yükseklik varsayılan olarak kattan gelir: bir üst katın döşemesinin altına kadar uzanır.
   - Malzemeler: ön, arka, üst/uçlar ve açıklık iç yüzleri için ayrı ayrı.
-  - Mesh Collider otomatik eklenir.
+  - Collider: Simple (açıklıkları açık bırakan en az sayıda box), Mesh ya da None; her duvarın kendi seçimi.
+  - Seçili köşenin yanındaki yeşil "+" ile yeni kenar çekilir: uç köşede duvar uzar, ara köşede o köşeden yeni
+    bir duvar başlar ve kendiliğinden birleşir. Her kenarın ortasındaki turuncu düğme oraya köşe ekler (T için).
   - "Reverse Direction" duvarın ön ve arka yüzünü değiştirir. "Add Floor Under Loop", kapalı duvarın dış
     yüzüne kadar uzanan bir döşeme ekler.
 - **Döşeme:** kalınlık varsayılan olarak katın döşeme kalınlığıdır; üst, alt ve kenar malzemeleri ayrı ayrı verilir.
@@ -179,7 +181,10 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
 - **Materyal bölgeleri:** Duvar > Advanced > Material Zones: yüzün bir kısmına başka materyal. Döşemede
   **Paint The Room's Walls**: odanın bütün duvar yüzleri tek tıkla boyanır.
 - **Rampa:** Merdiven Style = Ramp (her kol tek eğim). Eğim inspector'da görünür; **Make It 1:12** düğmesi.
-- **Collider:** Settings > Colliders: Mesh, Boxes (duvarlar açıklıkların etrafında box collider'larla) ya da None.
+- **Collider:** her duvar, zemin, kolon ve korkuluğun kendi Collider seçimi var: Simple (duvar: açıklıkları açık
+  bırakan en az sayıda box; zemin: delikleri dışarıda bırakan box şeritleri; kolon: yuvarlak/çokgen için capsule,
+  kare için box; korkuluk: her kenar için bir box), Mesh ya da None. Yeni parçalar Simple başlar; eski parçalar
+  önceki ayarlarını korur.
 
 ## Kütüphane (hazır materyaller, pencere ve kapılar)
 
@@ -246,7 +251,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   - V profil boyunca yukarı çıkar, böylece doku silmelerin üzerinden kesintisiz geçer.
   - Keskin köşelerin iki yanındaki yüzler gerçek ölçüsünü korur.
 - **Malzemeler:** gövde, kaide/başlık ve üst/alt yüzler için ayrı ayrı.
-- Mesh Collider otomatik eklenir. Bake, duvar ve zeminde olduğu gibi çalışır.
+- Collider: Simple (yuvarlak/çokgen kolona capsule, kareye box), Mesh ya da None. Bake, duvar ve zeminde olduğu gibi çalışır.
 
 ## Merdiven
 
@@ -306,7 +311,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   - Dikmeler: her keskin köşede ve en fazla "Max Post Spacing" aralıkla.
   - Dolgu: Balusters (aralık hiçbir yerde "Max Gap" değerini geçmez; varsayılan 11 cm), Panel (cam, ahşap
     ya da sac), Bars (yatay çubuklar) ya da None.
-- **Malzemeler:** küpeşte/raylar, dikmeler ve dolgu için ayrı ayrı. Mesh Collider otomatik eklenir.
+- **Malzemeler:** küpeşte/raylar, dikmeler ve dolgu için ayrı ayrı. Collider: Simple (her kenar için bir box), Mesh ya da None.
 
 ## Döşeme boşlukları ve odalar
 

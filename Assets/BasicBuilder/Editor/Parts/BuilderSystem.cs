@@ -171,6 +171,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var o in w.GetComponentsInChildren<BuilderOpening>())
                     if (o.Wall == w) OpeningOps.FitModelToHole(o);
             if (w == null || w.points.Count < 2) return false;
+            var collider = SimpleColliders.Resolve(ref w.colliderType, w.generateCollider, true);
             var info = Describe(w);
             foreach (var o in info.openings) Snap(o, w, info);
             // the wall's four slots, then one per extra material of the openings (reveals, trims)
@@ -237,8 +238,8 @@ namespace BasicBuilder.EditorTools
                 if (source != null) issues[source.GetInstanceID()] = reason;
             }
             warnings[w.GetInstanceID()] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
-            Apply(w, mb, mats.ToArray(), mats.Count, w.generateCollider, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb);
-            WallBoxes(w, info, w.generateCollider && BuilderSettings.instance.colliders == ColliderMode.Boxes);
+            Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb);
+            WallBoxes(w, info, collider == PartCollider.Simple);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -257,62 +258,120 @@ namespace BasicBuilder.EditorTools
             };
         }
 
-        public const string CollidersName = "Colliders (Basic Builder)";
+        public const string CollidersName = SimpleColliders.Name;
+
+        /// <summary>Bumped when the meshes change for the same settings (a UV fix): parts made before rebuild once.</summary>
+        const string GeometryVersion = "g2";
 
         /// <summary>
-        /// Box colliders for a wall: one per piece between its corners and openings, around the openings' boxes.
-        /// shortcut: round and arched openings are blocked by their bounding box; use mesh colliders where that matters.
+        /// Box colliders for a wall: the fewest boxes that fill each straight piece around its openings (rows merged
+        /// along the wall or columns merged up, whichever is fewer), lengthened at the corners so they close.
+        /// shortcut: round and arched openings are blocked by their bounding box; use a mesh collider where that matters.
         /// </summary>
         static void WallBoxes(BuilderWall w, WallInfo info, bool on)
         {
-            var holder = w.transform.Find(CollidersName);
-            if (!on)
-            {
-                if (holder != null) Object.DestroyImmediate(holder.gameObject);
-                return;
-            }
-            if (holder == null)
-            {
-                holder = new GameObject(CollidersName).transform;
-                holder.SetParent(w.transform, false);
-            }
-            for (int i = holder.childCount - 1; i >= 0; i--) Object.DestroyImmediate(holder.GetChild(i).gameObject);
+            var holder = SimpleColliders.Holder(w, on);
+            if (holder == null) return;
             var path = info.path;
             float bottom = info.Bottom, top = info.Top, t = Mathf.Max(0.01f, info.spec.thickness), x = info.spec.offset;
             var through = info.spec.openings.FindAll(o => o.kind != OpeningKind.Niche);
-            var cuts = new List<float>(path.stations);
-            foreach (var o in through) { cuts.Add(o.s0); cuts.Add(o.s1); }
-            cuts.RemoveAll(c => c < 0f || c > path.Length);
-            cuts.Add(0f); cuts.Add(path.Length);
-            cuts.Sort();
-            for (int i = 0; i + 1 < cuts.Count; i++)
+            var st = path.stations;
+            for (int p = 0; p + 1 < st.Length; p++)
             {
-                float s0 = cuts[i], s1 = cuts[i + 1];
+                float s0 = st[p], s1 = st[p + 1];
                 if (s1 - s0 < 1e-3f) continue;
-                // the heights left solid over this piece
-                var free = new List<(float a, float b)> { (bottom, top) };
-                foreach (var o in through)
+                var xs = new List<float> { s0, s1 };
+                var ys = new List<float> { bottom, top };
+                var here = through.FindAll(o => o.s1 > s0 + 1e-4f && o.s0 < s1 - 1e-4f);
+                foreach (var o in here)
                 {
-                    if (o.s1 <= s0 + 1e-4f || o.s0 >= s1 - 1e-4f) continue;
-                    var next = new List<(float, float)>();
-                    foreach (var (a, b) in free)
+                    xs.Add(Mathf.Clamp(o.s0, s0, s1)); xs.Add(Mathf.Clamp(o.s1, s0, s1));
+                    ys.Add(Mathf.Clamp(o.v0, bottom, top)); ys.Add(Mathf.Clamp(o.v1, bottom, top));
+                }
+                xs = Distinct(xs); ys = Distinct(ys);
+                var solid = new bool[xs.Count - 1, ys.Count - 1];
+                for (int i = 0; i + 1 < xs.Count; i++)
+                    for (int j = 0; j + 1 < ys.Count; j++)
                     {
-                        if (o.v0 > a) next.Add((a, Mathf.Min(b, o.v0)));
-                        if (o.v1 < b) next.Add((Mathf.Max(a, o.v1), b));
+                        float cx = (xs[i] + xs[i + 1]) * 0.5f, cy = (ys[j] + ys[j + 1]) * 0.5f;
+                        solid[i, j] = !here.Exists(o => cx > o.s0 && cx < o.s1 && cy > o.v0 && cy < o.v1);
                     }
-                    free = next;
-                }
-                foreach (var (a, b) in free)
+                // a corner inside the path: lengthen by half the thickness so the boxes meet outside the corner too
+                bool cornerA = path.closed || p > 0, cornerB = path.closed || p + 2 < st.Length;
+                foreach (var (a, b, lo, hi) in SimpleColliders.Cover(xs, ys, solid))
                 {
-                    if (b - a < 1e-3f) continue;
-                    Vector3 p0 = path.Position(s0, x, (a + b) * 0.5f), p1 = path.Position(s1, x, (a + b) * 0.5f);
+                    Vector3 p0 = path.Position(a, x, (lo + hi) * 0.5f), p1 = path.Position(b, x, (lo + hi) * 0.5f);
                     var d = p1 - p0;
-                    var go = new GameObject("Box");
-                    go.transform.SetParent(holder, false);
-                    go.transform.localPosition = (p0 + p1) * 0.5f;
-                    go.transform.localRotation = Quaternion.FromToRotation(Vector3.right, new Vector3(d.x, 0f, d.z).normalized);
-                    go.AddComponent<BoxCollider>().size = new Vector3(d.magnitude, b - a, t);
+                    var dir = new Vector3(d.x, 0f, d.z).normalized;
+                    float ea = cornerA && a <= s0 + 1e-4f ? t * 0.5f : 0f, eb = cornerB && b >= s1 - 1e-4f ? t * 0.5f : 0f;
+                    SimpleColliders.Box(holder, (p0 + p1) * 0.5f + dir * ((eb - ea) * 0.5f), Quaternion.FromToRotation(Vector3.right, dir),
+                        new Vector3(d.magnitude + ea + eb, hi - lo, t));
                 }
+            }
+        }
+
+        static List<float> Distinct(List<float> l)
+        {
+            l.Sort();
+            var r = new List<float>();
+            foreach (float v in l) if (r.Count == 0 || v - r[r.Count - 1] > 1e-4f) r.Add(v);
+            return r;
+        }
+
+        /// <summary>Box strips for a floor (in its plan), between bottom and top.</summary>
+        static void FloorBoxes(BuilderFloor f, List<Vector2> outline, List<List<Vector2>> holes, float bottom, float top, bool on)
+        {
+            var holder = SimpleColliders.Holder(f, on);
+            if (holder == null) return;
+            foreach (var (c, size, axis) in SimpleColliders.FloorStrips(outline, holes))
+                SimpleColliders.Box(holder, new Vector3(c.x, (bottom + top) * 0.5f, c.y),
+                    Quaternion.FromToRotation(Vector3.right, new Vector3(axis.x, 0f, axis.y)), new Vector3(size.x, top - bottom, size.y));
+        }
+
+        /// <summary>A capsule round a round or polygon column's shaft, a box round a square one.</summary>
+        static void ColumnCollider(BuilderColumn c, ColumnSpec spec, bool on)
+        {
+            var holder = SimpleColliders.Holder(c, on);
+            if (holder == null) return;
+            float h = Mathf.Max(0.05f, spec.height);
+            if (spec.section == ColumnSection.Rectangle)
+            {
+                SimpleColliders.Box(holder, new Vector3(0f, h * 0.5f, 0f), Quaternion.identity, new Vector3(spec.width, h, spec.depth));
+                return;
+            }
+            var go = new GameObject("Capsule");
+            go.transform.SetParent(holder, false);
+            var cap = go.AddComponent<CapsuleCollider>();
+            cap.direction = 1;
+            cap.radius = spec.width * 0.5f;
+            cap.height = Mathf.Max(h, spec.width);
+            cap.center = new Vector3(0f, h * 0.5f, 0f);
+        }
+
+        /// <summary>A box along every straight piece of the railing's line, as high as its rail (tilted with a flight).</summary>
+        static void RailingBoxes(BuilderRailing rl, RailingSpec spec, bool on)
+        {
+            var holder = SimpleColliders.Holder(rl, on);
+            if (holder == null) return;
+            var path = spec.path;
+            int n = path.Count, segments = spec.closed && n >= 3 ? n : n - 1;
+            float width = Mathf.Max(spec.postSize, spec.railWidth, spec.panelThickness);
+            float h = Mathf.Max(0.3f, spec.height);
+            for (int i = 0; i < segments; i++)
+            {
+                if (path[i].breakAfter) continue;
+                Vector3 a = path[i].p, b = path[(i + 1) % n].p, d = b - a;
+                float len = d.magnitude;
+                if (len < 0.01f) continue;
+                Vector3 dir = d / len;
+                Vector3 right = Vector3.Cross(Vector3.up, dir);
+                if (right.sqrMagnitude < 1e-8f) continue;
+                right.Normalize();
+                Vector3 up = Vector3.Cross(dir, right);
+                float cos = Mathf.Max(0.2f, Vector3.Dot(up, Vector3.up));
+                // as high as the rail straight above the line, the posts at both ends inside
+                SimpleColliders.Box(holder, (a + b) * 0.5f + Vector3.up * (h * 0.5f), Quaternion.LookRotation(right, up),
+                    new Vector3(width, h * cos, len + spec.postSize));
             }
         }
 
@@ -321,7 +380,7 @@ namespace BasicBuilder.EditorTools
             var sb = new StringBuilder("W");
             BooleanOps.Sign(sb, w.transform, cutters);
             foreach (var p in w.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
-            Add(sb, spec.closed ? 1 : 0, spec.thickness, spec.bottom, spec.top, spec.offset, w.generateCollider ? 1 : 0);
+            Add(sb, spec.closed ? 1 : 0, spec.thickness, spec.bottom, spec.top, spec.offset, (int)w.colliderType);
             if (spec.path.Count > 0)
             {
                 Vector2 a = spec.path[0].p, b = spec.path[spec.path.Count - 1].p;
@@ -349,6 +408,7 @@ namespace BasicBuilder.EditorTools
         public static bool Refresh(BuilderFloor f, bool force = false)
         {
             if (f == null || f.points.Count < 3) return false;
+            var collider = SimpleColliders.Resolve(ref f.colliderType, f.generateCollider, false);
             var s = BuilderSettings.instance;
             var top = f.topMaterial != null ? f.topMaterial : DefaultMaterial(s.floorMaterial);
             var mats = new[] { top, f.bottomMaterial != null ? f.bottomMaterial : top, f.edgeMaterial != null ? f.edgeMaterial : top };
@@ -357,7 +417,7 @@ namespace BasicBuilder.EditorTools
             var sb = new StringBuilder("F");
             BooleanOps.Sign(sb, f.transform, cutters);
             foreach (var p in f.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
-            Add(sb, thick, f.topOffset, f.generateCollider ? 1 : 0);
+            Add(sb, thick, f.topOffset, (int)collider);
             foreach (var h in holes) { sb.Append('H'); foreach (var n in h.outline) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0); }
             AddCommon(sb, mats, f);
             string sig = Hash128.Compute(sb.ToString()).ToString();
@@ -367,7 +427,8 @@ namespace BasicBuilder.EditorTools
             var mb = new MeshBuilder();
             mb.EnsureSubmeshes(3);
             var refused = new List<int>();
-            Shapes.Slab(mb, PlanOps.ToNodes(f.points, true), holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused);
+            var outline = PlanOps.ToNodes(f.points, true);
+            Shapes.Slab(mb, outline, holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused);
             var msgs = new List<string>();
             foreach (int i in refused)
             {
@@ -375,7 +436,10 @@ namespace BasicBuilder.EditorTools
                 msgs.Add($"{holes[i].name}: does not fit inside the floor, or overlaps another hole.");
             }
             warnings[f.GetInstanceID()] = msgs;
-            Apply(f, mb, mats, 3, f.generateCollider, "Floor", Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"), booleans, 2);
+            Apply(f, mb, mats, 3, collider == PartCollider.Mesh, "Floor", Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"), booleans, 2);
+            var cut = new List<List<Vector2>>();
+            for (int i = 0; i < holes.Count; i++) if (!refused.Contains(i)) cut.Add(holes[i].outline.ConvertAll(n => n.p));
+            FloorBoxes(f, outline.ConvertAll(n => n.p), cut, f.topOffset - thick, f.topOffset, collider == PartCollider.Simple);
             f.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(f);
@@ -411,13 +475,14 @@ namespace BasicBuilder.EditorTools
         public static bool Refresh(BuilderColumn c, bool force = false)
         {
             if (c == null) return false;
+            var collider = SimpleColliders.Resolve(ref c.colliderType, c.generateCollider, false);
             var spec = Describe(c);
             var shaft = c.material != null ? c.material : DefaultMaterial(BuilderSettings.instance.wallMaterial);
             var trim = c.trimMaterial != null ? c.trimMaterial : shaft;
             var mats = new[] { shaft, trim, c.capMaterial != null ? c.capMaterial : trim };
             var sb = new StringBuilder("C");
             Add(sb, (int)spec.section, spec.width, spec.depth, spec.cornerRadius, spec.cornerSegments, spec.sides, spec.height,
-                spec.taper, spec.entasis, spec.shaftSegments, spec.capBottom ? 1 : 0, c.generateCollider ? 1 : 0);
+                spec.taper, spec.entasis, spec.shaftSegments, spec.capBottom ? 1 : 0, (int)collider);
             foreach (var r in spec.rings) Add(sb, (int)r.anchor, r.height, r.offset, r.radius, r.segments);
             AddCommon(sb, mats, c);
             var booleans = Booleans(c, CutterTargets.OtherParts, sb);
@@ -427,7 +492,8 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             ColumnMesher.Build(mb, spec);
-            Apply(c, mb, mats, ColumnMesher.SlotCount, c.generateCollider, "Column", Fields(c, "material", "trimMaterial", "capMaterial"), booleans, 1);
+            ColumnCollider(c, spec, collider == PartCollider.Simple);
+            Apply(c, mb, mats, ColumnMesher.SlotCount, collider == PartCollider.Mesh, "Column", Fields(c, "material", "trimMaterial", "capMaterial"), booleans, 1);
             c.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(c);
@@ -543,16 +609,17 @@ namespace BasicBuilder.EditorTools
         public static bool Refresh(BuilderRailing rl, bool force = false)
         {
             if (rl == null) return false;
+            var collider = SimpleColliders.Resolve(ref rl.colliderType, rl.generateCollider, false);
             var spec = Describe(rl);
             if (spec.path.Count < 2) return false;
             var rail = rl.railMaterial != null ? rl.railMaterial : DefaultMaterial(BuilderSettings.instance.wallMaterial);
             var post = rl.postMaterial != null ? rl.postMaterial : rail;
             var mats = new[] { rail, post, rl.infillMaterial != null ? rl.infillMaterial : post };
             var sb = new StringBuilder("R");
-            foreach (var n in spec.path) Add(sb, n.p.x, n.p.y, n.p.z, n.hard ? 1 : 0, n.tangent.x, n.tangent.z, n.pitch ? 1 : 0);
+            foreach (var n in spec.path) Add(sb, n.p.x, n.p.y, n.p.z, n.hard ? 1 : 0, n.tangent.x, n.tangent.z, n.pitch ? 1 : 0, n.breakAfter ? 1 : 0);
             Add(sb, spec.closed ? 1 : 0, spec.height, (int)spec.railShape, spec.railWidth, spec.railHeight, spec.bottomRail ? 1 : 0,
                 spec.bottomRailHeight, spec.postSize, spec.postSpacing, (int)spec.infill, (int)spec.balusterShape, spec.balusterSize,
-                spec.balusterGap, spec.panelThickness, spec.barCount, spec.going, rl.generateCollider ? 1 : 0);
+                spec.balusterGap, spec.panelThickness, spec.barCount, spec.going, (int)collider);
             AddCommon(sb, mats, rl);
             var booleans = Booleans(rl, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
@@ -561,7 +628,8 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             RailingMesher.Build(mb, spec);
-            Apply(rl, mb, mats, RailingMesher.SlotCount, rl.generateCollider, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"), booleans, 0);
+            RailingBoxes(rl, spec, collider == PartCollider.Simple);
+            Apply(rl, mb, mats, RailingMesher.SlotCount, collider == PartCollider.Mesh, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"), booleans, 0);
             rl.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(rl);
@@ -895,7 +963,8 @@ namespace BasicBuilder.EditorTools
                 sb.Append(':');
                 Add(sb, map.tileSize.x, map.tileSize.y, map.rotation, map.offset.x, map.offset.y);
             }
-            sb.Append(s.lightmapUvs ? "L" : "-").Append((int)s.colliders);
+            // GeometryVersion: meshes made by an older version are rebuilt once
+            sb.Append(s.lightmapUvs ? "L" : "-").Append(GeometryVersion);
         }
 
         /// <summary>
@@ -1033,8 +1102,7 @@ namespace BasicBuilder.EditorTools
             if (!same) r.sharedMaterials = distinct.ToArray();
 
             var mc = part.GetComponent<MeshCollider>();
-            var mode = BuilderSettings.instance.colliders;
-            if (collider && (mode == ColliderMode.Mesh || mode == ColliderMode.Boxes && !(part is BuilderWall)))
+            if (collider)
             {
                 if (mc == null) mc = part.gameObject.AddComponent<MeshCollider>();
                 mc.sharedMesh = null;

@@ -112,8 +112,15 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Close the bottom face (hidden when the column stands on a floor).")]
         internal bool capBottom = true;
 
-        [SerializeField, Tooltip("Keep a Mesh Collider with the generated mesh.")]
+        [SerializeField, Tooltip("Simple: a capsule for a round or polygon column, a box for a square one (the shaft; wider rings are left out). Mesh: a Mesh Collider of the exact mesh. None: no collider.")]
+        internal PartCollider colliderType = (PartCollider)(-1); // -1: an older part, set from its old settings on its next build
+
+        // replaced by colliderType; read once to carry an older part's choice over
+        [SerializeField, HideInInspector, Tooltip("Replaced by Collider.")]
         internal bool generateCollider = true;
+
+        // new parts (and Reset in the inspector)
+        void Reset() => colliderType = PartCollider.Simple;
 
         [SerializeField, HideInInspector] internal string signature = "";
 
