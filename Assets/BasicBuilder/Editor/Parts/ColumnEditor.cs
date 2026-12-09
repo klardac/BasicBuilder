@@ -29,42 +29,64 @@ namespace BasicBuilder.EditorTools
             selectedRing = ring;
         }
 
+        /// <summary>The column's outline from the side: the shaft (with its taper) and every ring standing out or cut in.</summary>
+        static Vector2[][] Profile(BuilderColumn c)
+        {
+            float h = Mathf.Max(0.1f, BuilderSystem.ColumnHeight(c)), r = Mathf.Max(0.02f, c.width * 0.5f);
+            float Shaft(float y) => r - c.taper * 0.5f * (y / h);
+            var pts = new List<(float y, float x)> { (0f, Shaft(0f)), (h, Shaft(h)) };
+            foreach (var ring in c.rings)
+            {
+                float y = ring.anchor == RingAnchor.Top ? h - ring.height : ring.height;
+                pts.Add((Mathf.Clamp(y, 0f, h), Shaft(y) + ring.offset));
+            }
+            pts.Sort((a, b) => a.y.CompareTo(b.y));
+            var right = pts.Select(p => new Vector2(p.x, p.y)).ToList();
+            right.Insert(0, new Vector2(0f, 0f));
+            right.Add(new Vector2(0f, h));
+            var left = right.Select(p => new Vector2(-p.x, p.y)).ToArray();
+            return InspectorUI.Fit(right.ToArray(), left);
+        }
+
         public override void OnInspectorGUI()
         {
+            var c0 = (BuilderColumn)target;
+            InspectorUI.Header("Column", targets.Length > 1 ? $"{targets.Length} columns selected"
+                : $"{(c0.section == ColumnSection.Rectangle ? "Square" : c0.section.ToString())} · {Units.Length(BuilderSystem.ColumnHeight(c0))} high · {c0.rings.Count} rings", null, "Column");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             var section = serializedObject.FindProperty("section");
-            EditorGUILayout.PropertyField(section);
             var kind = section.hasMultipleDifferentValues ? (ColumnSection)(-1) : (ColumnSection)section.enumValueIndex;
-            Prop("width", kind == ColumnSection.Rectangle ? "Width X (m)" : "Diameter (m)");
-            if (kind == ColumnSection.Rectangle)
+            using (InspectorUI.Section("Shape", "Drag the ring dots in the Scene view to shape the base and the capital; click a dot between rings to add one."))
             {
-                Prop("depth", "Depth Z (m)");
-                Prop("cornerRadius", "Corner Radius (m)");
-                Prop("cornerSegments", "Corner Segments");
+                InspectorUI.IconEnum(section, "Section", InspectorUI.ColumnSections);
+                InspectorUI.Length(serializedObject.FindProperty("width"), kind == ColumnSection.Rectangle ? "Width X" : "Diameter", 0.05f, 2f);
+                if (kind == ColumnSection.Rectangle)
+                {
+                    InspectorUI.Length(serializedObject.FindProperty("depth"), "Depth Z", 0.05f, 2f);
+                    InspectorUI.Length(serializedObject.FindProperty("cornerRadius"), "Corner Radius", 0f, 0.5f);
+                }
+                else if (kind == ColumnSection.Polygon) EditorGUILayout.IntSlider(serializedObject.FindProperty("sides"), 3, 16, new GUIContent("Sides"));
+                var auto = serializedObject.FindProperty("autoHeight");
+                EditorGUILayout.PropertyField(auto, new GUIContent("Height From Level"));
+                using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
+                    InspectorUI.Length(serializedObject.FindProperty("height"), "Height", 0.3f, 10f);
+                InspectorUI.Length(serializedObject.FindProperty("taper"), "Taper", 0f, 0.3f);
+                InspectorUI.Length(serializedObject.FindProperty("entasis"), "Entasis", 0f, 0.1f);
+                if (targets.Length == 1) InspectorUI.Preview(140f, Profile(c0), "profile");
             }
-            else if (kind == ColumnSection.Round) Prop("sides", "Segments Around");
-            else if (kind == ColumnSection.Polygon) Prop("sides", "Sides");
-
-            var auto = serializedObject.FindProperty("autoHeight");
-            EditorGUILayout.PropertyField(auto, new GUIContent("Height From Level"));
-            using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
-                Prop("height", "Height (m)");
-
-            EditorGUILayout.Space();
-            EditorGUILayout.LabelField("Shaft", EditorStyles.boldLabel);
-            Prop("taper", "Taper (m)");
-            Prop("entasis", "Entasis (m)");
-            Prop("shaftSegments", "Bands");
-
-            EditorGUILayout.Space();
-            Prop("material", "Shaft");
-            Prop("trimMaterial", "Base / Capital");
-            Prop("capMaterial", "Top / Bottom");
-            Prop("capBottom", "Close Bottom");
-            Prop("generateCollider", "Mesh Collider");
-            EditorGUILayout.Space();
-            Prop("rings", "Rings");
+            using (InspectorUI.Section("Surfaces"))
+                InspectorUI.Swatches(serializedObject, ("material", "Shaft"), ("trimMaterial", "Base / Capital"), ("capMaterial", "Top / Bottom"));
+            if (InspectorUI.Advanced("Column"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    if (kind == ColumnSection.Rectangle) Prop("cornerSegments", "Corner Segments");
+                    else if (kind == ColumnSection.Round) Prop("sides", "Segments Around");
+                    Prop("shaftSegments", "Bands");
+                    Prop("capBottom", "Close Bottom");
+                    Prop("generateCollider", "Collider");
+                    Prop("rings", "Rings");
+                }
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();

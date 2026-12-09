@@ -32,6 +32,16 @@ namespace BasicBuilder.Tests
             Add(10, () => Library.Install());
             Add(30, Setup);
             Add(30, () => Grab(EditorGUIUtility.GetMainWindowPosition(), "ed_main"));
+            // the inspectors
+            foreach (var (pick, name) in new (Func<UnityEngine.Object>, string)[]
+            {
+                (() => wall.gameObject, "wall"), (() => door.gameObject, "opening"), (() => roof.gameObject, "roof"),
+                (() => column.gameObject, "column"), (() => b.gameObject, "building"), (() => floor.gameObject, "floor"),
+            })
+            {
+                Add(5, () => Selection.activeObject = pick());
+                Add(60, () => Grab(EditorGUIUtility.GetMainWindowPosition(), "ed_insp_" + name));
+            }
             // editing: handles of a wall, a roof and a column (the upper level hidden for the ground floor's)
             Add(5, () => { LevelOps.SetHidden(b.GetLevels()[1], true); Select(wall); View(new Vector3(4f, 0.5f, 3f), Quaternion.Euler(45f, -30f, 0f), 6.5f); });
             Add(60, () => Grab(Scene(), "ed_wall_handles"));

@@ -16,6 +16,9 @@ namespace BasicBuilder.EditorTools
 
         public override void OnInspectorGUI()
         {
+            var r0 = (BuilderRailing)target;
+            InspectorUI.Header("Railing", targets.Length > 1 ? $"{targets.Length} railings selected"
+                : (r0.stairs != null ? $"Follows {r0.stairs.name}" : $"{r0.points.Count} points{(r0.closed ? ", closed" : "")}") + $" · {Units.Length(r0.height)} high · {ObjectNames.NicifyVariableName(r0.infill.ToString()).ToLowerInvariant()}", null, "Railing");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             var stairs = serializedObject.FindProperty("stairs");
@@ -27,11 +30,11 @@ namespace BasicBuilder.EditorTools
                 Prop("inset", "Inset From Edge (m)");
             }
             else Prop("closed", "Closed Loop");
-            Prop("height", "Height (m)");
+            InspectorUI.Length(serializedObject.FindProperty("height"), "Height", 0.3f, 2f);
 
             var infillTop = serializedObject.FindProperty("infill");
-            EditorGUILayout.PropertyField(infillTop);
-            Prop("railMaterial", "Material");
+            InspectorUI.IconEnum(infillTop, "Infill", InspectorUI.RailingInfills);
+            InspectorUI.Swatches(serializedObject, ("railMaterial", "Rails"), ("postMaterial", "Posts"), ("infillMaterial", "Infill"));
             if (!InspectorUI.Advanced("Railing"))
             {
                 if (EditorGUI.EndChangeCheck())
@@ -67,8 +70,6 @@ namespace BasicBuilder.EditorTools
             if (kind == RailingInfill.Bars || (int)kind < 0) Prop("barCount", "Bars");
 
             EditorGUILayout.Space();
-            Prop("postMaterial", "Posts");
-            Prop("infillMaterial", "Infill");
             Prop("generateCollider", "Mesh Collider");
             if (!follows)
             {

@@ -2,6 +2,22 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.8.0] - 2026-12-09
+
+### Changed
+- Inspectors redrawn: a header strip with the part's kind, a one-line summary and a warning badge; settings in titled
+  cards; materials as swatches (click to pick, drop a material, right click to clear); kinds, shapes, roof types,
+  sections, stair styles and infills as drawn icon buttons; lengths with units and sliders; help in "?" tooltips;
+  small drawings of an opening's front, a roof's cross-section, a column's profile and a flight's side. The
+  building's levels are a shaded table.
+
+### Added
+- Scene view right click on a wall: add a window, door or niche there, add or delete a corner, split the wall (or
+  open a loop) there; on a floor: add a hole there or a railing along the edge; select the level, bake.
+- **Room** in the draw tool and the toolbar: click two opposite corners for walls, a floor and (optionally) a roof.
+- Library: a search field and **Recent** materials.
+- Toolbar **Lengths**: every wall's side lengths in the Scene view, selected or not.
+
 ## [2.7.0] - 2026-12-09
 
 ### Added

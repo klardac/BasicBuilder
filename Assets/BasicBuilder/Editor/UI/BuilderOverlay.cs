@@ -3,6 +3,7 @@ using UnityEditor.Overlays;
 using UnityEditor.ShortcutManagement;
 using UnityEditor.Toolbars;
 using UnityEngine;
+using UnityEngine.UIElements;
 
 namespace BasicBuilder.EditorTools
 {
@@ -16,8 +17,8 @@ namespace BasicBuilder.EditorTools
         public const string Id = "basic-builder-toolbar";
 
         BuilderOverlay() : base(
-            LevelDropdown.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
-            AddCutter.Id, LibraryButton.Id, Styles.Id, Bake.Id, Help.Id)
+            LevelDropdown.Id, DrawRoom.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
+            AddCutter.Id, LibraryButton.Id, ShowLengths.Id, Styles.Id, Bake.Id, Help.Id)
         { }
     }
 
@@ -32,6 +33,28 @@ namespace BasicBuilder.EditorTools
         }
 
         protected abstract void Run();
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class DrawRoom : BuilderButton
+    {
+        public const string Id = BuilderOverlay.Id + "/room";
+        public DrawRoom() : base("Room", null, "Click two opposite corners: walls, a floor and (if you like) a roof in one go.") { }
+        protected override void Run() => DrawTool.Activate(DrawTool.Mode.Room);
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class ShowLengths : EditorToolbarToggle
+    {
+        public const string Id = BuilderOverlay.Id + "/lengths";
+
+        public ShowLengths()
+        {
+            text = "Lengths";
+            tooltip = "Show every wall's lengths in the Scene view, selected or not.";
+            value = LengthLabels.Show;
+            this.RegisterValueChangedCallback(e => { LengthLabels.Show = e.newValue; SceneView.RepaintAll(); });
+        }
     }
 
     [EditorToolbarElement(Id, typeof(SceneView))]

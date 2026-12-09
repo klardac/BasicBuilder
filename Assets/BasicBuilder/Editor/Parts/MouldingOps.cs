@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -33,15 +34,26 @@ namespace BasicBuilder.EditorTools
 
         public override void OnInspectorGUI()
         {
+            var md0 = (BuilderMoulding)target;
+            InspectorUI.Header("Moulding", targets.Length > 1 ? $"{targets.Length} mouldings selected"
+                : $"{Units.Length(md0.height)} from the {md0.anchor.ToString().ToLowerInvariant()} · {md0.sides.ToString().ToLowerInvariant()} side" + (md0.Wall != null ? $" · on {md0.Wall.name}" : ""),
+                targets.Cast<BuilderMoulding>().Any(m => m.Wall == null) ? new[] { "A moulding runs along the Basic Builder wall it is placed under (make it a child of the wall)." } : null, "Moulding");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("anchor"), new GUIContent("Measured From"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("height"), new GUIContent("Height (m)"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("sides"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("stopAtOpenings"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("material"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), new GUIContent("Mesh Collider"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("profile"), new GUIContent("Profile (x out, y up)"), true);
+            using (InspectorUI.Section("Placement"))
+            {
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("anchor"), new GUIContent("Measured From"));
+                InspectorUI.Length(serializedObject.FindProperty("height"), "Height", 0f, 5f);
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("sides"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("stopAtOpenings"));
+                InspectorUI.Swatches(serializedObject, ("material", "Material"));
+            }
+            if (InspectorUI.Advanced("Moulding"))
+                using (new EditorGUI.IndentLevelScope())
+                {
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), new GUIContent("Collider"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("profile"), new GUIContent("Profile (x out, y up)"), true);
+                }
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
@@ -53,12 +65,6 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button("Apply", GUILayout.Width(60)))
                     foreach (var t in targets) MouldingOps.ApplyPreset((BuilderMoulding)t, preset);
             }
-            foreach (var t in targets)
-                if (((BuilderMoulding)t).Wall == null)
-                {
-                    EditorGUILayout.HelpBox("A moulding runs along the Basic Builder wall it is placed under (make it a child of the wall).", MessageType.Warning);
-                    break;
-                }
         }
     }
 }

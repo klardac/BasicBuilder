@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -16,47 +17,70 @@ namespace BasicBuilder.EditorTools
         static readonly Color SizeColor = new Color(0.3f, 0.9f, 0.4f, 1f);
         static StairPreset preset = StairPreset.LShape;
 
+        /// <summary>The first flight from the side: its steps (or its slope), straight up to its rise.</summary>
+        static Vector2[][] Side(StairMesher.Layout lay, StairSpec spec, StairStyle style)
+        {
+            int n = Mathf.Max(1, lay.modules.Count > 0 ? lay.modules[0].steps : 1);
+            float g = Mathf.Max(0.05f, spec.going), r = lay.riser, L = n * g, top = n * r;
+            if (style == StairStyle.Ramp) return InspectorUI.Fit(new[] { new Vector2(0f, 0f), new Vector2(L, top), new Vector2(L, 0f), new Vector2(0f, 0f) });
+            var p = new List<Vector2> { new Vector2(0f, 0f) };
+            for (int k = 0; k < n; k++) { p.Add(new Vector2(k * g, (k + 1) * r)); p.Add(new Vector2((k + 1) * g, (k + 1) * r)); }
+            p.Add(new Vector2(L, style == StairStyle.Slab ? top - spec.slabThickness * 2f : 0f));
+            p.Add(style == StairStyle.Slab ? new Vector2(spec.slabThickness, 0f) : new Vector2(0f, 0f));
+            if (style != StairStyle.Slab) p.Add(new Vector2(0f, 0f));
+            return InspectorUI.Fit(p.ToArray());
+        }
+
         public override void OnInspectorGUI()
         {
+            var st0 = (BuilderStairs)target;
+            var spec0 = BuilderSystem.Describe(st0);
+            var lay0 = StairMesher.Plan(spec0);
+            int steps = lay0.modules.Sum(m => m.steps);
+            InspectorUI.Header(st0.style == StairStyle.Ramp ? "Ramp" : "Stairs", targets.Length > 1 ? $"{targets.Length} stairs selected"
+                : $"{steps} steps · riser {Units.Length(lay0.riser)} · rise {Units.Length(spec0.rise)} · {StairOps.Comfort(lay0.riser, spec0.going)}", null, "Stairs");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
-            Prop("width", "Width (m)");
-            Prop("going", "Tread Depth (m)");
-            var autoRise = serializedObject.FindProperty("autoRise");
-            EditorGUILayout.PropertyField(autoRise, new GUIContent("Rise From Level"));
-            using (new EditorGUI.DisabledScope(autoRise.boolValue && !autoRise.hasMultipleDifferentValues))
-                Prop("rise", "Rise (m)");
             var style = serializedObject.FindProperty("style");
-            EditorGUILayout.PropertyField(style);
-            if (style.enumValueIndex == (int)StairStyle.Ramp && targets.Length == 1)
+            using (InspectorUI.Section("Shape", "Flights and landings below: add, remove and reorder them, or start from a layout preset."))
             {
-                var st = (BuilderStairs)target;
-                float riser = StairMesher.Plan(BuilderSystem.Describe(st)).riser, slope = riser / Mathf.Max(0.01f, st.going);
-                using (new EditorGUILayout.HorizontalScope())
+                InspectorUI.IconEnum(style, "Style", InspectorUI.StairStyles);
+                InspectorUI.Length(serializedObject.FindProperty("width"), "Width", 0.4f, 4f);
+                InspectorUI.Length(serializedObject.FindProperty("going"), style.enumValueIndex == (int)StairStyle.Ramp ? "Length Per Step" : "Tread Depth", 0.15f, 3f);
+                var autoRise = serializedObject.FindProperty("autoRise");
+                EditorGUILayout.PropertyField(autoRise, new GUIContent("Rise From Level"));
+                using (new EditorGUI.DisabledScope(autoRise.boolValue && !autoRise.hasMultipleDifferentValues))
+                    InspectorUI.Length(serializedObject.FindProperty("rise"), "Rise", 0.1f, 8f);
+                if (style.enumValueIndex == (int)StairStyle.Ramp && targets.Length == 1)
                 {
-                    EditorGUILayout.HelpBox($"Slope {slope * 100f:0.#}% (1:{1f / Mathf.Max(1e-4f, slope):0.#}). The length per step (Going) sets it.", slope > 1f / 12f + 1e-4f ? MessageType.Warning : MessageType.None);
-                    if (GUILayout.Button(new GUIContent("Make It 1:12", "A wheelchair ramp's usual slope: the going becomes 12 risers long."), GUILayout.Width(90), GUILayout.Height(38)))
+                    float slope = lay0.riser / Mathf.Max(0.01f, st0.going);
+                    using (new EditorGUILayout.HorizontalScope())
                     {
-                        Undo.RecordObject(st, "Ramp Slope");
-                        st.going = riser * 12f;
-                        BuilderSystem.MarkDirty();
+                        EditorGUILayout.HelpBox($"Slope {slope * 100f:0.#}% (1:{1f / Mathf.Max(1e-4f, slope):0.#}).", slope > 1f / 12f + 1e-4f ? MessageType.Warning : MessageType.None);
+                        if (GUILayout.Button(new GUIContent("Make It 1:12", "A wheelchair ramp's usual slope: the going becomes 12 risers long."), GUILayout.Width(90), GUILayout.Height(38)))
+                        {
+                            Undo.RecordObject(st0, "Ramp Slope");
+                            st0.going = lay0.riser * 12f;
+                            BuilderSystem.MarkDirty();
+                        }
                     }
                 }
+                if (targets.Length == 1) InspectorUI.Preview(90f, Side(lay0, spec0, st0.style), "side");
             }
-            Prop("stepMaterial", "Material");
+            using (InspectorUI.Section("Surfaces"))
+                InspectorUI.Swatches(serializedObject, ("stepMaterial", "Steps"), ("sideMaterial", "Sides"), ("undersideMaterial", "Underside"));
             if (InspectorUI.Advanced("Stairs"))
                 using (new EditorGUI.IndentLevelScope())
                 {
                     var autoSteps = serializedObject.FindProperty("autoSteps");
                     EditorGUILayout.PropertyField(autoSteps, new GUIContent("Auto Steps"));
                     using (new EditorGUI.DisabledScope(!autoSteps.boolValue && !autoSteps.hasMultipleDifferentValues))
-                        Prop("targetRiser", "Preferred Riser (m)");
-                    if (style.enumValueIndex == (int)StairStyle.Slab || style.hasMultipleDifferentValues) Prop("slabThickness", "Slab Thickness (m)");
-                    Prop("nosing", "Nosing (m)");
-                    Prop("nosingThickness", "Nosing Thickness (m)");
-                    Prop("uTurnGap", "U-Turn Gap (m)");
-                    Prop("sideMaterial", "Sides");
-                    Prop("undersideMaterial", "Underside");
+                        InspectorUI.Length(serializedObject.FindProperty("targetRiser"), "Preferred Riser", 0.1f, 0.25f);
+                    if (style.enumValueIndex == (int)StairStyle.Slab || style.hasMultipleDifferentValues)
+                        InspectorUI.Length(serializedObject.FindProperty("slabThickness"), "Slab Thickness", 0.05f, 0.5f);
+                    InspectorUI.Length(serializedObject.FindProperty("nosing"), "Nosing", 0f, 0.06f);
+                    InspectorUI.Length(serializedObject.FindProperty("nosingThickness"), "Nosing Thickness", 0f, 0.08f);
+                    InspectorUI.Length(serializedObject.FindProperty("uTurnGap"), "U-Turn Gap", 0f, 1f);
                     Prop("colliderMode", "Collider");
                 }
             if (EditorGUI.EndChangeCheck())

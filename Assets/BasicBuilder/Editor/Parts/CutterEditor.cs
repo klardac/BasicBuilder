@@ -13,6 +13,10 @@ namespace BasicBuilder.EditorTools
 
         public override void OnInspectorGUI()
         {
+            var c0 = (BuilderBooleanCutter)target;
+            int cuts = BuilderSystem.ReportOf(c0).Count();
+            InspectorUI.Header("Boolean Cutter", targets.Length > 1 ? $"{targets.Length} cutters selected"
+                : $"{c0.Mode} · cuts {cuts} part(s) · move, turn or scale it in the Scene view", null, "Cutter");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("mode"), ModeLabel);

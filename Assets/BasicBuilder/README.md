@@ -1,4 +1,4 @@
-# Basic Builder 2.7.0
+# Basic Builder 2.8.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -139,6 +139,18 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## 2.8 eklemeleri
+
+- **Yeni inspector'lar:** üstte parçanın türü, tek satır özet ve uyarı rozeti; ayarlar başlıklı kartlarda;
+  malzemeler kartela olarak (tıkla seç, materyal bırak, sağ tıkla temizle); tür/biçim/çatı tipi/kesit/merdiven
+  stili/dolgu ikonlu düğmelerle; uzunluklar birimli kaydırıcılarla; yardım "?" ipuçlarında; açıklığın önden
+  görünüşü, çatının kesiti, kolonun profili, merdivenin yandan görünüşü küçük çizimlerle. Katlar tablo halinde.
+- **Sağ tık menüsü (Scene view):** duvarda buraya pencere/kapı/niş ekle, köşe ekle/sil, duvarı burada böl (ya da
+  döngüyü aç); zeminde buraya delik ekle, kenar boyunca korkuluk; katı seç, bake.
+- **Room:** çizim aracında ve araç çubuğunda: iki karşı köşeye tıkla, duvarlar + zemin (+ istersen çatı).
+- **Library:** arama kutusu ve **Recent** (son kullanılan materyaller).
+- **Lengths:** araç çubuğundan aç: bütün duvarların kenar uzunlukları Scene view'da.
 
 ## 2.7 eklemeleri
 

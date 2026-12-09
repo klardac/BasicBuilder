@@ -13,7 +13,7 @@ namespace BasicBuilder.EditorTools
     [EditorTool("Draw Walls, Floors and Railings")]
     internal sealed class DrawTool : EditorTool
     {
-        internal enum Mode { Walls = 0, Floor = 1, Railing = 2 }
+        internal enum Mode { Walls = 0, Floor = 1, Railing = 2, Room = 3 }
 
         const string ModePref = "BasicBuilder.Draw.Mode";
         const string ThicknessPref = "BasicBuilder.Draw.Thickness";
@@ -139,7 +139,13 @@ namespace BasicBuilder.EditorTools
                 bool closesLoop = points.Count >= 3 && (HandleUtility.WorldToGUIPoint(points[0]) - e.mousePosition).magnitude < 12f;
                 bool doubleClick = EditorApplication.timeSinceStartup - lastClick < 0.3 && points.Count >= 2;
                 lastClick = EditorApplication.timeSinceStartup;
-                if (closesLoop) Finish(true);
+                if (CurrentMode == Mode.Room)
+                {
+                    // a room: two opposite corners
+                    if (points.Count == 0) points.Add(hover);
+                    else if ((points[0] - hover).sqrMagnitude > 1e-4f) { points.Add(hover); Finish(true); }
+                }
+                else if (closesLoop) Finish(true);
                 else if (doubleClick) Finish(CurrentMode == Mode.Floor);
                 else if (points.Count == 0 || (points[points.Count - 1] - hover).sqrMagnitude > 1e-8f) points.Add(hover);
                 GUIUtility.hotControl = 0;
@@ -197,9 +203,10 @@ namespace BasicBuilder.EditorTools
 
         void DrawPreview()
         {
-            var col = CurrentMode == Mode.Walls ? new Color(1f, 0.6f, 0.15f, 1f) : CurrentMode == Mode.Railing ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
+            var col = CurrentMode == Mode.Walls || CurrentMode == Mode.Room ? new Color(1f, 0.6f, 0.15f, 1f) : CurrentMode == Mode.Railing ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
             var line = new List<Vector3>(points);
             if (hoverValid) line.Add(hover);
+            if (CurrentMode == Mode.Room && line.Count == 2) line = Rectangle(line[0], line[1]);
             if (CurrentMode == Mode.Floor && line.Count >= 3) line.Add(line[0]);
             Handles.color = col;
             if (line.Count >= 2) Handles.DrawAAPolyLine(4f, line.ToArray());
@@ -229,7 +236,14 @@ namespace BasicBuilder.EditorTools
             panel = new Rect(10, view.position.height - 200, 320, 168);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
-            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing" });
+            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room" });
+            if (CurrentMode == Mode.Room)
+            {
+                using (new EditorGUI.DisabledScope(Style != null))
+                    Thickness = EditorGUILayout.FloatField("Wall Thickness (m)", Thickness);
+                RoofOnRoom = EditorGUILayout.ToggleLeft("Add a roof", RoofOnRoom);
+                GUILayout.Label("Click two opposite corners: walls, a floor" + (RoofOnRoom ? " and a roof." : "."), EditorStyles.miniLabel);
+            }
             if (CurrentMode == Mode.Walls)
             {
                 Style = (WallStyle)EditorGUILayout.ObjectField(new GUIContent("Style", "A saved wall (Tools > Basic Builder > Styles)."), Style, typeof(WallStyle), false);
@@ -250,8 +264,35 @@ namespace BasicBuilder.EditorTools
             Handles.EndGUI();
         }
 
+        /// <summary>The axis-aligned rectangle (in the active level's plan) with these opposite corners, closed.</summary>
+        internal static List<Vector3> Rectangle(Vector3 a, Vector3 b)
+        {
+            var parent = PartOps.DefaultParent(out _);
+            Vector3 la = parent != null ? parent.InverseTransformPoint(a) : a, lb = parent != null ? parent.InverseTransformPoint(b) : b;
+            var l = new List<Vector3> { la, new Vector3(lb.x, la.y, la.z), new Vector3(lb.x, la.y, lb.z), new Vector3(la.x, la.y, lb.z) };
+            // counter-clockwise in plan (x, z), the way the other tools draw rooms: the walls' fronts face out
+            float area = 0f;
+            for (int i = 0; i < 4; i++) area += l[i].x * l[(i + 1) % 4].z - l[(i + 1) % 4].x * l[i].z;
+            if (area < 0f) l.Reverse();
+            var r = l.ConvertAll(p => parent != null ? parent.TransformPoint(p) : p);
+            r.Add(r[0]);
+            return r;
+        }
+
+        const string RoofPref = "BasicBuilder.Draw.RoofOnRoom";
+        static bool RoofOnRoom { get => EditorPrefs.GetBool(RoofPref, false); set => EditorPrefs.SetBool(RoofPref, value); }
+
         void Finish(bool closed)
         {
+            if (CurrentMode == Mode.Room)
+            {
+                if (points.Count < 2) return;
+                var rect = Rectangle(points[0], points[1]);
+                rect.RemoveAt(rect.Count - 1);
+                points.Clear();
+                points.AddRange(rect);
+                closed = true;
+            }
             int min = closed ? 3 : 2;
             if (points.Count < min) return;
             var parent = PartOps.DefaultParent(out _);
@@ -287,9 +328,14 @@ namespace BasicBuilder.EditorTools
                 if (style != null) StyleOps.Apply(style, w);
                 else if (SurfaceMaterial != null) { w.frontMaterial = SurfaceMaterial; BuilderSystem.Refresh(w, true); }
                 created = w.gameObject;
-                if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
+                if (CurrentMode == Mode.Room)
+                {
+                    PartOps.FloorFromWall(w);
+                    if (RoofOnRoom) RoofOps.OnWall(w);
+                }
+                else if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
             }
-            Undo.SetCurrentGroupName(CurrentMode == Mode.Floor ? "Draw Floor" : CurrentMode == Mode.Railing ? "Draw Railing" : "Draw Wall");
+            Undo.SetCurrentGroupName(CurrentMode == Mode.Floor ? "Draw Floor" : CurrentMode == Mode.Railing ? "Draw Railing" : CurrentMode == Mode.Room ? "Draw Room" : "Draw Wall");
             Undo.CollapseUndoOperations(group);
             BuilderSystem.MarkDirty();
             points.Clear();

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -13,6 +14,7 @@ namespace BasicBuilder.EditorTools
         static readonly string[] Tabs = { "Windows & Doors", "Materials", "My Presets" };
         int tab;
         string category = "All";
+        string search = "";
         Vector2 scroll;
 
         [MenuItem("Tools/Basic Builder/Library/Open Library", false, 45)]
@@ -32,9 +34,10 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button("Install Library", GUILayout.Height(32))) Library.Install();
                 return;
             }
-            var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Floor", "Wall", "Roof", "Openings", "Mine" };
+            var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Recent", "Floor", "Wall", "Roof", "Openings", "Mine" };
             if (!cats.Contains(category)) category = "All";
             category = cats[GUILayout.Toolbar(System.Array.IndexOf(cats, category), cats, EditorStyles.miniButton)];
+            search = EditorGUILayout.TextField(search, EditorStyles.toolbarSearchField);
             EditorGUILayout.LabelField(tab == 0 ? "Drag onto a wall, or click to place with the Place Openings tool." : "Drag onto a part's face in the Scene view or into a material field.",
                 EditorStyles.centeredGreyMiniLabel);
             scroll = EditorGUILayout.BeginScrollView(scroll);
@@ -60,7 +63,8 @@ namespace BasicBuilder.EditorTools
                     EditorGUIUtility.PingObject(PresetOps.Save(part, part.name));
             EditorGUILayout.LabelField("Applying a preset copies the settings, not the part's corners.", EditorStyles.centeredGreyMiniLabel);
             scroll = EditorGUILayout.BeginScrollView(scroll);
-            var list = PresetOps.All();
+            presetSearch = EditorGUILayout.TextField(presetSearch, EditorStyles.toolbarSearchField);
+            var list = PresetOps.All().Where(x => Matches(x.name, presetSearch)).ToList();
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button(new GUIContent("Export...", "Your presets and styles, with the materials they use, in a .unitypackage for other projects.")))
@@ -91,7 +95,7 @@ namespace BasicBuilder.EditorTools
         void Openings()
         {
             const float w = 160f, h = 150f;
-            var defs = Library.Openings.Where(d => category == "All" || d.category == category).ToList();
+            var defs = Library.Openings.Where(d => (category == "All" || d.category == category) && Matches(d.name, search)).ToList();
             Grid(defs.Count, w, h, (i, r) =>
             {
                 var d = defs[i];
@@ -109,7 +113,8 @@ namespace BasicBuilder.EditorTools
         {
             const float w = 110f, h = 128f;
             if (category == "Mine") { MyMaterials(w, h); return; }
-            var defs = Library.Materials.Where(d => category == "All" || d.category == category).ToList();
+            if (category == "Recent") { MaterialGrid(Recent().Where(m => Matches(m.name, search)).ToList(), w, h); return; }
+            var defs = Library.Materials.Where(d => (category == "All" || d.category == category) && Matches(d.name, search)).ToList();
             Grid(defs.Count, w, h, (i, r) =>
             {
                 var d = defs[i];
@@ -119,7 +124,7 @@ namespace BasicBuilder.EditorTools
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
                 else { EditorGUI.DrawRect(img, d.tint); if (m != null && AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint(); }
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), d.name, EditorStyles.centeredGreyMiniLabel);
-                Interact(r, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); } });
+                Interact(r, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); } });
             });
         }
 
@@ -145,7 +150,7 @@ namespace BasicBuilder.EditorTools
                 }
                 e.Use();
             }
-            var mine = Library.MyMaterials();
+            var mine = Library.MyMaterials().Where(m => Matches(m.name, search)).ToList();
             Grid(mine.Count, w, h, (i, r) =>
             {
                 var m = mine[i];
@@ -154,7 +159,44 @@ namespace BasicBuilder.EditorTools
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
                 else if (AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint();
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
-                Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); });
+                Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
+            });
+        }
+
+        string presetSearch = "";
+
+        /// <summary>Case-blind search in names (all words must appear).</summary>
+        internal static bool Matches(string name, string query) =>
+            string.IsNullOrWhiteSpace(query) || query.Split(' ').All(q => name.IndexOf(q, System.StringComparison.OrdinalIgnoreCase) >= 0);
+
+        const string RecentPref = "BasicBuilder.Library.Recent";
+
+        /// <summary>The materials last picked or dragged from the Library, newest first.</summary>
+        internal static List<Material> Recent() =>
+            EditorPrefs.GetString(RecentPref, "").Split('|').Where(g => g.Length > 0)
+                .Select(g => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(g))).Where(m => m != null).ToList();
+
+        internal static void Remember(Material m)
+        {
+            string guid = AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(m));
+            if (string.IsNullOrEmpty(guid)) return;
+            var l = EditorPrefs.GetString(RecentPref, "").Split('|').Where(g => g.Length > 0 && g != guid).ToList();
+            l.Insert(0, guid);
+            EditorPrefs.SetString(RecentPref, string.Join("|", l.Take(12)));
+        }
+
+        void MaterialGrid(List<Material> list, float w, float h)
+        {
+            if (list.Count == 0) { EditorGUILayout.HelpBox("Materials you pick or drag from the Library show up here.", MessageType.None); return; }
+            Grid(list.Count, w, h, (i, r) =>
+            {
+                var m = list[i];
+                var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
+                var preview = AssetPreview.GetAssetPreview(m);
+                if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
+                else if (AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint();
+                GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
+                Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
             });
         }
 
@@ -185,6 +227,7 @@ namespace BasicBuilder.EditorTools
                     DragAndDrop.PrepareStartDrag();
                     DragAndDrop.objectReferences = new[] { asset };
                     DragAndDrop.StartDrag(asset.name);
+                    if (asset is Material dm) Remember(dm);
                     e.Use();
                     break;
                 case EventType.MouseUp when GUIUtility.hotControl == id:

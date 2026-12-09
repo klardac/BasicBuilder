@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -11,6 +12,8 @@ namespace BasicBuilder.EditorTools
         public override void OnInspectorGUI()
         {
             var b = (Building)target;
+            var lv = b.GetLevels();
+            InspectorUI.Header("Building", $"{lv.Count} level(s) · {Units.Length(lv.Sum(x => x.height))} high · active: {(b.ActiveLevel != null ? b.ActiveLevel.name : "none")}", null, "Building");
             serializedObject.Update();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultLevelHeight"), new GUIContent("New Level Height (m)"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultSlabThickness"), new GUIContent("New Slab Thickness (m)"));
@@ -34,8 +37,14 @@ namespace BasicBuilder.EditorTools
             for (int i = levels.Count - 1; i >= 0; i--)
             {
                 var l = levels[i];
-                using (new EditorGUILayout.HorizontalScope())
+                using (var row = new EditorGUILayout.HorizontalScope())
                 {
+                    // a table: every other row shaded, the active level marked
+                    if (Event.current.type == EventType.Repaint)
+                    {
+                        if (l == active) EditorGUI.DrawRect(row.rect, new Color(1f, 0.55f, 0.15f, 0.12f));
+                        else if (i % 2 == 0) EditorGUI.DrawRect(row.rect, new Color(1f, 1f, 1f, EditorGUIUtility.isProSkin ? 0.03f : 0.25f));
+                    }
                     bool isActive = l == active;
                     if (GUILayout.Toggle(isActive, GUIContent.none, EditorStyles.radioButton, GUILayout.Width(18)) && !isActive)
                         LevelOps.SetActive(b, l);
