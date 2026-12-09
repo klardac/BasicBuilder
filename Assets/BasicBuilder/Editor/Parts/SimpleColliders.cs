@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using UnityEditor;
 using UnityEngine;
 
 namespace BasicBuilder.EditorTools
@@ -28,6 +29,10 @@ namespace BasicBuilder.EditorTools
         public static Transform Holder(Component part, bool on)
         {
             var holder = part.transform.Find(Name);
+            // the convex pieces' meshes are ours: they go with their colliders
+            if (holder != null)
+                foreach (var mc in holder.GetComponentsInChildren<MeshCollider>())
+                    if (mc.sharedMesh != null && mc.sharedMesh.name == "Builder Collider" && !EditorUtility.IsPersistent(mc.sharedMesh)) Object.DestroyImmediate(mc.sharedMesh);
             if (!on)
             {
                 if (holder != null) Object.DestroyImmediate(holder.gameObject);
@@ -102,6 +107,157 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ floors
 
+        /// <summary>Every edge of the loops runs along <paramref name="u"/> or square to it (within half a degree).</summary>
+        public static bool Rectilinear(List<Vector2> outline, List<List<Vector2>> holes)
+        {
+            Vector2 u = LongestEdge(outline);
+            var loops = new List<List<Vector2>> { outline };
+            loops.AddRange(holes);
+            foreach (var l in loops)
+                for (int i = 0; i < l.Count; i++)
+                {
+                    Vector2 d = l[(i + 1) % l.Count] - l[i];
+                    if (d.sqrMagnitude < 1e-8f) continue;
+                    float c = Mathf.Abs(Vector2.Dot(d.normalized, u));
+                    if (c > 0.0087f && c < 0.99996f) return false;
+                }
+            return true;
+        }
+
+        static Vector2 LongestEdge(List<Vector2> outline)
+        {
+            Vector2 u = Vector2.right;
+            float best = -1f;
+            for (int i = 0; i < outline.Count; i++)
+            {
+                Vector2 d = outline[(i + 1) % outline.Count] - outline[i];
+                if (d.sqrMagnitude > best) { best = d.sqrMagnitude; u = d.normalized; }
+            }
+            return u;
+        }
+
+        /// <summary>
+        /// The outline (around its holes) cut into few convex pieces: triangulated, then neighbours merged while the
+        /// union stays convex (Hertel-Mehlhorn: at most four times the fewest). Counter-clockwise; empty if the
+        /// outline cannot be triangulated.
+        /// </summary>
+        public static List<List<Vector2>> ConvexPieces(List<Vector2> outline, List<List<Vector2>> holes)
+        {
+            var pts = new List<D2>();
+            List<int> Loop(List<Vector2> l, bool ccw)
+            {
+                var idx = new List<int>();
+                foreach (var p in l) { idx.Add(pts.Count); pts.Add(new D2(p.x, p.y)); }
+                if (Poly2D.SignedArea(pts, idx) > 0 != ccw) idx.Reverse();
+                return idx;
+            }
+            var outer = Loop(outline, true);
+            var holeIdx = holes.ConvertAll(h => Loop(h, false));
+            var tris = Poly2D.Triangulate(pts, outer, holeIdx, 1e-9);
+            var pieces = new List<List<int>>();
+            for (int i = 0; i + 2 < tris.Count; i += 3) pieces.Add(new List<int> { tris[i], tris[i + 1], tris[i + 2] });
+
+            bool Convex(List<int> l)
+            {
+                for (int i = 0; i < l.Count; i++)
+                {
+                    D2 a = pts[l[i]], b = pts[l[(i + 1) % l.Count]], c = pts[l[(i + 2) % l.Count]];
+                    if (D2.Cross(b - a, c - b) < -1e-9) return false;
+                }
+                return true;
+            }
+            // two pieces sharing the edge a-b (a -> b in one, b -> a in the other), joined into one loop
+            List<int> Join(List<int> pa, List<int> pb)
+            {
+                for (int i = 0; i < pa.Count; i++)
+                {
+                    int a = pa[i], b = pa[(i + 1) % pa.Count];
+                    for (int j = 0; j < pb.Count; j++)
+                    {
+                        if (pb[j] != b || pb[(j + 1) % pb.Count] != a) continue;
+                        var l = new List<int>();
+                        for (int k = 0; k < pa.Count; k++) l.Add(pa[(i + 1 + k) % pa.Count]);   // b ... a
+                        for (int k = 2; k < pb.Count; k++) l.Add(pb[(j + k) % pb.Count]);      // after a, up to before b
+                        return l;
+                    }
+                }
+                return null;
+            }
+            for (bool merged = true; merged;)
+            {
+                merged = false;
+                for (int i = 0; i < pieces.Count && !merged; i++)
+                    for (int j = i + 1; j < pieces.Count && !merged; j++)
+                    {
+                        var l = Join(pieces[i], pieces[j]);
+                        if (l == null || !Convex(l)) continue;
+                        pieces[i] = l;
+                        pieces.RemoveAt(j);
+                        merged = true;
+                    }
+            }
+            return pieces.ConvertAll(l => Simplify(l.ConvertAll(k => new Vector2((float)pts[k].x, (float)pts[k].y))));
+        }
+
+        /// <summary>Drops points that lie on the line between their neighbours.</summary>
+        static List<Vector2> Simplify(List<Vector2> l)
+        {
+            var r = new List<Vector2>(l);
+            for (int i = 0; i < r.Count && r.Count > 3;)
+            {
+                Vector2 a = r[(i - 1 + r.Count) % r.Count], b = r[i], c = r[(i + 1) % r.Count];
+                Vector2 ab = b - a, bc = c - b;
+                if (Mathf.Abs(ab.x * bc.y - ab.y * bc.x) < 1e-6f * Mathf.Max(1f, ab.magnitude * bc.magnitude)) r.RemoveAt(i);
+                else i++;
+            }
+            return r;
+        }
+
+        /// <summary>A rectangle (four square corners): its centre, size along the first edge and across, and that edge's direction.</summary>
+        public static bool Rectangle(List<Vector2> l, out Vector2 centre, out Vector2 size, out Vector2 axis)
+        {
+            centre = size = axis = default;
+            if (l.Count != 4) return false;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector2 d0 = (l[(i + 1) % 4] - l[i]).normalized, d1 = (l[(i + 2) % 4] - l[(i + 1) % 4]).normalized;
+                if (Mathf.Abs(Vector2.Dot(d0, d1)) > 1e-3f) return false;
+            }
+            axis = (l[1] - l[0]).normalized;
+            size = new Vector2((l[1] - l[0]).magnitude, (l[2] - l[1]).magnitude);
+            centre = (l[0] + l[2]) * 0.5f;
+            return true;
+        }
+
+        /// <summary>A convex prism collider from a convex outline (in the part's plan) between bottom and top.</summary>
+        public static MeshCollider Prism(Transform holder, List<Vector2> outline, float bottom, float top)
+        {
+            int n = outline.Count;
+            var v = new Vector3[2 * n];
+            for (int i = 0; i < n; i++)
+            {
+                v[i] = new Vector3(outline[i].x, bottom, outline[i].y);
+                v[n + i] = new Vector3(outline[i].x, top, outline[i].y);
+            }
+            var t = new List<int>();
+            for (int i = 1; i + 1 < n; i++) { t.Add(0); t.Add(i + 1); t.Add(i); t.Add(n); t.Add(n + i); t.Add(n + i + 1); }
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                t.Add(i); t.Add(j); t.Add(n + j); t.Add(i); t.Add(n + j); t.Add(n + i);
+            }
+            var mesh = new Mesh { name = "Builder Collider" };
+            mesh.vertices = v;
+            mesh.triangles = t.ToArray();
+            mesh.RecalculateBounds();
+            var go = new GameObject("Piece");
+            go.transform.SetParent(holder, false);
+            var mc = go.AddComponent<MeshCollider>();
+            mc.convex = true;
+            mc.sharedMesh = mesh;
+            return mc;
+        }
+
         /// <summary>
         /// Box strips that fill a floor's outline around its holes, between <paramref name="bottom"/> and
         /// <paramref name="top"/>. The strips run along the outline's longest edge; strips with the same spans merge,
@@ -114,13 +270,7 @@ namespace BasicBuilder.EditorTools
             var result = new List<(Vector2, Vector2, Vector2)>();
             if (outline.Count < 3) return result;
             // the strips' frame: u along the longest edge
-            Vector2 u = Vector2.right;
-            float best = -1f;
-            for (int i = 0; i < outline.Count; i++)
-            {
-                Vector2 d = outline[(i + 1) % outline.Count] - outline[i];
-                if (d.sqrMagnitude > best) { best = d.sqrMagnitude; u = d.normalized; }
-            }
+            Vector2 u = LongestEdge(outline);
             Vector2 w = new Vector2(-u.y, u.x);
             var loops = new List<List<Vector2>> { outline };
             loops.AddRange(holes);

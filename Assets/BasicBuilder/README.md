@@ -1,4 +1,4 @@
-# Basic Builder 2.10.0
+# Basic Builder 2.10.1
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -200,7 +200,8 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   **Paint The Room's Walls**: odanın bütün duvar yüzleri tek tıkla boyanır.
 - **Rampa:** Merdiven Style = Ramp (her kol tek eğim). Eğim inspector'da görünür; **Make It 1:12** düğmesi.
 - **Collider:** her duvar, zemin, kolon ve korkuluğun kendi Collider seçimi var: Simple (duvar: açıklıkları açık
-  bırakan en az sayıda box; zemin: delikleri dışarıda bırakan box şeritleri; kolon: yuvarlak/çokgen için capsule,
+  bırakan en az sayıda box; zemin: dik açılıysa en az sayıda box, eğik ya da yuvarlak kenarlıysa kenarı birebir izleyen birkaç dışbükey parça
+  (dikdörtgen olanlar box, diğerleri ince convex mesh collider), delikler açık; kolon: yuvarlak/çokgen için capsule,
   kare için box; korkuluk: her kenar için bir box), Mesh ya da None. Yeni parçalar Simple başlar; eski parçalar
   önceki ayarlarını korur.
 

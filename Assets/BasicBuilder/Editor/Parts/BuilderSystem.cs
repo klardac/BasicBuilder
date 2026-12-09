@@ -318,14 +318,28 @@ namespace BasicBuilder.EditorTools
             return r;
         }
 
-        /// <summary>Box strips for a floor (in its plan), between bottom and top.</summary>
+        /// <summary>
+        /// A floor's simple colliders (in its plan, between bottom and top): boxes for a floor whose sides all meet
+        /// square (strips merged to the fewest), else few convex pieces: a box for each rectangular one, a thin convex
+        /// mesh for the others, so sloped and round sides are followed exactly.
+        /// </summary>
         static void FloorBoxes(BuilderFloor f, List<Vector2> outline, List<List<Vector2>> holes, float bottom, float top, bool on)
         {
             var holder = SimpleColliders.Holder(f, on);
             if (holder == null) return;
-            foreach (var (c, size, axis) in SimpleColliders.FloorStrips(outline, holes))
-                SimpleColliders.Box(holder, new Vector3(c.x, (bottom + top) * 0.5f, c.y),
-                    Quaternion.FromToRotation(Vector3.right, new Vector3(axis.x, 0f, axis.y)), new Vector3(size.x, top - bottom, size.y));
+            void Box(Vector2 c, Vector2 size, Vector2 axis) => SimpleColliders.Box(holder, new Vector3(c.x, (bottom + top) * 0.5f, c.y),
+                Quaternion.FromToRotation(Vector3.right, new Vector3(axis.x, 0f, axis.y)), new Vector3(size.x, top - bottom, size.y));
+            var pieces = SimpleColliders.Rectilinear(outline, holes) ? null : SimpleColliders.ConvexPieces(outline, holes);
+            if (pieces == null || pieces.Count == 0)
+            {
+                foreach (var (c, size, axis) in SimpleColliders.FloorStrips(outline, holes)) Box(c, size, axis);
+                return;
+            }
+            foreach (var piece in pieces)
+            {
+                if (SimpleColliders.Rectangle(piece, out var c, out var size, out var axis)) Box(c, size, axis);
+                else SimpleColliders.Prism(holder, piece, bottom, top);
+            }
         }
 
         /// <summary>A capsule round a round or polygon column's shaft, a box round a square one.</summary>

@@ -283,13 +283,30 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void FloorBoxes_FollowASlopedEdge_WithinAFewCentimetres()
+        public void FloorColliders_SlopedSides_FewConvexPieces()
         {
             var tri = PartOps.CreateFloor(new[] { P(0, 0), P(4, 0), P(0, 3) }, G.transform);
             BuilderSystem.Refresh(tri, true);
-            var boxes = tri.GetComponentsInChildren<BoxCollider>();
-            Assert.Greater(boxes.Length, 1);
-            Assert.AreEqual(6f, boxes.Sum(b => b.size.x * b.size.z), 0.3f, "about the triangle's area");
+            Assert.AreEqual(0, tri.GetComponentsInChildren<BoxCollider>().Length);
+            var pieces = tri.GetComponentsInChildren<MeshCollider>();
+            Assert.AreEqual(1, pieces.Length, "a triangle is one convex piece");
+            Assert.IsTrue(pieces[0].convex);
+
+            // a house-shaped floor (a rectangle under a gable) with a square hole: a handful of pieces, not strips
+            var house = PartOps.CreateFloor(new[] { P(10, 0), P(16, 0), P(16, 4), P(13, 6), P(10, 4) }, G.transform);
+            var hole = new GameObject("Hole");
+            hole.transform.SetParent(house.transform, false);
+            hole.transform.localPosition = new Vector3(13f, 0f, 3f);
+            var h = hole.AddComponent<BuilderFloorHole>();
+            h.width = 1f; h.depth = 1f;
+            BuilderSystem.Refresh(house, true);
+            int count = house.GetComponentsInChildren<Collider>().Length;
+            Assert.LessOrEqual(count, 8, "few colliders");
+            Physics.SyncTransforms();
+            Assert.IsFalse(Physics.Raycast(new Vector3(13f, 5f, 3f), Vector3.down, 10f), "the hole stays open");
+            Assert.IsTrue(Physics.Raycast(new Vector3(13f, 5f, 5.5f), Vector3.down, 10f), "under the gable");
+            Assert.IsTrue(Physics.Raycast(new Vector3(10.3f, 5f, 0.3f), Vector3.down, 10f), "a corner");
+            Assert.IsFalse(Physics.Raycast(new Vector3(10.3f, 5f, 5.5f), Vector3.down, 10f), "outside the gable's slope");
         }
 
         [Test]

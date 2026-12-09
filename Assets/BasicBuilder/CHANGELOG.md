@@ -2,6 +2,13 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.10.1] - 2026-12-09
+
+### Changed
+- Floors with sloped or round sides get few colliders: the floor is cut into convex pieces (a box for each
+  rectangular one, a thin convex mesh collider for the others) that follow its sides exactly, instead of dozens of
+  narrow box strips. Floors whose sides all meet square keep their fewest boxes.
+
 ## [2.10.0] - 2026-12-09
 
 ### Added
