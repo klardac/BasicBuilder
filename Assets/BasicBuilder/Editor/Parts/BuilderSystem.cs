@@ -757,6 +757,7 @@ namespace BasicBuilder.EditorTools
                 leaf = m.leafThickness,
                 columns = Mathf.Max(1, m.columns),
                 rows = Mathf.Max(1, m.rows),
+                separateLeaves = m.openable && m.style == OpeningModelStyle.Door,
             };
         }
 
@@ -768,7 +769,8 @@ namespace BasicBuilder.EditorTools
             var mats = new[] { frame, m.glassMaterial != null ? m.glassMaterial : frame, m.leafMaterial != null ? m.leafMaterial : frame };
             var sb = new StringBuilder("D");
             Add(sb, (int)spec.shape, spec.door ? 1 : 0, spec.x0, spec.x1, spec.y0, spec.y1, spec.rise, spec.quarterSegments, (int)spec.style, spec.frameWidth,
-                spec.frameDepth, spec.z, spec.barWidth, spec.glass, spec.leaf, spec.columns, spec.rows);
+                spec.frameDepth, spec.z, spec.barWidth, spec.glass, spec.leaf, spec.columns, spec.rows,
+                spec.separateLeaves ? 1 : 0, (int)m.leaves, m.swingsToFront ? 1 : 0, m.openAngle);
             AddCommon(sb, mats, m);
             var booleans = Booleans(m, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
@@ -777,10 +779,74 @@ namespace BasicBuilder.EditorTools
             var mb = new MeshBuilder();
             OpeningModelMesher.Build(mb, spec);
             Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial"), booleans, 0);
+            DoorLeaves(m, spec, mats[2]);
             m.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(m);
             return true;
+        }
+
+        public const string LeafName = "Door Leaf (Basic Builder)";
+
+        /// <summary>
+        /// An openable door's leaves: children pivoting on their hinges (at the face they swing towards), each with its
+        /// own mesh and a box collider, and the Door component that turns them in Play mode. Removed when the model
+        /// is not an openable door.
+        /// </summary>
+        static void DoorLeaves(BuilderOpeningModel m, OpeningModelSpec spec, Material material)
+        {
+            var old = new List<Transform>();
+            foreach (Transform c in m.transform) if (c.name.StartsWith(LeafName)) old.Add(c);
+            var door = m.GetComponent<BuilderDoor>();
+            if (!spec.separateLeaves)
+            {
+                foreach (var c in old) Object.DestroyImmediate(c.gameObject);
+                if (door != null) Object.DestroyImmediate(door);
+                return;
+            }
+            var leaves = OpeningModelMesher.Leaves(spec, m.leaves);
+            float side = m.swingsToFront ? 1f : -1f;
+            float zHinge = spec.z + side * spec.leaf * 0.5f;
+            var transforms = new Transform[leaves.Count];
+            var directions = new float[leaves.Count];
+            for (int i = 0; i < leaves.Count; i++)
+            {
+                var (outline, hinge, hingeLeft) = leaves[i];
+                string name = leaves.Count == 1 ? LeafName : LeafName + (hingeLeft ? " L" : " R");
+                var t = old.Find(c => c.name == name);
+                if (t == null)
+                {
+                    t = new GameObject(name).transform;
+                    t.SetParent(m.transform, false);
+                    t.gameObject.AddComponent<MeshFilter>();
+                    t.gameObject.AddComponent<MeshRenderer>();
+                }
+                old.Remove(t);
+                var pivot = new Vector3(hinge, spec.y0, zHinge);
+                t.localPosition = pivot;
+                t.localRotation = Quaternion.identity;
+                t.localScale = Vector3.one;
+                var mb = new MeshBuilder();
+                OpeningModelMesher.Leaf(mb, outline.ConvertAll(p => p - new Vector2(pivot.x, pivot.y)),
+                    spec.z - spec.leaf * 0.5f - zHinge, spec.z + spec.leaf * 0.5f - zHinge);
+                var mf = t.GetComponent<MeshFilter>();
+                mf.sharedMesh = mb.ToMesh(MeshPrefix + "Door Leaf " + m.name, new List<SurfaceUv> { UvFor(material, m) },
+                    BuilderSettings.instance.lightmapUvs, Owns(mf.sharedMesh, t) ? mf.sharedMesh : null); // a duplicate's leaf gets its own
+                owners[mf.sharedMesh] = t;
+                t.GetComponent<MeshRenderer>().sharedMaterial = material;
+                var box = t.GetComponent<BoxCollider>();
+                if (box == null) box = t.gameObject.AddComponent<BoxCollider>();
+                box.center = mf.sharedMesh.bounds.center;
+                box.size = mf.sharedMesh.bounds.size;
+                transforms[i] = t;
+                // turning about up: a leaf reaching right of its hinge swings to +z (the front) for a negative angle
+                directions[i] = (hingeLeft ? -1f : 1f) * side;
+            }
+            foreach (var c in old) Object.DestroyImmediate(c.gameObject);
+            if (door == null) door = m.gameObject.AddComponent<BuilderDoor>();
+            door.leaves = transforms;
+            door.directions = directions;
+            door.openAngle = m.openAngle;
         }
 
         // ------------------------------------------------------------------ spiral stairs

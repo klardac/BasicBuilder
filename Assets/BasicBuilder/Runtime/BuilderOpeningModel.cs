@@ -12,6 +12,17 @@ namespace BasicBuilder
         GlassDoor = 2,
     }
 
+    /// <summary>How a door's leaf is hung.</summary>
+    public enum DoorLeaves
+    {
+        /// <summary>One leaf, hinged on its left (seen from the opening's front).</summary>
+        HingeLeft = 0,
+        /// <summary>One leaf, hinged on its right.</summary>
+        HingeRight = 1,
+        /// <summary>Two leaves meeting in the middle, hinged on both sides.</summary>
+        Double = 2,
+    }
+
     /// <summary>
     /// A window or door model generated for the <see cref="BuilderOpening"/> on the same object: a frame that follows
     /// the hole (rectangle, arch or circle), glazing bars and glass, or a door leaf. No model prefab is needed; the
@@ -54,6 +65,18 @@ namespace BasicBuilder
 
         [SerializeField, Tooltip("Door leaf. Empty = frame material.")]
         internal Material leafMaterial;
+
+        [SerializeField, Tooltip("Doors: the leaf is a part of its own that swings on its hinges; a Door component opens and closes it in Play mode. Off: the leaf is part of the model's mesh.")]
+        internal bool openable = true;
+
+        [SerializeField, Tooltip("One leaf hinged on the left or the right (seen from the opening's front), or two leaves meeting in the middle.")]
+        internal DoorLeaves leaves = DoorLeaves.HingeLeft;
+
+        [SerializeField, Tooltip("On: the leaf swings out to the opening's front (the side it faces). Off: to its back.")]
+        internal bool swingsToFront;
+
+        [SerializeField, Range(10f, 180f), Tooltip("How far the leaf turns when the door is open (°).")]
+        internal float openAngle = 90f;
 
         [SerializeField, HideInInspector] internal string signature = "";
     }

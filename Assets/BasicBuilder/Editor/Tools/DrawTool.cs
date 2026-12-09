@@ -23,6 +23,7 @@ namespace BasicBuilder.EditorTools
         readonly List<Vector3> points = new List<Vector3>();
         Vector3 hover;
         bool hoverValid;
+        DrawSnap.Result snapped;
         Rect panel;
         double lastClick;
         /// <summary>A length being typed (Enter places the next corner that far towards the mouse).</summary>
@@ -178,6 +179,8 @@ namespace BasicBuilder.EditorTools
             var plane = new Plane(Vector3.up, new Vector3(0, y, 0));
             if (!plane.Raycast(ray, out float t)) return false;
             p = ray.GetPoint(t);
+            Vector3 raw = p;
+            snapped = default;
             if (e.shift && points.Count > 0)
             {
                 // 45 degree steps from the last corner
@@ -196,6 +199,14 @@ namespace BasicBuilder.EditorTools
                 local.x = Mathf.Round(local.x / g) * g;
                 local.z = Mathf.Round(local.z / g) * g;
                 p = parent != null ? parent.TransformPoint(local) : local;
+                p.y = y; raw.y = y;
+                // the walls on this floor: their corners, middles and lines, and corners in line
+                var corners = new List<Vector3>();
+                var sides = new List<(Vector3, Vector3)>();
+                DrawSnap.Collect(y, corners, sides);
+                snapped = DrawSnap.Apply(p, raw, corners, sides, points,
+                    parent != null ? parent.right : Vector3.right, parent != null ? parent.forward : Vector3.forward);
+                p = snapped.p;
             }
             p.y = y;
             return true;
@@ -219,6 +230,17 @@ namespace BasicBuilder.EditorTools
             }
             if (hoverValid)
             {
+                if (snapped.guides != null)
+                {
+                    Handles.color = new Color(0.4f, 0.9f, 1f, 0.9f);
+                    foreach (var (from, to) in snapped.guides) Handles.DrawDottedLine(from, to, 3f);
+                }
+                if (snapped.what != null)
+                {
+                    Handles.color = new Color(0.4f, 0.9f, 1f, 1f);
+                    Handles.DrawWireDisc(hover, Vector3.up, HandleUtility.GetHandleSize(hover) * 0.1f);
+                    Handles.Label(hover + Vector3.up * HandleUtility.GetHandleSize(hover) * 0.15f, snapped.what, EditorStyles.whiteMiniLabel);
+                }
                 Handles.color = Color.white;
                 Handles.DrawWireDisc(hover, Vector3.up, HandleUtility.GetHandleSize(hover) * 0.06f);
                 if (points.Count > 0)
@@ -259,7 +281,7 @@ namespace BasicBuilder.EditorTools
             var b = LevelOps.FindBuilding();
             string where = b != null && b.ActiveLevel != null ? $"On {b.name} / {b.ActiveLevel.name}" : "No building selected: drawing at height 0";
             GUILayout.Label(where, EditorStyles.miniLabel);
-            GUILayout.Label("Click: corner   Type a length + Enter: exact corner   First corner / Enter: finish   Backspace: undo   Esc / right click: leave   Shift: 45°   Ctrl: free", EditorStyles.wordWrappedMiniLabel);
+            GUILayout.Label("Click: corner   Type a length + Enter: exact corner   First corner / Enter: finish   Backspace: undo   Esc / right click: leave   Shift: 45°   Ctrl: free (no grid, no snapping to walls)", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();
             Handles.EndGUI();
         }

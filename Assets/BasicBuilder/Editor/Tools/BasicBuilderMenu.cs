@@ -45,6 +45,13 @@ namespace BasicBuilder.EditorTools
         [MenuItem(Root + "Add Floors To Rooms", true)]
         static bool CanAddRoomFloors() => LevelOps.FindBuilding() != null && LevelOps.FindBuilding().ActiveLevel != null;
 
+        [MenuItem(Root + "Add Plan Image", false, 23)]
+        static void AddPlanImage()
+        {
+            var b = LevelOps.FindBuilding();
+            PlanImageOps.Create(b != null ? b.ActiveLevel : null, Selection.activeObject as Texture2D);
+        }
+
         [MenuItem(Root + "Move Selection To Active Level", false, 22)]
         static void MoveToActiveLevel()
         {

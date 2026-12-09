@@ -1,4 +1,4 @@
-# Basic Builder 2.9.0
+# Basic Builder 2.10.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -141,6 +141,24 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## 2.10 eklemeleri
+
+- **Açılan kapılar:** kapı modelinde **Openable** (varsayılan açık): kanat kendi menteşesinde dönen ayrı bir parça
+  olur, kapalıyken box collider'ı geçişi kapatır. **Leaves:** solda menteşeli, sağda menteşeli ya da çift kanat;
+  **Swings To The Front** ve **Open Angle**. Scene view'da açılma yayı görünür. Play modda **Door** bileşeni açar:
+  `Open()`, `Close()`, `Toggle()`, `opened`/`closed` olayları; ya da **Open When Near** (Player tag'li biri ya da
+  bir CharacterController/Rigidbody yaklaşınca açılır, uzaklaşınca kapanır). Bake'ten sonra da çalışır.
+- **Duvarlara yapışma:** çizerken (ve ölçerken) fare duvarların köşelerine, kenar ortalarına ve çizgilerine
+  yapışır; başka bir köşeyle aynı hizaya gelince kesikli kılavuz çıkar. Ctrl: serbest.
+- **Plan görseli:** `Tools > Basic Builder > Add Plan Image` (ya da kat menüsü): bir kat planını katın üstüne serer,
+  üzerinden çizilir. **Set Scale From Two Points:** iki noktaya tıkla, gerçek uzunluğu yaz. Editöre özel; bina
+  dışında durur, bake'e ve export'a girmez, Scene view'da tıklanınca seçilmez.
+- **Rooms:** araç çubuğundan aç: her odanın adı (içindeki zeminin adı) ve net alanı (m²) Scene view'da.
+- **Measure:** araç çubuğunda: iki noktaya tıkla, aradaki mesafe; bir odada gezin, iki duvar yüzü arası net genişlik
+  (Shift: duvar boyunca).
+- **Problems:** `Tools > Basic Builder > Problems` (ya da kat menüsü): sahnedeki bütün uyarılar tek listede;
+  satıra tıkla, parça seçilsin ve görünsün.
 
 ## 2.8 eklemeleri
 

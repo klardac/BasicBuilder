@@ -12,6 +12,8 @@ namespace BasicBuilder.EditorTools
         public OpeningModelStyle style;
         public float frameWidth = 0.06f, frameDepth = 0.07f, z, barWidth = 0.035f, glass = 0.008f, leaf = 0.045f;
         public int columns = 2, rows = 1;
+        /// <summary>Doors: leave the leaf out of the mesh (it is built on its own, see <see cref="OpeningModelMesher.Leaves"/>).</summary>
+        public bool separateLeaves;
     }
 
     /// <summary>
@@ -25,19 +27,17 @@ namespace BasicBuilder.EditorTools
         public static void Build(MeshBuilder mb, OpeningModelSpec s)
         {
             mb.EnsureSubmeshes(SlotCount);
-            float fw = Mathf.Clamp(s.frameWidth, 0.01f, Mathf.Min(s.x1 - s.x0, s.y1 - s.y0) * 0.3f);
+            float fw = FrameWidth(s);
             float fd = Mathf.Max(0.01f, s.frameDepth);
             bool openBottom = s.door;
             // the frame's centre line, half its width inside the hole
             var line = Outline(s, fw * 0.5f, openBottom);
             Frame(mb, line, !openBottom, fw, fd, s.z, s);
             // the inner opening, inside the frame
-            var inner = Outline(s, fw, false);
-            if (openBottom) for (int i = 0; i < inner.Count; i++) { var n = inner[i]; if (n.p.y < s.y0 + fw + 1e-4f) n.p.y = s.y0 + 0.01f; inner[i] = n; }
-            var poly = inner.ConvertAll(n => n.p);
+            var poly = Inner(s, fw);
             if (s.style == OpeningModelStyle.Door)
             {
-                ExtrudeZ(mb, poly, s.z - s.leaf * 0.5f, s.z + s.leaf * 0.5f, LeafSlot);
+                if (!s.separateLeaves) ExtrudeZ(mb, poly, s.z - s.leaf * 0.5f, s.z + s.leaf * 0.5f, LeafSlot);
                 return;
             }
             ExtrudeZ(mb, poly, s.z - s.glass * 0.5f, s.z + s.glass * 0.5f, GlassSlot);
@@ -56,6 +56,59 @@ namespace BasicBuilder.EditorTools
                 float y = Mathf.Lerp(iy0, top, (float)r / s.rows);
                 Box(mb, ix0, ix1, y - bw * 0.5f, y + bw * 0.5f, s.z - bd * 0.5f, s.z + bd * 0.5f, FrameSlot);
             }
+        }
+
+        static float FrameWidth(OpeningModelSpec s) => Mathf.Clamp(s.frameWidth, 0.01f, Mathf.Min(s.x1 - s.x0, s.y1 - s.y0) * 0.3f);
+
+        /// <summary>The opening inside the frame (a door's reaches down to just above the floor).</summary>
+        static List<Vector2> Inner(OpeningModelSpec s, float fw)
+        {
+            var inner = Outline(s, fw, false);
+            if (s.door) for (int i = 0; i < inner.Count; i++) { var n = inner[i]; if (n.p.y < s.y0 + fw + 1e-4f) n.p.y = s.y0 + 0.01f; inner[i] = n; }
+            return inner.ConvertAll(n => n.p);
+        }
+
+        /// <summary>
+        /// A door's leaves when they are parts of their own: each one's outline (in the opening's x, y) and the x of
+        /// its hinge; hingeLeft: the leaf reaches to the right of its hinge. Two leaves leave a 3 mm gap between them.
+        /// </summary>
+        public static List<(List<Vector2> outline, float hinge, bool hingeLeft)> Leaves(OpeningModelSpec s, DoorLeaves kind)
+        {
+            var poly = Inner(s, FrameWidth(s));
+            float minX = float.MaxValue, maxX = float.MinValue;
+            foreach (var p in poly) { minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x); }
+            var l = new List<(List<Vector2>, float, bool)>();
+            if (kind == DoorLeaves.Double)
+            {
+                float cx = (minX + maxX) * 0.5f, gap = 0.0015f;
+                l.Add((Clip(poly, cx - gap, true), minX, true));
+                l.Add((Clip(poly, cx + gap, false), maxX, false));
+            }
+            else if (kind == DoorLeaves.HingeRight) l.Add((poly, maxX, false));
+            else l.Add((poly, minX, true));
+            return l;
+        }
+
+        /// <summary>The leaf's solid, from z0 to z1 (one submesh).</summary>
+        public static void Leaf(MeshBuilder mb, List<Vector2> outline, float z0, float z1)
+        {
+            mb.EnsureSubmeshes(1);
+            ExtrudeZ(mb, outline, z0, z1, 0);
+        }
+
+        /// <summary>The part of a convex outline left (keepLeft) or right of x.</summary>
+        static List<Vector2> Clip(List<Vector2> poly, float x, bool keepLeft)
+        {
+            var r = new List<Vector2>();
+            bool In(Vector2 p) => keepLeft ? p.x <= x : p.x >= x;
+            for (int i = 0; i < poly.Count; i++)
+            {
+                Vector2 a = poly[i], b = poly[(i + 1) % poly.Count];
+                bool ia = In(a), ib = In(b);
+                if (ia) r.Add(a);
+                if (ia != ib) r.Add(Vector2.Lerp(a, b, (x - a.x) / (b.x - a.x)));
+            }
+            return r;
         }
 
         static float Rise(OpeningModelSpec s)

@@ -2,6 +2,22 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.10.0] - 2026-12-09
+
+### Added
+- Doors open: a door model's leaf (Openable, on by default) is a part of its own that swings on its hinges, with a
+  box collider that blocks while it is closed. One leaf hinged left or right, or two; swing to the front or the
+  back; the open angle. The Scene view shows the swing. In Play mode the **Door** component turns the leaves:
+  `Open()`, `Close()`, `Toggle()`, `opened` / `closed` events, or Open When Near (a tagged object, or any
+  CharacterController or moving Rigidbody). It stays after a bake.
+- Drawing (and measuring) snaps to the walls' corners, side middles and lines, and in line with corners, with a
+  dotted guide. Ctrl draws freely.
+- **Plan image:** Tools > Basic Builder > Add Plan Image lays a plan on the level to trace; Set Scale From Two Points.
+  Editor only, outside the building (left out of bakes and exports), not pickable.
+- Toolbar **Rooms:** every room's name (its floor's) and net area in the Scene view.
+- Toolbar **Measure:** the distance between two points, or the clear width between wall faces at the mouse.
+- **Problems** window: every warning in the scene in one list; click to select and frame the part.
+
 ## [2.9.0] - 2026-12-09
 
 ### Added

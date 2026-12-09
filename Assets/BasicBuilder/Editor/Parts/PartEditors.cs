@@ -551,12 +551,54 @@ namespace BasicBuilder.EditorTools
                 if (style.enumValueIndex == (int)OpeningModelStyle.Door || style.hasMultipleDifferentValues)
                     InspectorUI.Length(serializedObject.FindProperty("leafThickness"), "Leaf Thickness", 0.02f, 0.1f);
             }
+            if (style.enumValueIndex == (int)OpeningModelStyle.Door && !style.hasMultipleDifferentValues)
+                using (InspectorUI.Section("Door", "Openable: the leaf swings on its hinges in Play mode. The Door component below opens it: " +
+                    "call Open(), Close() or Toggle(), or turn on Open When Near. The Scene view shows how it swings."))
+                {
+                    var openable = serializedObject.FindProperty("openable");
+                    EditorGUILayout.PropertyField(openable, InspectorUI.Tip(openable, "Openable"));
+                    if (openable.boolValue || openable.hasMultipleDifferentValues)
+                    {
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("leaves"), InspectorUI.Tip(serializedObject.FindProperty("leaves"), "Leaves"));
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("swingsToFront"), InspectorUI.Tip(serializedObject.FindProperty("swingsToFront"), "Swings To The Front"));
+                        InspectorUI.Angle(serializedObject.FindProperty("openAngle"), "Open Angle", 10f, 180f);
+                    }
+                }
             using (InspectorUI.Section("Surfaces"))
                 InspectorUI.Swatches(serializedObject, ("frameMaterial", "Frame"), ("glassMaterial", "Glass"), ("leafMaterial", "Leaf"));
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
                 foreach (var t in targets) BuilderSystem.Refresh((BuilderOpeningModel)t);
+            }
+        }
+
+        void OnSceneGUI() => DoorSwing.Draw(((BuilderOpeningModel)target).GetComponent<BuilderDoor>());
+    }
+
+    /// <summary>A door's swing in the Scene view: an arc from each closed leaf to where it stops when open.</summary>
+    internal static class DoorSwing
+    {
+        public static void Draw(BuilderDoor door)
+        {
+            if (door == null || door.leaves == null) return;
+            for (int i = 0; i < door.leaves.Length; i++)
+            {
+                var leaf = door.leaves[i];
+                var mf = leaf != null ? leaf.GetComponent<MeshFilter>() : null;
+                if (mf == null || mf.sharedMesh == null) continue;
+                var b = mf.sharedMesh.bounds;
+                float reach = Mathf.Abs(b.center.x) + b.extents.x;
+                Transform parent = leaf.parent;
+                Vector3 up = parent.up, hinge = parent.TransformPoint(leaf.localPosition);
+                Vector3 closedDir = parent.TransformDirection(new Vector3(Mathf.Sign(b.center.x), 0f, 0f)).normalized;
+                float angle = (i < door.directions.Length ? door.directions[i] : 1f) * door.openAngle;
+                float r = reach * parent.lossyScale.x;
+                Handles.color = new Color(0.3f, 0.85f, 0.45f, 0.12f);
+                Handles.DrawSolidArc(hinge, up, closedDir, angle, r);
+                Handles.color = new Color(0.3f, 0.85f, 0.45f, 1f);
+                Handles.DrawWireArc(hinge, up, closedDir, angle, r, 2f);
+                Handles.DrawAAPolyLine(3f, hinge, hinge + Quaternion.AngleAxis(angle, up) * closedDir * r);
             }
         }
     }

@@ -18,7 +18,7 @@ namespace BasicBuilder.EditorTools
 
         BuilderOverlay() : base(
             LevelDropdown.Id, DrawRoom.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
-            AddCutter.Id, LibraryButton.Id, ShowLengths.Id, Styles.Id, Bake.Id, Help.Id)
+            AddCutter.Id, LibraryButton.Id, ShowLengths.Id, ShowRooms.Id, MeasureButton.Id, Styles.Id, Bake.Id, Help.Id)
         { }
     }
 
@@ -55,6 +55,28 @@ namespace BasicBuilder.EditorTools
             value = LengthLabels.Show;
             this.RegisterValueChangedCallback(e => { LengthLabels.Show = e.newValue; SceneView.RepaintAll(); });
         }
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class ShowRooms : EditorToolbarToggle
+    {
+        public const string Id = BuilderOverlay.Id + "/rooms";
+
+        public ShowRooms()
+        {
+            text = "Rooms";
+            tooltip = "Show every room's name and floor area in the Scene view (rename a room's floor to name the room).";
+            value = RoomLabels.Show;
+            this.RegisterValueChangedCallback(e => { RoomLabels.Show = e.newValue; SceneView.RepaintAll(); });
+        }
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class MeasureButton : BuilderButton
+    {
+        public const string Id = BuilderOverlay.Id + "/measure";
+        public MeasureButton() : base("Measure", null, "Measure: click two points for their distance; hover a wall's face for the clear width to the wall across.") { }
+        protected override void Run() => MeasureTool.Activate();
     }
 
     [EditorToolbarElement(Id, typeof(SceneView))]
@@ -244,6 +266,8 @@ namespace BasicBuilder.EditorTools
             menu.AddItem(new GUIContent("Add Level Above"), false, () => Selection.activeGameObject = LevelOps.AddLevel(b, true).gameObject);
             menu.AddItem(new GUIContent("Add Basement"), false, () => Selection.activeGameObject = LevelOps.AddLevel(b, false).gameObject);
             menu.AddItem(new GUIContent("Add Floors To Rooms"), false, () => RoomOps.AddFloors(b.ActiveLevel));
+            menu.AddItem(new GUIContent("Problems..."), false, ProblemsWindow.Open);
+            menu.AddItem(new GUIContent("Add Plan Image (to trace)"), false, () => PlanImageOps.Create(b.ActiveLevel));
             menu.AddItem(new GUIContent("Select Building"), false, () => Selection.activeGameObject = b.gameObject);
             menu.ShowAsContext();
         }
