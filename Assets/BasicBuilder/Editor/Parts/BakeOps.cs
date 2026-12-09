@@ -18,6 +18,8 @@ namespace BasicBuilder.EditorTools
         public bool markStatic;
         /// <summary>Merge the baked parts into fewer objects.</summary>
         public CombineMode combine = CombineMode.None;
+        /// <summary>Drop faces pressed against another part (a wall's bottom on a floor, two walls' ends in a joint).</summary>
+        public bool removeHiddenFaces = true;
     }
 
     /// <summary>How a bake merges its parts.</summary>
@@ -36,7 +38,7 @@ namespace BasicBuilder.EditorTools
     /// <summary>What a bake did.</summary>
     internal struct BakeReport
     {
-        public int parts, assets;
+        public int parts, assets, hiddenFaces;
     }
 
     /// <summary>
@@ -118,6 +120,7 @@ namespace BasicBuilder.EditorTools
         public static BakeReport Bake(GameObject[] roots, BakeOptions opt)
         {
             var report = new BakeReport();
+            LightmapUvs.Finish();
             var parts = Collect(roots);
             if (parts.Count == 0) return report;
 
@@ -139,6 +142,7 @@ namespace BasicBuilder.EditorTools
                 walls = new HashSet<GameObject>(parts.OfType<BuilderWall>().Select(w => w.gameObject));
             }
             var baked = new List<GameObject>();
+            var thin = new HashSet<GameObject>();
             // opening models first: they depend on their openings, which go with their walls
             parts.Sort((a, b) => (b is BuilderOpeningModel ? 1 : 0).CompareTo(a is BuilderOpeningModel ? 1 : 0));
             foreach (var p in parts)
@@ -173,6 +177,13 @@ namespace BasicBuilder.EditorTools
                         else mc.sharedMesh = copy;
                     }
                 }
+                // a door's leaves keep their meshes, now plain ones too
+                if (p is BuilderOpeningModel)
+                    foreach (Transform c in p.transform)
+                        if (c.name.StartsWith(BuilderSystem.LeafName) && c.TryGetComponent<MeshFilter>(out var lf) && lf.sharedMesh != null)
+                            lf.sharedMesh.name = lf.sharedMesh.name.Replace("Builder ", "Baked ");
+                // see-through or thin: never an occluder
+                if (p is BuilderRailing || p is BuilderOpeningModel) thin.Add(p.gameObject);
                 baked.Add(p.gameObject);
                 Object.DestroyImmediate(p);
             }
@@ -183,15 +194,18 @@ namespace BasicBuilder.EditorTools
                 foreach (var c in r.GetComponentsInChildren<BuilderBooleanCutter>(true))
                     if (c != null && !CutsUnbaked(c)) Object.DestroyImmediate(c.gameObject);
 
+            if (opt.removeHiddenFaces) report.hiddenFaces = HiddenFaces.Remove(baked.Where(g => g != null).ToList());
             var results = new List<GameObject>(baked);
             if (opt.combine != CombineMode.None) results = BakeCombine.Combine(baked.Where(g => g != null).ToList(), opt.combine, rooms, walls);
 
             if (opt.markStatic)
                 foreach (var go in results.Where(g => g != null))
                 {
-                    GameObjectUtility.SetStaticEditorFlags(go, StaticEditorFlags.BatchingStatic | StaticEditorFlags.ContributeGI |
-                                                               StaticEditorFlags.OccluderStatic | StaticEditorFlags.OccludeeStatic |
-                                                               StaticEditorFlags.ReflectionProbeStatic);
+                    // glass, railings and models hide nothing behind them: occlusion culling must not treat them as walls
+                    var flags = StaticEditorFlags.BatchingStatic | StaticEditorFlags.ContributeGI | StaticEditorFlags.OccludeeStatic |
+                                StaticEditorFlags.ReflectionProbeStatic;
+                    if (!thin.Contains(go) && !SeeThrough(go)) flags |= StaticEditorFlags.OccluderStatic;
+                    GameObjectUtility.SetStaticEditorFlags(go, flags);
                 }
             foreach (var sc in scenes) EditorSceneManager.MarkSceneDirty(sc);
 
@@ -238,6 +252,10 @@ namespace BasicBuilder.EditorTools
         // ------------------------------------------------------------------ assets
 
         /// <summary>Saves every scene-only mesh used by the objects as an asset. Returns how many were saved.</summary>
+        /// <summary>Whether the object draws any transparent material (queued after the opaque geometry).</summary>
+        internal static bool SeeThrough(GameObject go) =>
+            go.TryGetComponent<MeshRenderer>(out var r) && r.sharedMaterials.Any(m => m != null && m.renderQueue > (int)UnityEngine.Rendering.RenderQueue.GeometryLast);
+
         static int SaveAssets(IEnumerable<GameObject> objects, string folder)
         {
             folder = string.IsNullOrEmpty(folder) ? "Assets/BasicBuilderBaked" : folder.Replace('\\', '/').TrimEnd('/');
@@ -256,6 +274,13 @@ namespace BasicBuilder.EditorTools
             {
                 foreach (var mf in go.GetComponents<MeshFilter>()) Save(mf.sharedMesh);
                 foreach (var mc in go.GetComponents<MeshCollider>()) Save(mc.sharedMesh);
+                // our children: a door's leaves, the convex pieces of a floor's collider
+                foreach (Transform c in go.transform)
+                    if (c.name.StartsWith(BuilderSystem.LeafName) || c.name == SimpleColliders.Name)
+                    {
+                        foreach (var mf in c.GetComponentsInChildren<MeshFilter>(true)) Save(mf.sharedMesh);
+                        foreach (var mc in c.GetComponentsInChildren<MeshCollider>(true)) Save(mc.sharedMesh);
+                    }
             }
             AssetDatabase.SaveAssets();
             return saved.Count;
@@ -275,6 +300,7 @@ namespace BasicBuilder.EditorTools
             assetFolder = EditorPrefs.GetString(P + "Folder", "Assets/BasicBuilderBaked"),
             markStatic = EditorPrefs.GetBool(P + "Static", true),
             combine = (CombineMode)EditorPrefs.GetInt(P + "Combine", 0),
+            removeHiddenFaces = EditorPrefs.GetBool(P + "Hidden", true),
         };
 
         static void Store(BakeOptions o)
@@ -282,6 +308,7 @@ namespace BasicBuilder.EditorTools
             EditorPrefs.SetBool(P + "SaveAssets", o.saveAssets);
             EditorPrefs.SetString(P + "Folder", o.assetFolder);
             EditorPrefs.SetBool(P + "Static", o.markStatic);
+            EditorPrefs.SetBool(P + "Hidden", o.removeHiddenFaces);
             EditorPrefs.SetInt(P + "Combine", (int)o.combine);
         }
 
@@ -294,6 +321,8 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.Space();
             o.markStatic = EditorGUILayout.Toggle(new GUIContent("Mark Static", "Batching, lightmaps, occlusion and reflection probes."), o.markStatic);
             o.combine = (CombineMode)EditorGUILayout.EnumPopup(new GUIContent("Combine", "Merge the baked parts: one object per material, per level or per room. None: every part stays its own object."), o.combine);
+            o.removeHiddenFaces = EditorGUILayout.Toggle(new GUIContent("Remove Hidden Faces",
+                "Drop the faces pressed against another part: a wall's bottom on a floor, the ends of walls in a joint, a slab's underside on a wall's top. Fewer triangles, nothing visible changes."), o.removeHiddenFaces);
             o.saveAssets = EditorGUILayout.Toggle(new GUIContent("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes."), o.saveAssets);
             using (new EditorGUI.DisabledScope(!o.saveAssets))
                 o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "Project folder the baked meshes are saved to."), o.assetFolder);

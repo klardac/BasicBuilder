@@ -2,6 +2,27 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.11.0] - 2026-12-09
+
+### Added
+- Bake: **Remove Hidden Faces** (on by default) drops the faces pressed against another part (a wall's bottom on a
+  floor, the ends of two walls in a joint, a slab's underside on a wall's top). Fewer triangles; nothing visible
+  changes.
+- Settings: **Small Parts Cast Shadows** (on by default). Off: railings, mouldings and window and door models cast
+  no shadows, for a cheaper shadow pass. A bake's Combine keeps them apart so they stay shadowless.
+
+### Changed
+- Lightmap UVs wait while a handle or a field is being dragged and are made when it is let go (and before a bake
+  or an export): dragging corners and sliders is faster.
+- Snapping and the measure tool keep the walls they read until the scene changes, instead of reading them on every
+  mouse move.
+- Combined bake meshes use 16-bit indices when they have few enough vertices.
+
+### Fixed
+- A bake with Mark Static made windows (glass), doors and railings occluders, so occlusion culling could hide what
+  is behind a window. They are only occludees now.
+- A bake saved as assets now also saves the door leaves' meshes and the floors' convex collider meshes.
+
 ## [2.10.2] - 2026-12-09
 
 ### Fixed

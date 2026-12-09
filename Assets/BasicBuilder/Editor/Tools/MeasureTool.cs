@@ -152,29 +152,43 @@ namespace BasicBuilder.EditorTools
             return true;
         }
 
-        /// <summary>The nearest wall face along the ray (the walls' meshes, front faces or back).</summary>
-        static bool Hit(Vector3 origin, Vector3 dir, out float distance)
+        // the walls' triangles in world space, until the scene changes
+        static int cachedVersion = -1;
+        static readonly List<(Bounds bounds, Vector3[] tris)> walls = new List<(Bounds, Vector3[])>();
+
+        static List<(Bounds bounds, Vector3[] tris)> Walls()
         {
-            distance = float.MaxValue;
+            if (cachedVersion == DrawSnap.Version) return walls;
+            walls.Clear();
             foreach (var w in Object.FindObjectsByType<BuilderWall>(FindObjectsSortMode.None))
             {
                 if (!w.isActiveAndEnabled) continue;
                 var mf = w.GetComponent<MeshFilter>();
                 var mesh = mf != null ? mf.sharedMesh : null;
                 if (mesh == null) continue;
-                var t = w.transform;
-                var bounds = mesh.bounds;
-                Vector3 lo = t.InverseTransformPoint(origin), ld = t.InverseTransformDirection(dir);
-                if (!bounds.IntersectRay(new Ray(lo, ld), out float enter) || enter > distance) continue;
+                var m = w.transform.localToWorldMatrix;
                 var v = mesh.vertices;
-                var tris = mesh.triangles;
-                for (int i = 0; i < tris.Length; i += 3)
-                {
-                    if (!RayTriangle(lo, ld, v[tris[i]], v[tris[i + 1]], v[tris[i + 2]], out float d)) continue;
-                    Vector3 world = t.TransformPoint(lo + ld * d);
-                    float wd = (world - origin).magnitude;
-                    if (wd > 1e-4f && wd < distance) distance = wd;
-                }
+                var idx = mesh.triangles;
+                var tris = new Vector3[idx.Length];
+                for (int i = 0; i < idx.Length; i++) tris[i] = m.MultiplyPoint3x4(v[idx[i]]);
+                var b = new Bounds(tris.Length > 0 ? tris[0] : w.transform.position, Vector3.zero);
+                foreach (var p in tris) b.Encapsulate(p);
+                walls.Add((b, tris));
+            }
+            cachedVersion = DrawSnap.Version;
+            return walls;
+        }
+
+        /// <summary>The nearest wall face along the ray (the walls' meshes, front faces or back).</summary>
+        static bool Hit(Vector3 origin, Vector3 dir, out float distance)
+        {
+            distance = float.MaxValue;
+            var ray = new Ray(origin, dir);
+            foreach (var (bounds, tris) in Walls())
+            {
+                if (!bounds.IntersectRay(ray, out float enter) || enter > distance) continue;
+                for (int i = 0; i + 2 < tris.Length; i += 3)
+                    if (RayTriangle(origin, dir, tris[i], tris[i + 1], tris[i + 2], out float d) && d > 1e-4f && d < distance) distance = d;
             }
             return distance < float.MaxValue;
         }

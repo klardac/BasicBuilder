@@ -1,4 +1,4 @@
-# Basic Builder 2.10.2
+# Basic Builder 2.11.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -141,6 +141,19 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## 2.11 eklemeleri (optimizasyon)
+
+- **Remove Hidden Faces** (Bake penceresi, varsayılan açık): başka bir parçaya yapışık, görünmeyen yüzler silinir
+  (zemine oturan duvar altı, birleşen iki duvarın uçları, duvar üstüne oturan döşeme altı). Daha az üçgen, görüntü
+  aynı.
+- **Small Parts Cast Shadows** (Settings): kapatınca korkuluk, silme ve pencere/kapı modelleri gölge düşürmez; gölge
+  geçişi ucuzlar.
+- **Occlusion:** Mark Static ile bake'te cam, pencere/kapı modeli ve korkuluklar artık occluder değil (arkalarındaki
+  gizlenmez), yalnızca occludee.
+- **Editör hızı:** köşe ya da kaydırıcı sürüklerken lightmap UV'leri bekler, bırakınca üretilir; yapışma ve ölçü,
+  duvarları sahne değişene kadar önbellekte tutar.
+- **Bake birleştirme:** yeterince az köşesi olan mesh'ler 16-bit indeks kullanır.
 
 ## 2.10 eklemeleri
 

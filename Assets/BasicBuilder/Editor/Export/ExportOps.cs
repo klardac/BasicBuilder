@@ -44,6 +44,7 @@ namespace BasicBuilder.EditorTools
             }
             string path = EditorUtility.SaveFilePanel("Export FBX", "", roots[0].name + ".fbx", "fbx");
             if (string.IsNullOrEmpty(path)) return;
+            LightmapUvs.Finish();
             method.Invoke(null, new object[] { path, roots.Cast<UnityEngine.Object>().ToArray() });
             EditorUtility.RevealInFinder(path);
         }
@@ -53,6 +54,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Writes the meshes under the roots (world space, metres) as an OBJ with its .mtl. Returns how many meshes.</summary>
         public static int WriteObj(string path, IEnumerable<GameObject> roots)
         {
+            LightmapUvs.Finish();
             string dir = Path.GetDirectoryName(path), mtlName = Path.GetFileNameWithoutExtension(path) + ".mtl";
             var obj = new StringBuilder("# Basic Builder\nmtllib " + mtlName + "\n");
             var materials = new Dictionary<string, Material>();

@@ -20,15 +20,19 @@ namespace BasicBuilder.EditorTools
             foreach (var go in baked)
             {
                 if (!go.TryGetComponent<MeshRenderer>(out var r) || !go.TryGetComponent<MeshFilter>(out var mf) || mf.sharedMesh == null) { result.Add(go); continue; }
-                foreach (var key in Keys(go, r, mode, rooms, walls))
+                foreach (var k in Keys(go, r, mode, rooms, walls))
                 {
+                    // parts without shadows merge apart, so they keep having none
+                    var key = r.shadowCastingMode == ShadowCastingMode.Off ? (k.Item1, k.Item2 + NoShadows) : k;
                     if (!groups.TryGetValue(key, out var l)) groups[key] = l = new List<MeshRenderer>();
                     if (!l.Contains(r)) l.Add(r);
                 }
             }
             foreach (var kv in groups)
             {
-                var made = Merge(kv.Key.parent, kv.Key.name, kv.Value, mode == CombineMode.ByMaterial ? kv.Key.name.Substring(kv.Key.name.IndexOf('-') + 2) : null);
+                string name = kv.Key.name.EndsWith(NoShadows) ? kv.Key.name.Substring(0, kv.Key.name.Length - NoShadows.Length) : kv.Key.name;
+                var made = Merge(kv.Key.parent, kv.Key.name, kv.Value, mode == CombineMode.ByMaterial ? name.Substring(name.IndexOf('-') + 2) : null);
+                if (made != null && name != kv.Key.name) made.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
                 if (made != null) result.Add(made);
             }
             // the merged parts: no renderer, no mesh, no mesh collider; gone if nothing else is on them
@@ -87,6 +91,11 @@ namespace BasicBuilder.EditorTools
             return inside;
         }
 
+        const string NoShadows = " (No Shadows)";
+
+        static IndexFormat Format(List<CombineInstance> parts) =>
+            parts.Sum(c => c.mesh.vertexCount) <= 65535 ? IndexFormat.UInt16 : IndexFormat.UInt32;
+
         /// <summary>One object from the parts' meshes, a submesh per material (only <paramref name="onlyMaterial"/>'s faces, if set).</summary>
         static GameObject Merge(Transform parent, string name, List<MeshRenderer> parts, string onlyMaterial)
         {
@@ -112,12 +121,13 @@ namespace BasicBuilder.EditorTools
             var materials = new List<Material>();
             foreach (var kv in byMat)
             {
-                var part = new Mesh { indexFormat = IndexFormat.UInt32 };
+                var part = new Mesh { indexFormat = Format(kv.Value) };
                 part.CombineMeshes(kv.Value.ToArray(), true, true);
                 perMaterial.Add(new CombineInstance { mesh = part, transform = Matrix4x4.identity });
                 materials.Add(kv.Key);
             }
-            var mesh = new Mesh { name = "Baked " + name, indexFormat = IndexFormat.UInt32 };
+            // 16-bit indices when they reach: half the index memory
+            var mesh = new Mesh { name = "Baked " + name, indexFormat = perMaterial.Sum(c => c.mesh.vertexCount) <= 65535 ? IndexFormat.UInt16 : IndexFormat.UInt32 };
             mesh.CombineMeshes(perMaterial.ToArray(), false, false);
             foreach (var c in perMaterial) Object.DestroyImmediate(c.mesh);
             mesh.RecalculateBounds();

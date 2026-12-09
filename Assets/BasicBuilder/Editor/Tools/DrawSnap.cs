@@ -22,8 +22,39 @@ namespace BasicBuilder.EditorTools
             public List<(Vector3 from, Vector3 to)> guides;
         }
 
+        /// <summary>Counts the scene's changes and the parts' rebuilds: what was gathered for an older count is gathered again.</summary>
+        public static int Version => changes * 7919 + BuilderSystem.Revision;
+        static int changes;
+
+        static DrawSnap()
+        {
+            ObjectChangeEvents.changesPublished += (ref ObjectChangeEventStream _) => changes++;
+            Undo.undoRedoPerformed += () => changes++;
+            EditorApplication.hierarchyChanged += () => changes++;
+        }
+
+        // the last floor's corners and sides, until the scene changes
+        static int cachedVersion = -1;
+        static float cachedY = float.NaN;
+        static readonly List<Vector3> cachedCorners = new List<Vector3>();
+        static readonly List<(Vector3, Vector3)> cachedSides = new List<(Vector3, Vector3)>();
+
         /// <summary>Corners and sides of the walls whose base is at height y (world space).</summary>
         public static void Collect(float y, List<Vector3> corners, List<(Vector3 a, Vector3 b)> sides)
+        {
+            if (cachedVersion != Version || !Mathf.Approximately(cachedY, y))
+            {
+                cachedCorners.Clear();
+                cachedSides.Clear();
+                Gather(y, cachedCorners, cachedSides);
+                cachedVersion = Version;
+                cachedY = y;
+            }
+            corners.AddRange(cachedCorners);
+            sides.AddRange(cachedSides);
+        }
+
+        static void Gather(float y, List<Vector3> corners, List<(Vector3 a, Vector3 b)> sides)
         {
             foreach (var w in Object.FindObjectsByType<BuilderWall>(FindObjectsSortMode.None))
             {

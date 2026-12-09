@@ -155,24 +155,10 @@ namespace BasicBuilder.EditorTools
             if (outPos.Count > 0)
             {
                 mesh.RecalculateTangents();
-                if (lightmapUvs) GenerateLightmapUvs(mesh);
+                if (lightmapUvs) LightmapUvs.Generate(mesh);
             }
             return mesh;
         }
 
-        static void GenerateLightmapUvs(Mesh mesh)
-        {
-            try
-            {
-                var settings = new UnwrapParam();
-                UnwrapParam.SetDefaults(out settings);
-                settings.hardAngle = 88f;
-                Unwrapping.GenerateSecondaryUVSet(mesh, settings);
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning("[Basic Builder] Lightmap UVs could not be generated for " + mesh.name + ": " + e.Message);
-            }
-        }
     }
 }

@@ -87,6 +87,9 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Generate lightmap UVs (UV2) for builder meshes.")]
         public bool lightmapUvs = true;
 
+        [Tooltip("Railings, mouldings and window and door models cast shadows. Off: a cheaper shadow pass, and the difference is hard to see.")]
+        public bool detailShadows = true;
+
         // no longer shown: each wall, floor, column and railing has its own Collider choice; read once to carry
         // older parts over
         [Tooltip("Colliders of parts made before each part had its own Collider choice.")]
@@ -145,6 +148,7 @@ namespace BasicBuilder.EditorTools
                     float tile = s.defaultTextureSize / Mathf.Max(1f, s.texelDensity);
                     EditorGUILayout.HelpBox($"A {s.defaultTextureSize} px texture covers {tile:0.##} m at {s.texelDensity:0} px/m.", MessageType.None);
                     Field("lightmapUvs", "Lightmap UVs");
+                    Field("detailShadows", "Small Parts Cast Shadows");
                     Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();

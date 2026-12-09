@@ -38,6 +38,9 @@ namespace BasicBuilder.EditorTools
 
         public static void MarkDirty() => dirty = true;
 
+        /// <summary>Counts the meshes written: anything gathered from the parts' meshes for an older count is stale.</summary>
+        internal static int Revision { get; private set; }
+
         static void Update()
         {
             if (!dirty) return;
@@ -803,6 +806,11 @@ namespace BasicBuilder.EditorTools
 
         public const string LeafName = "Door Leaf (Basic Builder)";
 
+        /// <summary>Small parts: their shadows can be turned off (Settings > Small Parts Cast Shadows).</summary>
+        static bool Detail(Component part) => part is BuilderRailing || part is BuilderMoulding || part is BuilderOpeningModel;
+        static UnityEngine.Rendering.ShadowCastingMode DetailShadows =>
+            BuilderSettings.instance.detailShadows ? UnityEngine.Rendering.ShadowCastingMode.On : UnityEngine.Rendering.ShadowCastingMode.Off;
+
         /// <summary>
         /// An openable door's leaves: children pivoting on their hinges (at the face they swing towards), each with its
         /// own mesh and a box collider, and the Door component that turns them in Play mode. Removed when the model
@@ -849,6 +857,7 @@ namespace BasicBuilder.EditorTools
                     BuilderSettings.instance.lightmapUvs, Owns(mf.sharedMesh, t) ? mf.sharedMesh : null); // a duplicate's leaf gets its own
                 owners[mf.sharedMesh] = t;
                 t.GetComponent<MeshRenderer>().sharedMaterial = material;
+                t.GetComponent<MeshRenderer>().shadowCastingMode = DetailShadows;
                 var box = t.GetComponent<BoxCollider>();
                 if (box == null) box = t.gameObject.AddComponent<BoxCollider>();
                 box.center = mf.sharedMesh.bounds.center;
@@ -1045,7 +1054,7 @@ namespace BasicBuilder.EditorTools
                 Add(sb, map.tileSize.x, map.tileSize.y, map.rotation, map.offset.x, map.offset.y);
             }
             // GeometryVersion: meshes made by an older version are rebuilt once
-            sb.Append(s.lightmapUvs ? "L" : "-").Append(GeometryVersion);
+            sb.Append(s.lightmapUvs ? "L" : "-").Append(s.detailShadows ? "S" : "-").Append(GeometryVersion);
         }
 
         /// <summary>
@@ -1181,6 +1190,7 @@ namespace BasicBuilder.EditorTools
             bool same = current.Length == distinct.Count;
             for (int i = 0; same && i < current.Length; i++) same = current[i] == distinct[i];
             if (!same) r.sharedMaterials = distinct.ToArray();
+            if (Detail(part)) r.shadowCastingMode = DetailShadows;
 
             var mc = part.GetComponent<MeshCollider>();
             if (collider)
@@ -1191,6 +1201,7 @@ namespace BasicBuilder.EditorTools
             }
             else if (mc != null && mc.sharedMesh == mesh) Object.DestroyImmediate(mc); // our collider, no longer wanted
             if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
+            Revision++;
         }
 
         /// <summary>
@@ -1215,7 +1226,7 @@ namespace BasicBuilder.EditorTools
             }
             for (int i = 0; i < booleans.Count; i++)
                 if (i < affected.Length && !affected[i]) Report(booleans[i], part, "does not cut it");
-            if (BuilderSettings.instance.lightmapUvs) Unwrapping.GenerateSecondaryUVSet(mesh);
+            if (BuilderSettings.instance.lightmapUvs) LightmapUvs.Generate(mesh);
             if (fields == null) return;
             var reveal = revealSlot < fields.Length ? fields[revealSlot] : fields[0];
             var sm = new SlotMap();

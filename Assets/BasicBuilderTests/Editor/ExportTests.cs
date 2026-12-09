@@ -110,7 +110,8 @@ namespace BasicBuilder.Tests
             RoomOps.AddFloors(L(0));
             BuilderSystem.RefreshAll();
             int tris = Tris(b.gameObject);
-            BakeOps.Bake(new[] { L(0).gameObject }, new BakeOptions { combine = CombineMode.ByRoom });
+            // the combine alone keeps every triangle (the T joint's hidden wall ends would go otherwise)
+            BakeOps.Bake(new[] { L(0).gameObject }, new BakeOptions { combine = CombineMode.ByRoom, removeHiddenFaces = false });
             var names = L(0).GetComponentsInChildren<MeshRenderer>().Select(r => r.name).ToList();
             Assert.AreEqual(3, names.Count, string.Join(", ", names));
             Assert.AreEqual(2, names.Count(n => n.Contains("Room")), "a floor per room");
