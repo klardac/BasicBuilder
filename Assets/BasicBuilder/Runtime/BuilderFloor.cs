@@ -12,17 +12,17 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Floor")]
     public sealed class BuilderFloor : MonoBehaviour
     {
-        [SerializeField] internal List<PlanPoint> points = new List<PlanPoint>();
+        [SerializeField, Tooltip("The floor's corners in plan (x, z), with an optional rounding radius each. Edit them with the Scene view handles.")] internal List<PlanPoint> points = new List<PlanPoint>();
 
         [SerializeField, Tooltip("Use the level's slab thickness.")]
         internal bool autoThickness = true;
 
-        [SerializeField, Min(0.01f)] internal float thickness = 0.2f;
+        [SerializeField, Tooltip("Slab thickness (used when Thickness From Level is off)."), Min(0.01f)] internal float thickness = 0.2f;
 
         [SerializeField, Tooltip("Raises the floor's top above the object's origin (m).")]
         internal float topOffset;
 
-        [SerializeField] internal Material topMaterial;
+        [SerializeField, Tooltip("Material of the floor's top. Empty = the default floor material in the settings.")] internal Material topMaterial;
 
         [SerializeField, Tooltip("Underside (ceiling of the level below). Empty = top material.")]
         internal Material bottomMaterial;
@@ -39,7 +39,7 @@ namespace BasicBuilder
         [SerializeField, Min(0f), Tooltip("Gap between a stairwell's edge and the stairs (m).")]
         internal float stairwellMargin = 0.05f;
 
-        [SerializeField] internal bool generateCollider = true;
+        [SerializeField, Tooltip("Give the floor a collider (mesh or none, as the Colliders setting says).")] internal bool generateCollider = true;
 
         [SerializeField, HideInInspector] internal string signature = "";
 

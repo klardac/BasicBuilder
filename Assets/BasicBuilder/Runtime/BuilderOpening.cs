@@ -38,11 +38,11 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Opening")]
     public sealed class BuilderOpening : MonoBehaviour
     {
-        [SerializeField] internal OpeningKind kind = OpeningKind.Window;
-        [SerializeField] internal OpeningShape shape = OpeningShape.Rectangle;
+        [SerializeField, Tooltip("Window: a hole at its sill height. Door: a hole from the floor up. Niche: a recess that does not go through.")] internal OpeningKind kind = OpeningKind.Window;
+        [SerializeField, Tooltip("Rectangle, arch (a round top) or circle.")] internal OpeningShape shape = OpeningShape.Rectangle;
 
-        [SerializeField, Min(0.05f)] internal float width = 1.2f;
-        [SerializeField, Min(0.05f)] internal float height = 1.4f;
+        [SerializeField, Tooltip("Width of the hole (m)."), Min(0.05f)] internal float width = 1.2f;
+        [SerializeField, Tooltip("Height of the hole (m)."), Min(0.05f)] internal float height = 1.4f;
 
         [SerializeField, Min(0f), Tooltip("Arch: height of the round top. 0 = half the width (a half circle).")]
         internal float archRise;
@@ -71,7 +71,7 @@ namespace BasicBuilder
         [SerializeField, Tooltip("A frame (casing) around the hole on the wall's face.")]
         internal bool trim;
 
-        [SerializeField] internal TrimSides trimSides = TrimSides.Outside;
+        [SerializeField, Tooltip("Which face gets the trim: Outside (the face the opening faces), Inside, or both.")] internal TrimSides trimSides = TrimSides.Outside;
 
         [SerializeField, Min(0.005f), Tooltip("Trim width on the wall's face (m).")]
         internal float trimWidth = 0.08f;

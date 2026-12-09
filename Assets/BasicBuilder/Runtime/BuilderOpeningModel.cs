@@ -22,7 +22,7 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Opening Model")]
     public sealed class BuilderOpeningModel : MonoBehaviour
     {
-        [SerializeField] internal OpeningModelStyle style = OpeningModelStyle.Window;
+        [SerializeField, Tooltip("Window: frame, glazing bars and glass. Door: frame and a leaf. Glass Door: a frame with glass down to the floor.")] internal OpeningModelStyle style = OpeningModelStyle.Window;
 
         [SerializeField, Min(0.01f), Tooltip("Frame width seen from the front (m).")]
         internal float frameWidth = 0.06f;
@@ -42,12 +42,12 @@ namespace BasicBuilder
         [SerializeField, Min(0.005f), Tooltip("Width of the glazing bars (m).")]
         internal float barWidth = 0.035f;
 
-        [SerializeField, Min(0.002f)] internal float glassThickness = 0.008f;
+        [SerializeField, Tooltip("Thickness of the glass (m)."), Min(0.002f)] internal float glassThickness = 0.008f;
 
         [SerializeField, Min(0.01f), Tooltip("Door leaf thickness (m).")]
         internal float leafThickness = 0.045f;
 
-        [SerializeField] internal Material frameMaterial;
+        [SerializeField, Tooltip("Material of the frame and the bars.")] internal Material frameMaterial;
 
         [SerializeField, Tooltip("Glass. Empty = a transparent-looking default is not made: the frame material is used.")]
         internal Material glassMaterial;

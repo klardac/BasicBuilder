@@ -296,7 +296,7 @@ namespace BasicBuilder.EditorTools
             o.combine = (CombineMode)EditorGUILayout.EnumPopup(new GUIContent("Combine", "Merge the baked parts: one object per material, per level or per room. None: every part stays its own object."), o.combine);
             o.saveAssets = EditorGUILayout.Toggle(new GUIContent("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes."), o.saveAssets);
             using (new EditorGUI.DisabledScope(!o.saveAssets))
-                o.assetFolder = EditorGUILayout.TextField("Folder", o.assetFolder);
+                o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "Project folder the baked meshes are saved to."), o.assetFolder);
             Store(o);
 
             EditorGUILayout.Space();

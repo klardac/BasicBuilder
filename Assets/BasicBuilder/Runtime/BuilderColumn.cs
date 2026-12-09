@@ -32,7 +32,7 @@ namespace BasicBuilder
     [Serializable]
     public struct ColumnRing
     {
-        public RingAnchor anchor;
+        [Tooltip("Bottom: the ring stays at its height above the base (a base ring). Top: it stays at its distance below the top (a capital ring), so base and capital keep their size when the column grows.")] public RingAnchor anchor;
 
         [Min(0f), Tooltip("Height above the bottom (base rings) or distance below the top (capital rings), m.")]
         public float height;
@@ -66,7 +66,7 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Column")]
     public sealed class BuilderColumn : MonoBehaviour
     {
-        [SerializeField] internal ColumnSection section = ColumnSection.Rectangle;
+        [SerializeField, Tooltip("The shaft's cross-section: square or rectangular, round, or a polygon.")] internal ColumnSection section = ColumnSection.Rectangle;
 
         [SerializeField, Min(0.02f), Tooltip("Width along X (the diameter of round and polygon columns), m.")]
         internal float width = 0.4f;
@@ -86,7 +86,7 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Height from the level: up to the underside of the next level's slab.")]
         internal bool autoHeight = true;
 
-        [SerializeField, Min(0.05f)] internal float height = 2.8f;
+        [SerializeField, Tooltip("Height of the column (used when Height From Level is off)."), Min(0.05f)] internal float height = 2.8f;
 
         [SerializeField, Tooltip("How much thinner the shaft gets towards the top (m, on each side). The capital follows it.")]
         internal float taper;

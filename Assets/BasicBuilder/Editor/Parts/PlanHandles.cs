@@ -207,7 +207,7 @@ namespace BasicBuilder.EditorTools
             if (!focused) { EditorGUI.FocusTextInControl("BBLength"); focused = true; }
             var e = Event.current;
             bool enter = e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter);
-            if (GUILayout.Button("Set") || enter)
+            if (GUILayout.Button(new GUIContent("Set", "Apply the value on the left to the selected openings.")) || enter)
             {
                 float len = Mathf.Max(0.01f, cm ? value / 100f : value);
                 Vector2 a = points[keep].position, b = points[move].position;

@@ -48,7 +48,7 @@ namespace BasicBuilder.EditorTools
                 InspectorUI.Length(serializedObject.FindProperty("width"), "Width", 0.4f, 4f);
                 InspectorUI.Length(serializedObject.FindProperty("going"), style.enumValueIndex == (int)StairStyle.Ramp ? "Length Per Step" : "Tread Depth", 0.15f, 3f);
                 var autoRise = serializedObject.FindProperty("autoRise");
-                EditorGUILayout.PropertyField(autoRise, new GUIContent("Rise From Level"));
+                EditorGUILayout.PropertyField(autoRise, InspectorUI.Tip(autoRise, "Rise From Level"));
                 using (new EditorGUI.DisabledScope(autoRise.boolValue && !autoRise.hasMultipleDifferentValues))
                     InspectorUI.Length(serializedObject.FindProperty("rise"), "Rise", 0.1f, 8f);
                 if (style.enumValueIndex == (int)StairStyle.Ramp && targets.Length == 1)
@@ -73,7 +73,7 @@ namespace BasicBuilder.EditorTools
                 using (new EditorGUI.IndentLevelScope())
                 {
                     var autoSteps = serializedObject.FindProperty("autoSteps");
-                    EditorGUILayout.PropertyField(autoSteps, new GUIContent("Auto Steps"));
+                    EditorGUILayout.PropertyField(autoSteps, InspectorUI.Tip(autoSteps, "Auto Steps"));
                     using (new EditorGUI.DisabledScope(!autoSteps.boolValue && !autoSteps.hasMultipleDifferentValues))
                         InspectorUI.Length(serializedObject.FindProperty("targetRiser"), "Preferred Riser", 0.1f, 0.25f);
                     if (style.enumValueIndex == (int)StairStyle.Slab || style.hasMultipleDifferentValues)
@@ -92,8 +92,8 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.Space();
             using (new EditorGUILayout.HorizontalScope())
             {
-                preset = (StairPreset)EditorGUILayout.EnumPopup("Layout Preset", preset);
-                if (GUILayout.Button("Apply", GUILayout.Width(60)))
+                preset = (StairPreset)EditorGUILayout.EnumPopup(new GUIContent("Layout Preset", "A ready layout (straight, L, U...): pick one, then Apply. It replaces the flights and landings."), preset);
+                if (GUILayout.Button(new GUIContent("Apply", "Apply the chosen preset to the selected parts."), GUILayout.Width(60)))
                     foreach (var t in targets) StairOps.ApplyPreset((BuilderStairs)t, preset);
             }
 
@@ -102,9 +102,9 @@ namespace BasicBuilder.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.Label("Add Railing", GUILayout.Width(EditorGUIUtility.labelWidth - 4));
-                if (GUILayout.Button("Left")) foreach (var t in targets) RailingOps.ForStairs((BuilderStairs)t, RailingSide.Left);
-                if (GUILayout.Button("Right")) foreach (var t in targets) RailingOps.ForStairs((BuilderStairs)t, RailingSide.Right);
-                if (GUILayout.Button("Both"))
+                if (GUILayout.Button(new GUIContent("Left", "Add a landing that turns left."))) foreach (var t in targets) RailingOps.ForStairs((BuilderStairs)t, RailingSide.Left);
+                if (GUILayout.Button(new GUIContent("Right", "Add a landing that turns right."))) foreach (var t in targets) RailingOps.ForStairs((BuilderStairs)t, RailingSide.Right);
+                if (GUILayout.Button(new GUIContent("Both", "Add railings on both sides.")))
                     foreach (var t in targets)
                     {
                         RailingOps.ForStairs((BuilderStairs)t, RailingSide.Left);
@@ -112,10 +112,10 @@ namespace BasicBuilder.EditorTools
                     }
             }
             EditorGUILayout.Space();
-            if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
-        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), new GUIContent(label), true);
+        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), InspectorUI.Tip(serializedObject.FindProperty(name), label), true);
 
         static void ModulesGUI(BuilderStairs st)
         {
@@ -146,7 +146,7 @@ namespace BasicBuilder.EditorTools
                         if (m.turn == StairTurn.Straight)
                         {
                             EditorGUIUtility.labelWidth = 40;
-                            m.depth = Mathf.Max(0f, EditorGUILayout.FloatField("Depth", m.depth, GUILayout.MinWidth(80)));
+                            m.depth = Mathf.Max(0f, EditorGUILayout.FloatField(new GUIContent("Depth", "Landing depth along the walking line (m). 0 = as wide as the stairs."), m.depth, GUILayout.MinWidth(80)));
                             EditorGUIUtility.labelWidth = 0;
                         }
                     }
@@ -157,16 +157,16 @@ namespace BasicBuilder.EditorTools
                         BuilderSystem.Refresh(st);
                     }
                     using (new EditorGUI.DisabledScope(i == 0))
-                        if (GUILayout.Button("▲", EditorStyles.miniButtonLeft, GUILayout.Width(22))) { StairOps.Move(st, i, -1); GUIUtility.ExitGUI(); }
+                        if (GUILayout.Button(new GUIContent("▲", "Move this module up (later on the way up)."), EditorStyles.miniButtonLeft, GUILayout.Width(22))) { StairOps.Move(st, i, -1); GUIUtility.ExitGUI(); }
                     using (new EditorGUI.DisabledScope(i == st.modules.Count - 1))
-                        if (GUILayout.Button("▼", EditorStyles.miniButtonMid, GUILayout.Width(22))) { StairOps.Move(st, i, 1); GUIUtility.ExitGUI(); }
-                    if (GUILayout.Button("✕", EditorStyles.miniButtonRight, GUILayout.Width(22))) { StairOps.Remove(st, i); GUIUtility.ExitGUI(); }
+                        if (GUILayout.Button(new GUIContent("▼", "Move this module down (earlier on the way up)."), EditorStyles.miniButtonMid, GUILayout.Width(22))) { StairOps.Move(st, i, 1); GUIUtility.ExitGUI(); }
+                    if (GUILayout.Button(new GUIContent("✕", "Delete this module."), EditorStyles.miniButtonRight, GUILayout.Width(22))) { StairOps.Remove(st, i); GUIUtility.ExitGUI(); }
                 }
             }
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("+ Flight")) StairOps.Insert(st, st.modules.Count, StairModule.Flight(8));
-                if (GUILayout.Button("+ Landing"))
+                if (GUILayout.Button(new GUIContent("+ Flight", "Adds a flight of steps at the top."))) StairOps.Insert(st, st.modules.Count, StairModule.Flight(8));
+                if (GUILayout.Button(new GUIContent("+ Landing", "Adds a landing (a flat rest) at the top.")))
                 {
                     var menu = new GenericMenu();
                     foreach (StairTurn turn in System.Enum.GetValues(typeof(StairTurn)))

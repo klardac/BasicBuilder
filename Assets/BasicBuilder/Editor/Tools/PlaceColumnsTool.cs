@@ -72,11 +72,11 @@ namespace BasicBuilder.EditorTools
             panel = new Rect(10, view.position.height - 150, 300, 118);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Place Columns", EditorStyles.boldLabel);
-            template = (BuilderColumn)EditorGUILayout.ObjectField("Template (optional)", template, typeof(BuilderColumn), true);
+            template = (BuilderColumn)EditorGUILayout.ObjectField(new GUIContent("Template (optional)", "A column to copy: new columns take its section, size, profile and materials."), template, typeof(BuilderColumn), true);
             using (new EditorGUI.DisabledScope(template != null))
             {
-                Section = (ColumnSection)EditorGUILayout.EnumPopup("Section", Section);
-                Preset = (ColumnPreset)EditorGUILayout.EnumPopup("Profile", Preset);
+                Section = (ColumnSection)EditorGUILayout.EnumPopup(new GUIContent("Section", "Cross-section of new columns."), Section);
+                Preset = (ColumnPreset)EditorGUILayout.EnumPopup(new GUIContent("Profile", "Base and capital of new columns."), Preset);
             }
             GUILayout.Label("Click: place   Ctrl: off the grid   Esc / right click: exit", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();

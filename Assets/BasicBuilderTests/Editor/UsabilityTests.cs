@@ -125,5 +125,44 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(1f, lines[0][1].x - lines[0][0].x, 1e-5f, "the long side fills the square");
             Assert.AreEqual(0.25f, lines[0][2].y - lines[0][1].y, 1e-5f, "the short side keeps its proportion");
         }
+
+        [Test]
+        public void BuilderComponents_SitRightUnderTheTransform()
+        {
+            var go = new GameObject("Order Test");
+            try
+            {
+                go.AddComponent<BoxCollider>();
+                go.AddComponent<BuilderWall>();   // brings its Mesh Filter and Mesh Renderer first
+                go.AddComponent<BuilderUv>();
+                ComponentOrder.Tidy(go);
+                var c = go.GetComponents<Component>();
+                Assert.IsInstanceOf<Transform>(c[0]);
+                Assert.IsInstanceOf<BuilderWall>(c[1]);
+                Assert.IsInstanceOf<BuilderUv>(c[2], "ours keep their own order");
+                Assert.IsInstanceOf<BoxCollider>(c[3]);
+            }
+            finally { Object.DestroyImmediate(go); }
+        }
+
+        [Test]
+        public void EverySetting_HasAHoverExplanation()
+        {
+            var missing = new System.Collections.Generic.List<string>();
+            var go = new GameObject("Tooltip Test");
+            try
+            {
+                foreach (var t in typeof(BuilderWall).Assembly.GetTypes().Where(t => typeof(MonoBehaviour).IsAssignableFrom(t) && !t.IsAbstract))
+                {
+                    var c = go.AddComponent(t);
+                    if (c == null) continue;
+                    var p = new SerializedObject(c).GetIterator();
+                    for (bool enter = true; p.NextVisible(enter); enter = false)
+                        if (p.name != "m_Script" && string.IsNullOrEmpty(p.tooltip)) missing.Add(t.Name + "." + p.name);
+                }
+            }
+            finally { Object.DestroyImmediate(go); }
+            Assert.IsEmpty(missing, string.Join(", ", missing));
+        }
     }
 }

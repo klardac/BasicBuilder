@@ -25,9 +25,9 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Roof")]
     public sealed class BuilderRoof : MonoBehaviour
     {
-        [SerializeField] internal List<PlanPoint> points = new List<PlanPoint>();
+        [SerializeField, Tooltip("The roof's corners in plan (x, z). Sloped roofs keep a rectangle. Edit them with the Scene view handles.")] internal List<PlanPoint> points = new List<PlanPoint>();
 
-        [SerializeField] internal RoofType type = RoofType.Gable;
+        [SerializeField, Tooltip("Flat (any outline), shed (one slope), gable (two slopes and gable walls) or hip (slopes on every side).")] internal RoofType type = RoofType.Gable;
 
         [SerializeField, Range(5f, 70f), Tooltip("Slope of the roof (degrees).")]
         internal float pitch = 30f;
@@ -59,7 +59,7 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Gable walls. Empty = the project's wall material.")]
         internal Material gableMaterial;
 
-        [SerializeField] internal bool generateCollider = true;
+        [SerializeField, Tooltip("Give the roof a collider.")] internal bool generateCollider = true;
 
         [SerializeField, HideInInspector] internal string signature = "";
 

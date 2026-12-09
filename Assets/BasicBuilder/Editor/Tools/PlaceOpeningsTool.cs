@@ -119,17 +119,17 @@ namespace BasicBuilder.EditorTools
             GUILayout.Label("Place Openings", EditorStyles.boldLabel);
             Style = (OpeningStyle)EditorGUILayout.ObjectField(new GUIContent("Style", "A saved window or door (Tools > Basic Builder > Styles). Overrides the settings below."), Style, typeof(OpeningStyle), false);
             using (new EditorGUI.DisabledScope(Style != null))
-                Prefab = (GameObject)EditorGUILayout.ObjectField("Prefab (optional)", Prefab, typeof(GameObject), false);
+                Prefab = (GameObject)EditorGUILayout.ObjectField(new GUIContent("Prefab (optional)", "Your own window or door: the hole is sized to it."), Prefab, typeof(GameObject), false);
             var preset = Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
             using (new EditorGUI.DisabledScope(preset != null || Style != null))
             {
-                Kind = (OpeningKind)EditorGUILayout.EnumPopup("Kind", Kind);
-                Shape = (OpeningShape)EditorGUILayout.EnumPopup("Shape", Shape);
+                Kind = (OpeningKind)EditorGUILayout.EnumPopup(new GUIContent("Kind", "Window, door or niche."), Kind);
+                Shape = (OpeningShape)EditorGUILayout.EnumPopup(new GUIContent("Shape", "Rectangle, arch or circle."), Shape);
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     EditorGUIUtility.labelWidth = 50;
-                    Width = EditorGUILayout.FloatField("Width", Width);
-                    Height = EditorGUILayout.FloatField("Height", Height);
+                    Width = EditorGUILayout.FloatField(new GUIContent("Width", "Width of new holes (m)."), Width);
+                    Height = EditorGUILayout.FloatField(new GUIContent("Height", "Height of new holes (m)."), Height);
                     EditorGUIUtility.labelWidth = 0;
                 }
                 using (new EditorGUILayout.HorizontalScope())
@@ -145,8 +145,8 @@ namespace BasicBuilder.EditorTools
             {
                 EditorGUIUtility.labelWidth = 50;
                 using (new EditorGUI.DisabledScope(Style != null))
-                    Sill = EditorGUILayout.FloatField("Sill", Sill);
-                Step = EditorGUILayout.FloatField("Step", Step);
+                    Sill = EditorGUILayout.FloatField(new GUIContent("Sill", "Height of a window's bottom above the floor (m)."), Sill);
+                Step = EditorGUILayout.FloatField(new GUIContent("Step", "Snap step along the wall (m). 0 = no snapping."), Step);
                 EditorGUIUtility.labelWidth = 0;
             }
             GUILayout.Label("Click a wall: place   Esc / right click: exit   (Step: snap along the wall, 0 = off)", EditorStyles.wordWrappedMiniLabel);

@@ -38,9 +38,9 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Boolean Cutter")]
     public sealed class BuilderBooleanCutter : MonoBehaviour
     {
-        [SerializeField] internal CutterMode mode = CutterMode.Auto;
+        [SerializeField, Tooltip("Auto: woven into the quad grid where the cutter goes square through a wall or floor, a boolean elsewhere. Woven: always woven. Boolean: always a true boolean of the shape.")] internal CutterMode mode = CutterMode.Auto;
 
-        [SerializeField] internal CutterTargets targets = CutterTargets.Everything;
+        [SerializeField, Tooltip("Which kinds of parts this cutter cuts.")] internal CutterTargets targets = CutterTargets.Everything;
 
         [SerializeField, Tooltip("Material of the reveals of a woven cut. Empty = the part's own reveal material (a boolean cut always uses the part's).")]
         internal Material revealMaterial;

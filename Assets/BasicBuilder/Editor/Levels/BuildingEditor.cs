@@ -15,8 +15,8 @@ namespace BasicBuilder.EditorTools
             var lv = b.GetLevels();
             InspectorUI.Header("Building", $"{lv.Count} level(s) · {Units.Length(lv.Sum(x => x.height))} high · active: {(b.ActiveLevel != null ? b.ActiveLevel.name : "none")}", null, "Building");
             serializedObject.Update();
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultLevelHeight"), new GUIContent("New Level Height (m)"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultSlabThickness"), new GUIContent("New Slab Thickness (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultLevelHeight"), InspectorUI.Tip(serializedObject.FindProperty("defaultLevelHeight"), "New Level Height (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultSlabThickness"), InspectorUI.Tip(serializedObject.FindProperty("defaultSlabThickness"), "New Slab Thickness (m)"));
             serializedObject.ApplyModifiedProperties();
 
             if (targets.Length > 1) return;
@@ -28,10 +28,10 @@ namespace BasicBuilder.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.Space(22);
-                GUILayout.Label("Name", EditorStyles.miniLabel);
-                GUILayout.Label("Height", EditorStyles.miniLabel, GUILayout.Width(56));
-                GUILayout.Label("Slab", EditorStyles.miniLabel, GUILayout.Width(48));
-                GUILayout.Label("Floor at", EditorStyles.miniLabel, GUILayout.Width(64));
+                GUILayout.Label(new GUIContent("Name", "The level's name."), EditorStyles.miniLabel);
+                GUILayout.Label(new GUIContent("Height", "Floor-to-floor height (m): changing it moves every level above."), EditorStyles.miniLabel, GUILayout.Width(56));
+                GUILayout.Label(new GUIContent("Slab", "Thickness of the level's floor slab (m)."), EditorStyles.miniLabel, GUILayout.Width(48));
+                GUILayout.Label(new GUIContent("Floor at", "Height of the level's floor above the building's base."), EditorStyles.miniLabel, GUILayout.Width(64));
                 GUILayout.Space(48 + 76 + 60);
             }
             for (int i = levels.Count - 1; i >= 0; i--)
@@ -87,17 +87,17 @@ namespace BasicBuilder.EditorTools
                     if (GUILayout.Button(new GUIContent("▼", "Move this level down one"), EditorStyles.miniButtonMid, GUILayout.Width(20))) { LevelOps.MoveLevel(l, -1); GUIUtility.ExitGUI(); }
                     if (GUILayout.Button(new GUIContent("+", "Copy this level, with everything on it, right above it"), EditorStyles.miniButtonRight, GUILayout.Width(20)))
                     { Selection.activeGameObject = LevelOps.DuplicateLevel(l).gameObject; GUIUtility.ExitGUI(); }
-                    if (GUILayout.Button("Select", EditorStyles.miniButton, GUILayout.Width(48))) Selection.activeGameObject = l.gameObject;
+                    if (GUILayout.Button(new GUIContent("Select", "Select this level's object."), EditorStyles.miniButton, GUILayout.Width(48))) Selection.activeGameObject = l.gameObject;
                 }
             }
 
             EditorGUILayout.Space(4);
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("Add Level Above")) Selection.activeGameObject = LevelOps.AddLevel(b, true).gameObject;
-                if (GUILayout.Button("Add Basement")) Selection.activeGameObject = LevelOps.AddLevel(b, false).gameObject;
+                if (GUILayout.Button(new GUIContent("Add Level Above", "Adds a level on top of the building."))) Selection.activeGameObject = LevelOps.AddLevel(b, true).gameObject;
+                if (GUILayout.Button(new GUIContent("Add Basement", "Adds a level under the building."))) Selection.activeGameObject = LevelOps.AddLevel(b, false).gameObject;
                 using (new EditorGUI.DisabledScope(active == null || levels.Count <= 1))
-                    if (GUILayout.Button("Remove Active Level") && ConfirmRemove(active))
+                    if (GUILayout.Button(new GUIContent("Remove Active Level", "Deletes the active level with everything on it (it can be undone).")) && ConfirmRemove(active))
                     {
                         LevelOps.RemoveLevel(active);
                         GUIUtility.ExitGUI();
@@ -131,12 +131,12 @@ namespace BasicBuilder.EditorTools
             using (new EditorGUI.DisabledScope(true))
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("index"));
             EditorGUI.BeginChangeCheck();
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("height"), new GUIContent("Height (m)"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("slabThickness"), new GUIContent("Slab Thickness (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("height"), InspectorUI.Tip(serializedObject.FindProperty("height"), "Height (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("slabThickness"), InspectorUI.Tip(serializedObject.FindProperty("slabThickness"), "Slab Thickness (m)"));
             var auto = serializedObject.FindProperty("autoElevation");
             EditorGUILayout.PropertyField(auto);
             using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("elevation"), new GUIContent("Floor Level (m)"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("elevation"), InspectorUI.Tip(serializedObject.FindProperty("elevation"), "Floor Level (m)"));
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
@@ -160,8 +160,8 @@ namespace BasicBuilder.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 using (new EditorGUI.DisabledScope(b.ActiveLevel == l))
-                    if (GUILayout.Button("Set Active")) LevelOps.SetActive(b, l);
-                if (GUILayout.Button("Select Building")) Selection.activeGameObject = b.gameObject;
+                    if (GUILayout.Button(new GUIContent("Set Active", "Make this level the one new parts are drawn on."))) LevelOps.SetActive(b, l);
+                if (GUILayout.Button(new GUIContent("Select Building", "Select the building this level belongs to."))) Selection.activeGameObject = b.gameObject;
             }
         }
     }

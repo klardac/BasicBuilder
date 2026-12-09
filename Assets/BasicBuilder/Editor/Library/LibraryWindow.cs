@@ -31,7 +31,7 @@ namespace BasicBuilder.EditorTools
                 EditorGUILayout.Space(10);
                 EditorGUILayout.HelpBox("The library makes ready-made floor, wall and roof materials (2K textures with normal maps, for this " +
                                         "project's render pipeline) and windows, doors and niches as prefabs, in '" + Library.Folder + "'.", MessageType.Info);
-                if (GUILayout.Button("Install Library", GUILayout.Height(32))) Library.Install();
+                if (GUILayout.Button(new GUIContent("Install Library", "Makes the library's materials, windows and doors in this project (about half a minute)."), GUILayout.Height(32))) Library.Install();
                 return;
             }
             var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Recent", "Floor", "Wall", "Roof", "Openings", "Mine" };

@@ -34,22 +34,22 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Wall")]
     public sealed class BuilderWall : MonoBehaviour
     {
-        [SerializeField] internal List<PlanPoint> points = new List<PlanPoint>();
+        [SerializeField, Tooltip("The wall's corners in plan (x, z), with an optional rounding radius each. Edit them with the Scene view handles.")] internal List<PlanPoint> points = new List<PlanPoint>();
 
         [SerializeField, Tooltip("Join the last corner to the first one (a room).")]
         internal bool closed;
 
-        [SerializeField, Min(0.01f)] internal float thickness = 0.2f;
+        [SerializeField, Tooltip("Wall thickness (m)."), Min(0.01f)] internal float thickness = 0.2f;
 
         [SerializeField, Tooltip("Height from the level: up to the underside of the next level's slab.")]
         internal bool autoHeight = true;
 
-        [SerializeField, Min(0.05f)] internal float height = 2.8f;
+        [SerializeField, Tooltip("Wall height (used when Height From Level is off)."), Min(0.05f)] internal float height = 2.8f;
 
         [SerializeField, Tooltip("Raises the wall's bottom above the object's origin (m).")]
         internal float baseOffset;
 
-        [SerializeField] internal WallAlignment alignment = WallAlignment.Center;
+        [SerializeField, Tooltip("Where the drawn line runs: through the wall's middle, along its front face or along its back face.")] internal WallAlignment alignment = WallAlignment.Center;
 
         [SerializeField, Tooltip("Front face (right-hand side walking along the line).")]
         internal Material frontMaterial;

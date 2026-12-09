@@ -27,7 +27,7 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Rise from the level: up to the next level's floor.")]
         internal bool autoRise = true;
 
-        [SerializeField, Min(0.05f)] internal float rise = 3f;
+        [SerializeField, Tooltip("Height the stairs climb (used when Rise From Level is off)."), Min(0.05f)] internal float rise = 3f;
 
         [SerializeField, Min(0.05f), Tooltip("Preferred riser height (m); the number of steps follows from it.")]
         internal float targetRiser = 0.19f;
@@ -41,9 +41,9 @@ namespace BasicBuilder
         [SerializeField, Tooltip("A handrail with balusters along the outside.")]
         internal bool railing = true;
 
-        [SerializeField, Min(0.5f)] internal float railingHeight = 0.9f;
+        [SerializeField, Tooltip("Height of the railing above the steps' front edges (m)."), Min(0.5f)] internal float railingHeight = 0.9f;
 
-        [SerializeField] internal Material stepMaterial;
+        [SerializeField, Tooltip("Material of the steps.")] internal Material stepMaterial;
 
         [SerializeField, Tooltip("Column. Empty = step material.")]
         internal Material columnMaterial;
@@ -51,7 +51,7 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Railing. Empty = column material.")]
         internal Material railingMaterial;
 
-        [SerializeField] internal bool generateCollider = true;
+        [SerializeField, Tooltip("Give the stairs a collider.")] internal bool generateCollider = true;
 
         [SerializeField, HideInInspector] internal string signature = "";
     }

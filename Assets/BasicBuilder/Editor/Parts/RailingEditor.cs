@@ -22,7 +22,7 @@ namespace BasicBuilder.EditorTools
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             var stairs = serializedObject.FindProperty("stairs");
-            EditorGUILayout.PropertyField(stairs, new GUIContent("Follow Stairs"));
+            EditorGUILayout.PropertyField(stairs, InspectorUI.Tip(stairs, "Follow Stairs"));
             bool follows = stairs.objectReferenceValue != null || stairs.hasMultipleDifferentValues;
             if (follows)
             {
@@ -48,7 +48,7 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Rails and Posts", EditorStyles.boldLabel);
             var railShape = serializedObject.FindProperty("railShape");
-            EditorGUILayout.PropertyField(railShape, new GUIContent("Handrail"));
+            EditorGUILayout.PropertyField(railShape, InspectorUI.Tip(railShape, "Handrail"));
             Prop("railWidth", railShape.enumValueIndex == (int)RailingShape.Round ? "Diameter (m)" : "Width (m)");
             if (railShape.enumValueIndex == (int)RailingShape.Square || railShape.hasMultipleDifferentValues) Prop("railHeight", "Rail Height (m)");
             var bottom = serializedObject.FindProperty("bottomRail");
@@ -96,10 +96,10 @@ namespace BasicBuilder.EditorTools
                 if (spec.height < 0.9f) EditorGUILayout.HelpBox("Railings guarding a drop are usually at least 0.9–1.1 m high.", MessageType.Info);
             }
             EditorGUILayout.Space();
-            if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
-        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), new GUIContent(label), true);
+        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), InspectorUI.Tip(serializedObject.FindProperty(name), label), true);
 
         void OnSceneGUI()
         {

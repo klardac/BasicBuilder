@@ -66,9 +66,9 @@ namespace BasicBuilder.EditorTools
                     InspectorUI.Length(serializedObject.FindProperty("depth"), "Depth Z", 0.05f, 2f);
                     InspectorUI.Length(serializedObject.FindProperty("cornerRadius"), "Corner Radius", 0f, 0.5f);
                 }
-                else if (kind == ColumnSection.Polygon) EditorGUILayout.IntSlider(serializedObject.FindProperty("sides"), 3, 16, new GUIContent("Sides"));
+                else if (kind == ColumnSection.Polygon) EditorGUILayout.IntSlider(serializedObject.FindProperty("sides"), 3, 16, InspectorUI.Tip(serializedObject.FindProperty("sides"), "Sides"));
                 var auto = serializedObject.FindProperty("autoHeight");
-                EditorGUILayout.PropertyField(auto, new GUIContent("Height From Level"));
+                EditorGUILayout.PropertyField(auto, InspectorUI.Tip(auto, "Height From Level"));
                 using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
                     InspectorUI.Length(serializedObject.FindProperty("height"), "Height", 0.3f, 10f);
                 InspectorUI.Length(serializedObject.FindProperty("taper"), "Taper", 0f, 0.3f);
@@ -96,8 +96,8 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.Space();
             using (new EditorGUILayout.HorizontalScope())
             {
-                preset = (ColumnPreset)EditorGUILayout.EnumPopup("Profile Preset", preset);
-                if (GUILayout.Button("Apply", GUILayout.Width(60)))
+                preset = (ColumnPreset)EditorGUILayout.EnumPopup(new GUIContent("Profile Preset", "A ready base and capital: pick one, then Apply. It replaces the rings."), preset);
+                if (GUILayout.Button(new GUIContent("Apply", "Apply the chosen preset to the selected parts."), GUILayout.Width(60)))
                     foreach (var t in targets) ColumnOps.ApplyPreset((BuilderColumn)t, preset);
             }
 
@@ -114,10 +114,10 @@ namespace BasicBuilder.EditorTools
                 if (pr.squeeze < 0.999f)
                     EditorGUILayout.HelpBox($"The base and capital are taller than the column: they are squeezed to {pr.squeeze:P0}.", MessageType.Warning);
             }
-            if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
-        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), new GUIContent(label), true);
+        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), InspectorUI.Tip(serializedObject.FindProperty(name), label), true);
 
         static void SelectedRingGUI(BuilderColumn c)
         {
@@ -129,16 +129,16 @@ namespace BasicBuilder.EditorTools
             EditorGUI.BeginChangeCheck();
             r.anchor = (RingAnchor)EditorGUILayout.EnumPopup(new GUIContent("Anchor", "Bottom = part of the base, Top = part of the capital."), r.anchor);
             r.height = Mathf.Max(0f, EditorGUILayout.FloatField(r.anchor == RingAnchor.Bottom ? "Height Above Bottom" : "Distance Below Top", r.height));
-            r.offset = EditorGUILayout.FloatField("Offset", r.offset);
-            r.radius = Mathf.Max(0f, EditorGUILayout.FloatField("Round Radius", r.radius));
-            r.segments = Mathf.Max(1, EditorGUILayout.IntField("Round Segments", r.segments));
+            r.offset = EditorGUILayout.FloatField(new GUIContent("Offset", "How far the ring stands out from the shaft (m). Negative cuts in."), r.offset);
+            r.radius = Mathf.Max(0f, EditorGUILayout.FloatField(new GUIContent("Round Radius", "Rounds the ring's edge (m)."), r.radius));
+            r.segments = Mathf.Max(1, EditorGUILayout.IntField(new GUIContent("Round Segments", "Segments of the rounding."), r.segments));
             if (EditorGUI.EndChangeCheck())
             {
                 Undo.RecordObject(c, "Edit Ring");
                 c.rings[sel] = r;
                 BuilderSystem.Refresh(c);
             }
-            if (GUILayout.Button("Delete Ring"))
+            if (GUILayout.Button(new GUIContent("Delete Ring", "Deletes the selected ring of the profile.")))
             {
                 ColumnOps.RemoveRing(c, sel);
                 Select(c, -1);

@@ -98,6 +98,9 @@ namespace BasicBuilder.EditorTools
             return now;
         }
 
+        /// <summary>A label with the property's own tooltip (its [Tooltip] attribute), for fields drawn with another name.</summary>
+        public static GUIContent Tip(SerializedProperty p, string label) => new GUIContent(label, p != null ? p.tooltip : null);
+
         /// <summary>A small "?" whose tooltip holds the help text (instead of a help box).</summary>
         public static void HelpIcon(string text)
         {
@@ -115,7 +118,7 @@ namespace BasicBuilder.EditorTools
             float k = cm ? 100f : 1f;
             EditorGUI.showMixedValue = p.hasMultipleDifferentValues;
             EditorGUI.BeginChangeCheck();
-            float v = EditorGUILayout.Slider(new GUIContent($"{label} ({(cm ? "cm" : "m")})", tooltip), p.floatValue * k, min * k, Mathf.Max(max, p.floatValue) * k);
+            float v = EditorGUILayout.Slider(new GUIContent($"{label} ({(cm ? "cm" : "m")})", tooltip ?? p.tooltip), p.floatValue * k, min * k, Mathf.Max(max, p.floatValue) * k);
             if (EditorGUI.EndChangeCheck()) p.floatValue = v / k;
             EditorGUI.showMixedValue = false;
         }
@@ -126,7 +129,7 @@ namespace BasicBuilder.EditorTools
             if (p == null) return;
             EditorGUI.showMixedValue = p.hasMultipleDifferentValues;
             EditorGUI.BeginChangeCheck();
-            float v = EditorGUILayout.Slider(new GUIContent(label + " (°)"), p.floatValue, min, max);
+            float v = EditorGUILayout.Slider(new GUIContent(label + " (°)", p.tooltip), p.floatValue, min, max);
             if (EditorGUI.EndChangeCheck()) p.floatValue = v;
             EditorGUI.showMixedValue = false;
         }
@@ -165,13 +168,13 @@ namespace BasicBuilder.EditorTools
             if (p == null) return;
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.PrefixLabel(label);
+                EditorGUILayout.PrefixLabel(new GUIContent(label, p.tooltip));
                 for (int i = 0; i < icons.Length; i++)
                 {
                     bool on = !p.hasMultipleDifferentValues && p.enumValueIndex == i;
                     var style = icons.Length == 1 ? EditorStyles.miniButton : i == 0 ? EditorStyles.miniButtonLeft : i == icons.Length - 1 ? EditorStyles.miniButtonRight : EditorStyles.miniButtonMid;
                     var r = GUILayoutUtility.GetRect(new GUIContent(icons[i].label), style, GUILayout.Height(40), GUILayout.MinWidth(40));
-                    if (GUI.Toggle(r, on, new GUIContent("", icons[i].label), style) && !on) p.enumValueIndex = i;
+                    if (GUI.Toggle(r, on, new GUIContent("", icons[i].label + (string.IsNullOrEmpty(p.tooltip) ? "" : "\n\n" + p.tooltip)), style) && !on) p.enumValueIndex = i;
                     if (Event.current.type == EventType.Repaint)
                     {
                         Draw(new Rect(r.center.x - 10f, r.y + 4f, 20f, 18f), icons[i].lines, on ? Accent : Ink, 2f);
@@ -264,7 +267,7 @@ namespace BasicBuilder.EditorTools
                 // the preview is made in the background: draw again until it is there
                 if (m != null && AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) EditorApplication.delayCall += UnityEditorInternal.InternalEditorUtility.RepaintAllViews;
             }
-            GUI.Label(r, new GUIContent("", $"{label}: {(m != null ? m.name : "none")}\nClick to pick, drop a material here, right click to clear."));
+            GUI.Label(r, new GUIContent("", $"{label}: {(m != null ? m.name : "none")}\n{(string.IsNullOrEmpty(p.tooltip) ? "" : p.tooltip + "\n")}Click to pick, drop a material here, right click to clear."));
             switch (e.type)
             {
                 case EventType.MouseDown when r.Contains(e.mousePosition) && e.button == 0:

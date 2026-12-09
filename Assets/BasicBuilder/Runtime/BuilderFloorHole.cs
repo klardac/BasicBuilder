@@ -20,7 +20,7 @@ namespace BasicBuilder
         [SerializeField, Min(0f), Tooltip("Rounds the corners (m). Half the smaller side makes round ends; half of both a circle.")]
         internal float cornerRadius;
 
-        [SerializeField, Min(1)] internal int cornerSegments = 8;
+        [SerializeField, Tooltip("Segments of each rounded corner."), Min(1)] internal int cornerSegments = 8;
 
         /// <summary>The floor this hole cuts.</summary>
         public BuilderFloor Floor => transform.parent != null ? transform.parent.GetComponentInParent<BuilderFloor>() : null;

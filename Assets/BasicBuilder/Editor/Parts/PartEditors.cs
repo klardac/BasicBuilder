@@ -24,7 +24,7 @@ namespace BasicBuilder.EditorTools
                 InspectorUI.Length(serializedObject.FindProperty("thickness"), "Thickness", 0.05f, 1f);
                 InspectorUI.IconEnum(serializedObject.FindProperty("alignment"), "Line Is On", InspectorUI.WallAlignments);
                 var auto = serializedObject.FindProperty("autoHeight");
-                EditorGUILayout.PropertyField(auto, new GUIContent("Height From Level"));
+                EditorGUILayout.PropertyField(auto, InspectorUI.Tip(auto, "Height From Level"));
                 using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
                     InspectorUI.Length(serializedObject.FindProperty("height"), "Height", 0.5f, 10f);
                 Prop("closed", "Closed Loop");
@@ -49,17 +49,17 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.Space();
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("Reverse Direction"))
+                if (GUILayout.Button(new GUIContent("Reverse Direction", "Turns the wall round: its front and back faces (and their materials) swap sides.")))
                     foreach (var t in targets) PartOps.Reverse((BuilderWall)t);
                 using (new EditorGUI.DisabledScope(!targets.Any(t => ((BuilderWall)t).closed)))
                 {
-                    if (GUILayout.Button("Add Floor Under Loop"))
+                    if (GUILayout.Button(new GUIContent("Add Floor Under Loop", "Adds a floor inside this closed wall.")))
                         foreach (var t in targets) if (((BuilderWall)t).closed) Selection.activeGameObject = PartOps.FloorFromWall((BuilderWall)t).gameObject;
-                    if (GUILayout.Button("Add Roof"))
+                    if (GUILayout.Button(new GUIContent("Add Roof", "Adds a roof on this closed wall (flat if the outline is not a rectangle).")))
                         foreach (var t in targets) if (((BuilderWall)t).closed) Selection.activeGameObject = RoofOps.OnWall((BuilderWall)t).gameObject;
                 }
             }
-            if (GUILayout.Button("Add Moulding..."))
+            if (GUILayout.Button(new GUIContent("Add Moulding...", "Adds a skirting, chair rail, cornice or string course along the wall.")))
             {
                 var menu = new GenericMenu();
                 foreach (MouldingPreset p in System.Enum.GetValues(typeof(MouldingPreset)))
@@ -73,7 +73,7 @@ namespace BasicBuilder.EditorTools
                     }
                 menu.ShowAsContext();
             }
-            if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
         static string Summary(BuilderWall w)
@@ -82,7 +82,7 @@ namespace BasicBuilder.EditorTools
             return $"{Units.Length(info.path.Length)} long · {Units.Length(info.Top - info.Bottom)} high · {info.openings.Count} opening(s){(w.closed ? " · closed" : "")}";
         }
 
-        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), new GUIContent(label), true);
+        void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), InspectorUI.Tip(serializedObject.FindProperty(name), label), true);
 
         void OnSceneGUI()
         {
@@ -142,7 +142,7 @@ namespace BasicBuilder.EditorTools
                                                 "click a corner and drag its blue handle to round it (a radius of half the width makes a half circle)."))
             {
                 var auto = serializedObject.FindProperty("autoThickness");
-                EditorGUILayout.PropertyField(auto, new GUIContent("Thickness From Level"));
+                EditorGUILayout.PropertyField(auto, InspectorUI.Tip(auto, "Thickness From Level"));
                 using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
                     InspectorUI.Length(serializedObject.FindProperty("thickness"), "Thickness", 0.02f, 1f);
                 InspectorUI.Length(serializedObject.FindProperty("topOffset"), "Top Offset", -1f, 1f);
@@ -152,7 +152,7 @@ namespace BasicBuilder.EditorTools
             using (InspectorUI.Section("Stairwells", "Stairs that arrive at this floor cut their own hole, sized for the headroom."))
             {
                 var wells = serializedObject.FindProperty("stairwells");
-                EditorGUILayout.PropertyField(wells, new GUIContent("Cut Stairwells"));
+                EditorGUILayout.PropertyField(wells, InspectorUI.Tip(wells, "Cut Stairwells"));
                 if (wells.boolValue || wells.hasMultipleDifferentValues)
                 {
                     InspectorUI.Length(serializedObject.FindProperty("headroom"), "Headroom", 1.5f, 3f);
@@ -162,17 +162,17 @@ namespace BasicBuilder.EditorTools
             if (InspectorUI.Advanced("Floor"))
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), new GUIContent("Collider"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("points"), new GUIContent("Corners"), true);
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), InspectorUI.Tip(serializedObject.FindProperty("generateCollider"), "Collider"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("points"), InspectorUI.Tip(serializedObject.FindProperty("points"), "Corners"), true);
                 }
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
                 foreach (var t in targets) BuilderSystem.Refresh((BuilderFloor)t);
             }
-            if (GUILayout.Button("Add Hole (shaft, skylight)"))
+            if (GUILayout.Button(new GUIContent("Add Hole (shaft, skylight)", "Adds a hole to the floor: move it, size it and round its corners in the Scene view.")))
                 foreach (var t in targets) Selection.activeGameObject = PartOps.AddFloorHole((BuilderFloor)t).gameObject;
-            if (GUILayout.Button("Add Railing Along The Edge"))
+            if (GUILayout.Button(new GUIContent("Add Railing Along The Edge", "Adds a railing that runs round this floor's edge.")))
                 foreach (var t in targets) Selection.activeGameObject = RailingOps.AlongFloor((BuilderFloor)t).gameObject;
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -187,7 +187,7 @@ namespace BasicBuilder.EditorTools
                                 Debug.LogWarning($"[Basic Builder] '{f.name}' is not inside a room closed by walls on its level.", f);
                         }
             }
-            if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
         void OnSceneGUI()
@@ -313,10 +313,10 @@ namespace BasicBuilder.EditorTools
 
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("Fit To Model")) foreach (var o in list) OpeningOps.FitToModel(o);
+                if (GUILayout.Button(new GUIContent("Fit To Model", "Sizes the hole to the model under the opening: its Opening Frame if it has one, else the model's outline seen from the front."))) foreach (var o in list) OpeningOps.FitToModel(o);
                 using (new EditorGUI.DisabledScope(list.All(o => o.GetComponent<BuilderOpeningModel>() != null)))
-                    if (GUILayout.Button("Add Generated Model")) foreach (var o in list) OpeningOps.AddModel(o);
-                if (GUILayout.Button("Flip Side")) foreach (var o in list) OpeningOps.Flip(o);
+                    if (GUILayout.Button(new GUIContent("Add Generated Model", "Adds a window or door model that follows the hole's size and shape (frame, glass and bars, or a leaf)."))) foreach (var o in list) OpeningOps.AddModel(o);
+                if (GUILayout.Button(new GUIContent("Flip Side", "The opening faces the wall's other side: its model, outside trim, sill and a niche's recess move across."))) foreach (var o in list) OpeningOps.Flip(o);
             }
 
             EditorGUILayout.Space();
@@ -325,23 +325,23 @@ namespace BasicBuilder.EditorTools
                 using (new EditorGUILayout.HorizontalScope())
                 {
                     var reference = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponent<BuilderOpening>() : null;
-                    if (GUILayout.Button("Bottoms")) OpeningOps.AlignHeights(list, reference, 0);
-                    if (GUILayout.Button("Middles")) OpeningOps.AlignHeights(list, reference, 1);
-                    if (GUILayout.Button("Tops")) OpeningOps.AlignHeights(list, reference, 2);
+                    if (GUILayout.Button(new GUIContent("Bottoms", "Line up the selected openings' bottoms with the active one."))) OpeningOps.AlignHeights(list, reference, 0);
+                    if (GUILayout.Button(new GUIContent("Middles", "Line up the selected openings' middles with the active one."))) OpeningOps.AlignHeights(list, reference, 1);
+                    if (GUILayout.Button(new GUIContent("Tops", "Line up the selected openings' tops with the active one."))) OpeningOps.AlignHeights(list, reference, 2);
                 }
             using (new EditorGUILayout.HorizontalScope())
             {
-                sill = EditorGUILayout.FloatField("Sill Height (m)", sill);
-                if (GUILayout.Button("Set", GUILayout.Width(50))) OpeningOps.SetSillHeight(list, sill);
+                sill = EditorGUILayout.FloatField(new GUIContent("Sill Height (m)", "Height of the hole's bottom above the floor, for every selected window."), sill);
+                if (GUILayout.Button(new GUIContent("Set", "Apply the value on the left to the selected openings."), GUILayout.Width(50))) OpeningOps.SetSillHeight(list, sill);
             }
             if (list.Count > 1)
             {
                 EditorGUILayout.LabelField("Along the Wall", EditorStyles.boldLabel);
-                if (list.Count > 2 && GUILayout.Button("Distribute Evenly")) OpeningOps.DistributeEvenly(list);
+                if (list.Count > 2 && GUILayout.Button(new GUIContent("Distribute Evenly", "Spaces the selected openings evenly between the two outermost ones."))) OpeningOps.DistributeEvenly(list);
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    spacing = EditorGUILayout.FloatField("Gap (m)", spacing);
-                    if (GUILayout.Button("Set", GUILayout.Width(50))) OpeningOps.SetSpacing(list, spacing);
+                    spacing = EditorGUILayout.FloatField(new GUIContent("Gap (m)", "Gap between the selected openings when spaced evenly."), spacing);
+                    if (GUILayout.Button(new GUIContent("Set", "Apply the value on the left to the selected openings."), GUILayout.Width(50))) OpeningOps.SetSpacing(list, spacing);
                 }
             }
         }
@@ -392,9 +392,9 @@ namespace BasicBuilder.EditorTools
                 null, "Hole");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("width"), new GUIContent("Width X (m)"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("depth"), new GUIContent("Depth Z (m)"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("cornerRadius"), new GUIContent("Corner Radius (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("width"), InspectorUI.Tip(serializedObject.FindProperty("width"), "Width X (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("depth"), InspectorUI.Tip(serializedObject.FindProperty("depth"), "Depth Z (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("cornerRadius"), InspectorUI.Tip(serializedObject.FindProperty("cornerRadius"), "Corner Radius (m)"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("cornerSegments"));
             if (EditorGUI.EndChangeCheck())
             {
@@ -483,7 +483,7 @@ namespace BasicBuilder.EditorTools
                 {
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("turn"), new GUIContent(kind == RoofType.Shed ? "Slope The Other Way" : "Ridge Across"));
                     var fill = serializedObject.FindProperty("fillGables");
-                    EditorGUILayout.PropertyField(fill, new GUIContent("Gable Walls"));
+                    EditorGUILayout.PropertyField(fill, InspectorUI.Tip(fill, "Gable Walls"));
                     if (fill.boolValue || fill.hasMultipleDifferentValues)
                         InspectorUI.Length(serializedObject.FindProperty("gableThickness"), "Gable Thickness", 0.05f, 1f);
                 }
@@ -494,8 +494,8 @@ namespace BasicBuilder.EditorTools
             if (InspectorUI.Advanced("Roof"))
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), new GUIContent("Collider"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("points"), new GUIContent("Corners"), true);
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), InspectorUI.Tip(serializedObject.FindProperty("generateCollider"), "Collider"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("points"), InspectorUI.Tip(serializedObject.FindProperty("points"), "Corners"), true);
                 }
             if (EditorGUI.EndChangeCheck())
             {
@@ -503,11 +503,11 @@ namespace BasicBuilder.EditorTools
                 foreach (var t in targets) BuilderSystem.Refresh((BuilderRoof)t);
             }
             if (targets.Cast<BuilderRoof>().Any(r => r.type != RoofType.Flat && !RoofOps.IsRectangle(r)) &&
-                GUILayout.Button("Make The Outline A Rectangle"))
+                GUILayout.Button(new GUIContent("Make The Outline A Rectangle", "Sloped roofs need a rectangle: moves the corners onto the outline's bounding rectangle.")))
                 foreach (var t in targets) RoofOps.MakeRectangle((BuilderRoof)t);
             EditorGUILayout.HelpBox("The origin is on top of the walls. Sloped roofs keep a rectangle: drag a corner (the opposite one stays) or a side's middle. " +
                                     "Flat roofs take any outline.", MessageType.None);
-            if (GUILayout.Button("Bake (keep the mesh, remove the settings)")) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
         void OnSceneGUI()
@@ -542,8 +542,8 @@ namespace BasicBuilder.EditorTools
                 InspectorUI.Length(serializedObject.FindProperty("depthOffset"), "Depth Offset", -0.3f, 0.3f, "From the wall's middle; + moves it towards the opening's front.");
                 if (style.enumValueIndex != (int)OpeningModelStyle.Door || style.hasMultipleDifferentValues)
                 {
-                    EditorGUILayout.IntSlider(serializedObject.FindProperty("columns"), 1, 8, new GUIContent("Panes Across"));
-                    EditorGUILayout.IntSlider(serializedObject.FindProperty("rows"), 1, 8, new GUIContent("Panes Up"));
+                    EditorGUILayout.IntSlider(serializedObject.FindProperty("columns"), 1, 8, InspectorUI.Tip(serializedObject.FindProperty("columns"), "Panes Across"));
+                    EditorGUILayout.IntSlider(serializedObject.FindProperty("rows"), 1, 8, InspectorUI.Tip(serializedObject.FindProperty("rows"), "Panes Up"));
                     InspectorUI.Length(serializedObject.FindProperty("barWidth"), "Bar Width", 0.01f, 0.1f);
                     InspectorUI.Length(serializedObject.FindProperty("glassThickness"), "Glass", 0.002f, 0.04f);
                 }

@@ -42,7 +42,7 @@ namespace BasicBuilder.EditorTools
             EditorGUI.BeginChangeCheck();
             using (InspectorUI.Section("Placement"))
             {
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("anchor"), new GUIContent("Measured From"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("anchor"), InspectorUI.Tip(serializedObject.FindProperty("anchor"), "Measured From"));
                 InspectorUI.Length(serializedObject.FindProperty("height"), "Height", 0f, 5f);
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("sides"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("stopAtOpenings"));
@@ -51,8 +51,8 @@ namespace BasicBuilder.EditorTools
             if (InspectorUI.Advanced("Moulding"))
                 using (new EditorGUI.IndentLevelScope())
                 {
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), new GUIContent("Collider"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("profile"), new GUIContent("Profile (x out, y up)"), true);
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), InspectorUI.Tip(serializedObject.FindProperty("generateCollider"), "Collider"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("profile"), InspectorUI.Tip(serializedObject.FindProperty("profile"), "Profile (x out, y up)"), true);
                 }
             if (EditorGUI.EndChangeCheck())
             {
@@ -61,8 +61,8 @@ namespace BasicBuilder.EditorTools
             }
             using (new EditorGUILayout.HorizontalScope())
             {
-                preset = (MouldingPreset)EditorGUILayout.EnumPopup("Profile Preset", preset);
-                if (GUILayout.Button("Apply", GUILayout.Width(60)))
+                preset = (MouldingPreset)EditorGUILayout.EnumPopup(new GUIContent("Profile Preset", "A ready profile: pick one, then Apply. It replaces the profile points."), preset);
+                if (GUILayout.Button(new GUIContent("Apply", "Apply the chosen preset to the selected parts."), GUILayout.Width(60)))
                     foreach (var t in targets) MouldingOps.ApplyPreset((BuilderMoulding)t, preset);
             }
         }

@@ -24,9 +24,9 @@ namespace BasicBuilder
     [Serializable]
     public struct MouldingPoint
     {
-        public Vector2 position;
-        [Min(0f)] public float radius;
-        [Min(1)] public int segments;
+        [Tooltip("A point of the profile: x out from the wall's face, y up (m).")] public Vector2 position;
+        [Tooltip("Rounds the profile at this point (m).")] [Min(0f)] public float radius;
+        [Tooltip("Segments of the rounding.")] [Min(1)] public int segments;
 
         public MouldingPoint(float x, float y, float radius = 0f, int segments = 4)
         {
@@ -46,12 +46,12 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Moulding")]
     public sealed class BuilderMoulding : MonoBehaviour
     {
-        [SerializeField] internal MouldingAnchor anchor = MouldingAnchor.Bottom;
+        [SerializeField, Tooltip("Bottom: Height is measured up from the wall's bottom (skirtings, chair rails). Top: down from its top (cornices).")] internal MouldingAnchor anchor = MouldingAnchor.Bottom;
 
         [SerializeField, Tooltip("Height of the profile's base above the wall's bottom (or below its top), m.")]
         internal float height;
 
-        [SerializeField] internal MouldingSides sides = MouldingSides.Front;
+        [SerializeField, Tooltip("Which face of the wall the moulding runs along: front, back or both.")] internal MouldingSides sides = MouldingSides.Front;
 
         [SerializeField, Tooltip("Break the moulding where an opening (with its trim) crosses it.")]
         internal bool stopAtOpenings = true;
@@ -59,9 +59,9 @@ namespace BasicBuilder
         [SerializeField, Tooltip("The profile: x out from the wall, y up. It is closed against the wall.")]
         internal List<MouldingPoint> profile = new List<MouldingPoint>();
 
-        [SerializeField] internal Material material;
+        [SerializeField, Tooltip("Material of the moulding. Empty = the wall's edge material.")] internal Material material;
 
-        [SerializeField] internal bool generateCollider;
+        [SerializeField, Tooltip("Give the moulding a collider.")] internal bool generateCollider;
 
         [SerializeField, HideInInspector] internal string signature = "";
 

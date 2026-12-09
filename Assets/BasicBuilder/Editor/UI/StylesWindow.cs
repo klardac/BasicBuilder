@@ -37,9 +37,9 @@ namespace BasicBuilder.EditorTools
                 }
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("New Opening Style")) Create<OpeningStyle>("Opening Style");
+                if (GUILayout.Button(new GUIContent("New Opening Style", "Makes a new, empty opening style asset."))) Create<OpeningStyle>("Opening Style");
                 using (new EditorGUI.DisabledScope(openings.Length != 1))
-                    if (GUILayout.Button("New From Selected Opening"))
+                    if (GUILayout.Button(new GUIContent("New From Selected Opening", "Saves the selected opening's size, shape, trim, sill and model as an opening style.")))
                     {
                         UvTestScene.EnsureFolder(Folder);
                         Selection.activeObject = StyleOps.Capture(openings[0], $"{Folder}/{openings[0].name}.asset");
@@ -64,9 +64,9 @@ namespace BasicBuilder.EditorTools
                 }
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button("New Wall Style")) Create<WallStyle>("Wall Style");
+                if (GUILayout.Button(new GUIContent("New Wall Style", "Makes a new, empty wall style asset."))) Create<WallStyle>("Wall Style");
                 using (new EditorGUI.DisabledScope(walls.Length != 1))
-                    if (GUILayout.Button("New From Selected Wall"))
+                    if (GUILayout.Button(new GUIContent("New From Selected Wall", "Saves the selected wall's thickness, materials and mouldings as a wall style.")))
                     {
                         UvTestScene.EnsureFolder(Folder);
                         Selection.activeObject = StyleOps.Capture(walls[0], $"{Folder}/{walls[0].name}.asset");

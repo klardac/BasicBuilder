@@ -2,6 +2,16 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.8.1] - 2026-12-09
+
+### Added
+- Every setting, button and level-table column explains itself on mouse hover (English tooltips), in the inspectors
+  and the tool panels.
+
+### Changed
+- Basic Builder's components sit right under the Transform in the inspector, above the Mesh Filter and Mesh Renderer
+  (tidied on selection; prefab instances are left as they are).
+
 ## [2.8.0] - 2026-12-09
 
 ### Changed

@@ -42,7 +42,7 @@ namespace BasicBuilder
     [Serializable]
     public struct StairModule
     {
-        public StairModuleKind kind;
+        [Tooltip("Flight: a run of steps. Landing: a flat rest between flights.")] public StairModuleKind kind;
 
         [Min(1), Tooltip("Steps of a flight (risers). With Auto Steps on this is the flight's share of the steps.")]
         public int steps;
@@ -68,7 +68,7 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Stairs")]
     public sealed class BuilderStairs : MonoBehaviour
     {
-        [SerializeField] internal List<StairModule> modules = new List<StairModule> { StairModule.Flight(16) };
+        [SerializeField, Tooltip("The flights and landings, bottom to top, with their turns. The steps share the rise evenly.")] internal List<StairModule> modules = new List<StairModule> { StairModule.Flight(16) };
 
         [SerializeField, Min(0.3f), Tooltip("Width of the flights (m).")]
         internal float width = 1.0f;
@@ -88,7 +88,7 @@ namespace BasicBuilder
         [SerializeField, Min(0.05f), Tooltip("Preferred riser height for Auto Steps (m).")]
         internal float targetRiser = 0.175f;
 
-        [SerializeField] internal StairStyle style = StairStyle.Solid;
+        [SerializeField, Tooltip("Solid: a block of steps down to the floor. Slab: concrete stairs, an even slab under the steps. Ramp: each flight one slope.")] internal StairStyle style = StairStyle.Solid;
 
         [SerializeField, Min(0.02f), Tooltip("Thickness of a slab stair, measured square to the slope (m).")]
         internal float slabThickness = 0.15f;

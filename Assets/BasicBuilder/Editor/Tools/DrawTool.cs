@@ -240,7 +240,7 @@ namespace BasicBuilder.EditorTools
             if (CurrentMode == Mode.Room)
             {
                 using (new EditorGUI.DisabledScope(Style != null))
-                    Thickness = EditorGUILayout.FloatField("Wall Thickness (m)", Thickness);
+                    Thickness = EditorGUILayout.FloatField(new GUIContent("Wall Thickness (m)", "Thickness of the walls you draw."), Thickness);
                 RoofOnRoom = EditorGUILayout.ToggleLeft("Add a roof", RoofOnRoom);
                 GUILayout.Label("Click two opposite corners: walls, a floor" + (RoofOnRoom ? " and a roof." : "."), EditorStyles.miniLabel);
             }
@@ -248,7 +248,7 @@ namespace BasicBuilder.EditorTools
             {
                 Style = (WallStyle)EditorGUILayout.ObjectField(new GUIContent("Style", "A saved wall (Tools > Basic Builder > Styles)."), Style, typeof(WallStyle), false);
                 using (new EditorGUI.DisabledScope(Style != null))
-                    Thickness = EditorGUILayout.FloatField("Thickness (m)", Thickness);
+                    Thickness = EditorGUILayout.FloatField(new GUIContent("Thickness (m)", "Thickness of the floors you draw."), Thickness);
                 FloorUnderRoom = EditorGUILayout.ToggleLeft("Add a floor when the walls form a room", FloorUnderRoom);
             }
             if (CurrentMode != Mode.Walls || Style == null)

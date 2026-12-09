@@ -50,7 +50,7 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Follow these stairs instead of the corners. The railing must be a child of the stairs (or share their space).")]
         internal BuilderStairs stairs;
 
-        [SerializeField] internal RailingSide side = RailingSide.Right;
+        [SerializeField, Tooltip("Following stairs: which side of them, seen walking up.")] internal RailingSide side = RailingSide.Right;
 
         [SerializeField, Min(0f), Tooltip("Distance from the stairs' edge to the railing's centre line (m).")]
         internal float inset = 0.05f;
@@ -58,7 +58,7 @@ namespace BasicBuilder
         [SerializeField, Min(0.3f), Tooltip("Height of the handrail's top above the floor or the stairs' nosings (m).")]
         internal float height = 1.0f;
 
-        [SerializeField] internal RailingShape railShape = RailingShape.Square;
+        [SerializeField, Tooltip("Handrail cross-section: square or round.")] internal RailingShape railShape = RailingShape.Square;
 
         [SerializeField, Min(0.01f), Tooltip("Handrail width (diameter of a round rail), m.")]
         internal float railWidth = 0.06f;
@@ -78,9 +78,9 @@ namespace BasicBuilder
         [SerializeField, Min(0.3f), Tooltip("Longest run between two posts (m). Posts also stand on every sharp corner.")]
         internal float postSpacing = 1.5f;
 
-        [SerializeField] internal RailingInfill infill = RailingInfill.Balusters;
+        [SerializeField, Tooltip("Between the posts: balusters (never a gap wider than Max Gap), a panel, horizontal bars, or nothing.")] internal RailingInfill infill = RailingInfill.Balusters;
 
-        [SerializeField] internal RailingShape balusterShape = RailingShape.Square;
+        [SerializeField, Tooltip("Cross-section of the balusters or bars: square or round.")] internal RailingShape balusterShape = RailingShape.Square;
 
         [SerializeField, Min(0.005f), Tooltip("Baluster width (diameter of round ones), m.")]
         internal float balusterSize = 0.025f;

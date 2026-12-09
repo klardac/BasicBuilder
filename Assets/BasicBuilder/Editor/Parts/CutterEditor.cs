@@ -20,7 +20,7 @@ namespace BasicBuilder.EditorTools
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             EditorGUILayout.PropertyField(serializedObject.FindProperty("mode"), ModeLabel);
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("targets"), new GUIContent("Cuts"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("targets"), InspectorUI.Tip(serializedObject.FindProperty("targets"), "Cuts"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("revealMaterial"));
             if (EditorGUI.EndChangeCheck())
             {

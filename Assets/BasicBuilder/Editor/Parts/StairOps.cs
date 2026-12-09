@@ -129,7 +129,7 @@ namespace BasicBuilder.EditorTools
                 InspectorUI.Angle(serializedObject.FindProperty("turn"), "Turn", 90f, 720f);
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("clockwise"));
                 var auto = serializedObject.FindProperty("autoRise");
-                EditorGUILayout.PropertyField(auto, new GUIContent("Rise From Level"));
+                EditorGUILayout.PropertyField(auto, InspectorUI.Tip(auto, "Rise From Level"));
                 using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
                     InspectorUI.Length(serializedObject.FindProperty("rise"), "Rise", 0.5f, 8f);
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("column"));
@@ -144,7 +144,7 @@ namespace BasicBuilder.EditorTools
                 {
                     InspectorUI.Length(serializedObject.FindProperty("targetRiser"), "Preferred Riser", 0.12f, 0.25f);
                     InspectorUI.Length(serializedObject.FindProperty("stepThickness"), "Step Thickness", 0.02f, 0.2f);
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), new GUIContent("Collider"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), InspectorUI.Tip(serializedObject.FindProperty("generateCollider"), "Collider"));
                 }
             if (EditorGUI.EndChangeCheck())
             {
