@@ -2,6 +2,11 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.10.2] - 2026-12-09
+
+### Fixed
+- A railing's simple colliders lay square across each side instead of along it. Parts rebuild once.
+
 ## [2.10.1] - 2026-12-09
 
 ### Changed

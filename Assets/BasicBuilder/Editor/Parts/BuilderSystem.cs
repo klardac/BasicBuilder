@@ -261,7 +261,7 @@ namespace BasicBuilder.EditorTools
         public const string CollidersName = SimpleColliders.Name;
 
         /// <summary>Bumped when the meshes change for the same settings (a UV fix): parts made before rebuild once.</summary>
-        const string GeometryVersion = "g2";
+        const string GeometryVersion = "g3";
 
         /// <summary>
         /// Box colliders for a wall: the fewest boxes that fill each straight piece around its openings (rows merged
@@ -383,8 +383,9 @@ namespace BasicBuilder.EditorTools
                 right.Normalize();
                 Vector3 up = Vector3.Cross(dir, right);
                 float cos = Mathf.Max(0.2f, Vector3.Dot(up, Vector3.up));
-                // as high as the rail straight above the line, the posts at both ends inside
-                SimpleColliders.Box(holder, (a + b) * 0.5f + Vector3.up * (h * 0.5f), Quaternion.LookRotation(right, up),
+                // z along the piece, y up square to it, x across; as high as the rail straight above the line, the
+                // posts at both ends inside
+                SimpleColliders.Box(holder, (a + b) * 0.5f + Vector3.up * (h * 0.5f), Quaternion.LookRotation(dir, up),
                     new Vector3(width, h * cos, len + spec.postSize));
             }
         }

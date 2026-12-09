@@ -341,6 +341,14 @@ namespace BasicBuilder.Tests
             BuilderSystem.Refresh(r, true);
             Assert.AreEqual(2, r.GetComponentsInChildren<BoxCollider>().Length);
             Assert.IsNull(r.GetComponent<MeshCollider>());
+            // the boxes lie along the railing: across it is blocked, beside it is free
+            Physics.SyncTransforms();
+            Assert.IsTrue(Physics.Raycast(new Vector3(1.5f, 0.5f, -1f), Vector3.forward, 2f), "across the first side");
+            Assert.IsTrue(Physics.Raycast(new Vector3(4f, 0.5f, 1f), Vector3.left, 2f), "across the second side");
+            Assert.IsFalse(Physics.Raycast(new Vector3(1.5f, 0.5f, 1f), Vector3.left, 3f), "nothing sticks out inside");
+            Assert.IsFalse(Physics.Raycast(new Vector3(1.5f, 0.5f, -0.6f), Vector3.left, 3f), "nor outside");
+            foreach (var bc in r.GetComponentsInChildren<BoxCollider>())
+                Assert.Less(bc.bounds.size.y, 1.2f, "no taller than the railing");
 
             var st = StairOps.Create(StairPreset.UShape, G.transform, new Vector3(10f, 0f, 0f));
             BuilderSystem.Refresh(st, true);
