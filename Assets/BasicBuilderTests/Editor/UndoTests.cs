@@ -109,7 +109,7 @@ namespace BasicBuilder.Tests
 
             Assert.IsTrue(go != null, "undo does not remove the baked object");
             Assert.IsNull(go.GetComponent<BuilderWall>(), "nor bring its settings back");
-            Assert.IsNull(window.GetComponent<BuilderOpening>());
+            Assert.IsTrue(window == null, "the empty window object is not brought back either");
             StringAssert.StartsWith("Baked", go.GetComponent<MeshFilter>().sharedMesh.name);
             Assert.AreEqual(0.3f, go.GetComponent<MeshFilter>().sharedMesh.bounds.size.z, 1e-4f, "the baked shape stays");
         }

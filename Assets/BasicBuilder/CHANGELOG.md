@@ -2,6 +2,22 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.7.0] - 2026-12-09
+
+### Added
+- Bake: **Combine** in the Bake window: by material, by level or by room (the walls go with the level's shell). The
+  merged parts give up their renderers; objects left empty are removed, your own children stay.
+- Export: `Tools > Basic Builder > Export Selection As OBJ...` (with its .mtl and textures, quads kept as quads) and
+  `As FBX...` (through Unity's FBX Exporter package, which it offers to add).
+- Levels: copy a level with everything on it (**+**) and move levels up and down (**▲ ▼**) in the building's inspector.
+- Presets: **Export...** and **Import...** in My Presets (presets and styles with their materials, as a .unitypackage).
+- Library: **Mine** in Materials: drop your materials or textures (a texture becomes a material; a texture named like
+  it plus _Normal becomes its normal map).
+- `Tools > Basic Builder > Align`: line up or space evenly any selected objects along X or Z.
+
+### Changed
+- Bake removes the objects left empty (openings without a model, floor holes).
+
 ## [2.6.0] - 2026-12-09
 
 ### Added

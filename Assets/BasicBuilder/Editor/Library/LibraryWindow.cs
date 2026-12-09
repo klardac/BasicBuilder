@@ -32,7 +32,7 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button("Install Library", GUILayout.Height(32))) Library.Install();
                 return;
             }
-            var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Floor", "Wall", "Roof", "Openings" };
+            var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Floor", "Wall", "Roof", "Openings", "Mine" };
             if (!cats.Contains(category)) category = "All";
             category = cats[GUILayout.Toolbar(System.Array.IndexOf(cats, category), cats, EditorStyles.miniButton)];
             EditorGUILayout.LabelField(tab == 0 ? "Drag onto a wall, or click to place with the Place Openings tool." : "Drag onto a part's face in the Scene view or into a material field.",
@@ -61,6 +61,19 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.LabelField("Applying a preset copies the settings, not the part's corners.", EditorStyles.centeredGreyMiniLabel);
             scroll = EditorGUILayout.BeginScrollView(scroll);
             var list = PresetOps.All();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("Export...", "Your presets and styles, with the materials they use, in a .unitypackage for other projects.")))
+                {
+                    string f = EditorUtility.SaveFilePanel("Export Presets And Styles", "", "Basic Builder Presets.unitypackage", "unitypackage");
+                    if (!string.IsNullOrEmpty(f)) { PresetOps.Export(f); EditorUtility.RevealInFinder(f); }
+                }
+                if (GUILayout.Button(new GUIContent("Import...", "Presets and styles from a .unitypackage.")))
+                {
+                    string f = EditorUtility.OpenFilePanel("Import Presets And Styles", "", "unitypackage");
+                    if (!string.IsNullOrEmpty(f)) PresetOps.Import(f);
+                }
+            }
             if (list.Count == 0) EditorGUILayout.HelpBox("No presets yet. Save one from a selected part, or with the preset button in a part's header.", MessageType.None);
             foreach (var p in list)
                 using (new EditorGUILayout.HorizontalScope(EditorStyles.helpBox))
@@ -95,6 +108,7 @@ namespace BasicBuilder.EditorTools
         void Materials()
         {
             const float w = 110f, h = 128f;
+            if (category == "Mine") { MyMaterials(w, h); return; }
             var defs = Library.Materials.Where(d => category == "All" || d.category == category).ToList();
             Grid(defs.Count, w, h, (i, r) =>
             {
@@ -106,6 +120,41 @@ namespace BasicBuilder.EditorTools
                 else { EditorGUI.DrawRect(img, d.tint); if (m != null && AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint(); }
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), d.name, EditorStyles.centeredGreyMiniLabel);
                 Interact(r, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); } });
+            });
+        }
+
+        /// <summary>Your materials: drop materials or textures here to add them (a texture becomes a material).</summary>
+        void MyMaterials(float w, float h)
+        {
+            var drop = GUILayoutUtility.GetRect(0f, 44f, GUILayout.ExpandWidth(true));
+            GUI.Box(drop, "Drop materials or textures here to add them", EditorStyles.helpBox);
+            var e = Event.current;
+            if ((e.type == EventType.DragUpdated || e.type == EventType.DragPerform) && drop.Contains(e.mousePosition))
+            {
+                DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
+                if (e.type == EventType.DragPerform)
+                {
+                    DragAndDrop.AcceptDrag();
+                    UvTestScene.EnsureFolder(Library.MyFolder);
+                    foreach (var o in DragAndDrop.objectReferences)
+                    {
+                        if (o is Texture2D tex) Library.MaterialFromTexture(tex);
+                        else if (o is Material mat && !AssetDatabase.GetAssetPath(mat).StartsWith(Library.MyFolder))
+                            AssetDatabase.CopyAsset(AssetDatabase.GetAssetPath(mat), AssetDatabase.GenerateUniqueAssetPath($"{Library.MyFolder}/{mat.name}.mat"));
+                    }
+                }
+                e.Use();
+            }
+            var mine = Library.MyMaterials();
+            Grid(mine.Count, w, h, (i, r) =>
+            {
+                var m = mine[i];
+                var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
+                var preview = AssetPreview.GetAssetPreview(m);
+                if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
+                else if (AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint();
+                GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
+                Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); });
             });
         }
 

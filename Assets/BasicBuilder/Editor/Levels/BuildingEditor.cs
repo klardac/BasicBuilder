@@ -29,7 +29,7 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label("Height", EditorStyles.miniLabel, GUILayout.Width(56));
                 GUILayout.Label("Slab", EditorStyles.miniLabel, GUILayout.Width(48));
                 GUILayout.Label("Floor at", EditorStyles.miniLabel, GUILayout.Width(64));
-                GUILayout.Space(48 + 76);
+                GUILayout.Space(48 + 76 + 60);
             }
             for (int i = levels.Count - 1; i >= 0; i--)
             {
@@ -74,6 +74,10 @@ namespace BasicBuilder.EditorTools
                     }
                     if (GUILayout.Toggle(locked, new GUIContent("L", "Locked: parts cannot be picked in the Scene view"), EditorStyles.miniButtonRight, GUILayout.Width(22)) != locked)
                         LevelOps.SetLocked(l, !locked);
+                    if (GUILayout.Button(new GUIContent("▲", "Move this level up one (with everything on it)"), EditorStyles.miniButtonLeft, GUILayout.Width(20))) { LevelOps.MoveLevel(l, 1); GUIUtility.ExitGUI(); }
+                    if (GUILayout.Button(new GUIContent("▼", "Move this level down one"), EditorStyles.miniButtonMid, GUILayout.Width(20))) { LevelOps.MoveLevel(l, -1); GUIUtility.ExitGUI(); }
+                    if (GUILayout.Button(new GUIContent("+", "Copy this level, with everything on it, right above it"), EditorStyles.miniButtonRight, GUILayout.Width(20)))
+                    { Selection.activeGameObject = LevelOps.DuplicateLevel(l).gameObject; GUIUtility.ExitGUI(); }
                     if (GUILayout.Button("Select", EditorStyles.miniButton, GUILayout.Width(48))) Selection.activeGameObject = l.gameObject;
                 }
             }

@@ -16,6 +16,21 @@ namespace BasicBuilder.EditorTools
         public string assetFolder = "Assets/BasicBuilderBaked";
         /// <summary>Mark the baked objects static (batching, lightmaps, occlusion).</summary>
         public bool markStatic;
+        /// <summary>Merge the baked parts into fewer objects.</summary>
+        public CombineMode combine = CombineMode.None;
+    }
+
+    /// <summary>How a bake merges its parts.</summary>
+    internal enum CombineMode
+    {
+        /// <summary>Every part stays its own object.</summary>
+        None,
+        /// <summary>One object per material (per building).</summary>
+        ByMaterial,
+        /// <summary>One object per level, a submesh per material.</summary>
+        ByLevel,
+        /// <summary>One object per room (the parts whose middle is in it) and one for the rest of the level (its walls).</summary>
+        ByRoom,
     }
 
     /// <summary>What a bake did.</summary>
@@ -115,6 +130,14 @@ namespace BasicBuilder.EditorTools
                 ForgetUndo(p.gameObject);
                 if (p.gameObject.scene.IsValid()) scenes.Add(p.gameObject.scene);
             }
+            // rooms are found from the walls, which the bake removes: find them first
+            Dictionary<BuildingLevel, List<List<Vector2>>> rooms = null;
+            HashSet<GameObject> walls = null;
+            if (opt.combine == CombineMode.ByRoom)
+            {
+                rooms = parts.Select(p => p.GetComponentInParent<BuildingLevel>()).Where(l => l != null).Distinct().ToDictionary(l => l, RoomOps.FindRooms);
+                walls = new HashSet<GameObject>(parts.OfType<BuilderWall>().Select(w => w.gameObject));
+            }
             var baked = new List<GameObject>();
             // opening models first: they depend on their openings, which go with their walls
             parts.Sort((a, b) => (b is BuilderOpeningModel ? 1 : 0).CompareTo(a is BuilderOpeningModel ? 1 : 0));
@@ -122,13 +145,13 @@ namespace BasicBuilder.EditorTools
             {
                 if (p is BuilderWall w)
                     foreach (var o in w.GetComponentsInChildren<BuilderOpening>(true))
-                        if (o.Wall == w) Object.DestroyImmediate(o);
+                        if (o.Wall == w) RemoveAndTidy(o);
                 if (p is BuilderCutTarget cutTarget)
                     foreach (var o in cutTarget.GetComponentsInChildren<BuilderOpening>(true))
-                        if (o.CutTarget == cutTarget && o.GetComponent<BuilderOpeningModel>() == null) Object.DestroyImmediate(o);
+                        if (o.CutTarget == cutTarget && o.GetComponent<BuilderOpeningModel>() == null) RemoveAndTidy(o);
                 if (p is BuilderFloor fl)
                     foreach (var fh in fl.GetComponentsInChildren<BuilderFloorHole>(true))
-                        if (fh.Floor == fl) Object.DestroyImmediate(fh);
+                        if (fh.Floor == fl) RemoveAndTidy(fh);
                 var mf = p.GetComponent<MeshFilter>();
                 if (mf != null && mf.sharedMesh != null)
                 {
@@ -161,6 +184,7 @@ namespace BasicBuilder.EditorTools
                     if (c != null && !CutsUnbaked(c)) Object.DestroyImmediate(c.gameObject);
 
             var results = new List<GameObject>(baked);
+            if (opt.combine != CombineMode.None) results = BakeCombine.Combine(baked.Where(g => g != null).ToList(), opt.combine, rooms, walls);
 
             if (opt.markStatic)
                 foreach (var go in results.Where(g => g != null))
@@ -173,6 +197,14 @@ namespace BasicBuilder.EditorTools
 
             if (opt.saveAssets) report.assets = SaveAssets(results.Where(g => g != null), opt.assetFolder);
             return report;
+        }
+
+        /// <summary>Removes the component, and its object too if nothing else is left on it (an opening without a model).</summary>
+        internal static void RemoveAndTidy(Component c)
+        {
+            var go = c.gameObject;
+            Object.DestroyImmediate(c);
+            if (go != null && go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Object.DestroyImmediate(go);
         }
 
         static void Refresh(Component p)
@@ -242,6 +274,7 @@ namespace BasicBuilder.EditorTools
             saveAssets = EditorPrefs.GetBool(P + "SaveAssets", false),
             assetFolder = EditorPrefs.GetString(P + "Folder", "Assets/BasicBuilderBaked"),
             markStatic = EditorPrefs.GetBool(P + "Static", true),
+            combine = (CombineMode)EditorPrefs.GetInt(P + "Combine", 0),
         };
 
         static void Store(BakeOptions o)
@@ -249,6 +282,7 @@ namespace BasicBuilder.EditorTools
             EditorPrefs.SetBool(P + "SaveAssets", o.saveAssets);
             EditorPrefs.SetString(P + "Folder", o.assetFolder);
             EditorPrefs.SetBool(P + "Static", o.markStatic);
+            EditorPrefs.SetInt(P + "Combine", (int)o.combine);
         }
 
         void OnSelectionChange() => Repaint();
@@ -259,6 +293,7 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.LabelField("Baked parts keep their mesh and lose their Basic Builder settings. A bake cannot be undone.", EditorStyles.wordWrappedMiniLabel);
             EditorGUILayout.Space();
             o.markStatic = EditorGUILayout.Toggle(new GUIContent("Mark Static", "Batching, lightmaps, occlusion and reflection probes."), o.markStatic);
+            o.combine = (CombineMode)EditorGUILayout.EnumPopup(new GUIContent("Combine", "Merge the baked parts: one object per material, per level or per room. None: every part stays its own object."), o.combine);
             o.saveAssets = EditorGUILayout.Toggle(new GUIContent("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes."), o.saveAssets);
             using (new EditorGUI.DisabledScope(!o.saveAssets))
                 o.assetFolder = EditorGUILayout.TextField("Folder", o.assetFolder);

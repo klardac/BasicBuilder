@@ -1,4 +1,4 @@
-# Basic Builder 2.6.0
+# Basic Builder 2.7.0
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -139,6 +139,19 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## 2.7 eklemeleri
+
+- **Bake birleştirme:** Bake penceresinde Combine: materyale, kata ya da odaya göre (duvarlar katın kabuğunda).
+  Birleşen parçaların renderer'ı kalkar; boş kalan objeler silinir, senin eklediğin alt objeler kalır.
+- **Export:** `Tools > Basic Builder > Export Selection As OBJ...` (.mtl ve dokularla, quad'lar quad olarak) ve
+  `As FBX...` (Unity FBX Exporter paketiyle; kurulu değilse eklemeyi önerir).
+- **Kat kopyala/taşı:** Binanın inspector'ında her katta **+** (üstüne kopya) ve **▲ ▼** (yukarı/aşağı taşı).
+- **Preset dışa/içe aktarma:** My Presets'te **Export... / Import...** (.unitypackage, materyalleriyle).
+- **Kendi materyallerin:** Library > Materials > **Mine**: materyal ya da doku sürükle (doku materyal olur, yanındaki
+  _Normal dokusu normal map olur).
+- **Hizalama:** `Tools > Basic Builder > Align`: seçili objeleri X/Z'de hizala ya da eşit aralıkla dağıt.
+- Bake, boş kalan objeleri (modelsiz açıklıklar, zemin delikleri) siler.
 
 ## 2.6 eklemeleri
 

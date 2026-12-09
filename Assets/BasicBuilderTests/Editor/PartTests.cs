@@ -115,8 +115,7 @@ namespace BasicBuilder.Tests
             var wallGo = w.gameObject;
             Assert.AreEqual(1, BakeOps.Bake(new[] { wallGo }));
             Assert.IsNull(wallGo.GetComponent<BuilderWall>());
-            Assert.IsNull(go.GetComponent<BuilderOpening>());
-            Assert.IsNotNull(go, "the window object stays");
+            Assert.IsTrue(go == null, "the window object, left empty, goes too");
             Assert.AreEqual(verts, wallGo.GetComponent<MeshFilter>().sharedMesh.vertexCount);
             StringAssert.StartsWith("Baked", wallGo.GetComponent<MeshFilter>().sharedMesh.name);
         }

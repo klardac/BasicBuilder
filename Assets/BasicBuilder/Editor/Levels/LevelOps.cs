@@ -51,6 +51,55 @@ namespace BasicBuilder.EditorTools
             return l;
         }
 
+        /// <summary>
+        /// A copy of the level, with everything on it, right above it (the levels above move up one). One undo step.
+        /// Move it elsewhere with <see cref="MoveLevel"/>.
+        /// </summary>
+        public static BuildingLevel DuplicateLevel(BuildingLevel l)
+        {
+            var b = l.GetComponentInParent<Building>();
+            if (b == null) return null;
+            Undo.IncrementCurrentGroup();
+            foreach (var other in b.GetLevels())
+                if (other.index > l.index) SetIndex(other, other.index + 1);
+            var go = Object.Instantiate(l.gameObject, l.transform.parent);
+            Undo.RegisterCreatedObjectUndo(go, "Duplicate Level");
+            var copy = go.GetComponent<BuildingLevel>();
+            copy.index = l.index + 1;
+            go.name = l.name == BuildingLevel.DefaultName(l.index) ? BuildingLevel.DefaultName(copy.index) : l.name + " Copy";
+            SortSiblings(b);
+            Restack(b);
+            Undo.SetCurrentGroupName("Duplicate Level");
+            BuilderSystem.MarkDirty();
+            return copy;
+        }
+
+        /// <summary>Swaps the level with the one above (+1) or below (-1), with everything on them.</summary>
+        public static void MoveLevel(BuildingLevel l, int direction)
+        {
+            var b = l.GetComponentInParent<Building>();
+            if (b == null) return;
+            var levels = b.GetLevels();
+            int i = levels.IndexOf(l), j = i + (direction > 0 ? 1 : -1);
+            if (i < 0 || j < 0 || j >= levels.Count) return;
+            var other = levels[j];
+            int a = l.index, c = other.index;
+            SetIndex(l, c);
+            SetIndex(other, a);
+            SortSiblings(b);
+            Restack(b);
+            BuilderSystem.MarkDirty();
+        }
+
+        /// <summary>A new index; a default name follows it.</summary>
+        static void SetIndex(BuildingLevel l, int index)
+        {
+            Undo.RecordObject(l, "Reorder Levels");
+            Undo.RecordObject(l.gameObject, "Reorder Levels");
+            if (l.name == BuildingLevel.DefaultName(l.index)) l.name = BuildingLevel.DefaultName(index);
+            l.index = index;
+        }
+
         static BuildingLevel NewLevel(Building b, int index, float height, float slab)
         {
             var go = new GameObject(BuildingLevel.DefaultName(index));

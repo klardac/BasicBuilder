@@ -39,6 +39,10 @@ namespace BasicBuilder.Tests
             Cutters(Stage(11));
             CutTarget(Stage(12));
             Uvs(Stage(13));
+            Joints(Stage(14));
+            PaintedRooms(Stage(15));
+            Ramps(Stage(16));
+            Tiling(Stage(17));
             for (int i = 0; i < 3; i++) BuilderSystem.RefreshAll();
             foreach (var s in stages)
             {
@@ -88,6 +92,11 @@ namespace BasicBuilder.Tests
             Shot(11, "cutter_floor", new Vector3(3.5f, 5.2f, 8.5f), new Vector3(4f, 0f, 3f), 45f, true, true);
             Shot(12, "cut_target", new Vector3(-2f, 2.4f, -6.5f), new Vector3(2.5f, 1.5f, 0f), 42f, false, true);
             Shot(13, "uvs", new Vector3(0.2f, 2.2f, -5.2f), new Vector3(3.6f, 1.4f, 0.8f), 45f);
+            Shot(14, "joints_wire", new Vector3(8f, 13f, -6f), new Vector3(8f, 0f, 1.5f), 40f, true);
+            Shot(14, "joints", new Vector3(8f, 13f, -6f), new Vector3(8f, 0f, 1.5f), 40f);
+            Shot(15, "painted_rooms", new Vector3(5f, 12f, -5f), new Vector3(5f, 0f, 3.5f), 45f);
+            Shot(16, "ramps", new Vector3(-3f, 5f, -6f), new Vector3(5f, 0.3f, 3f), 45f);
+            Shot(17, "tiling", new Vector3(4.2f, 6.5f, -3.5f), new Vector3(4.2f, 0f, 2f), 48f);
             Shot(11, "cutter_before", new Vector3(4f, 2.6f, -9.5f), new Vector3(5f, 1.2f, 1.2f), 40f, false, true, true);
             EditorApplication.Exit(0);
         }
@@ -328,6 +337,80 @@ namespace BasicBuilder.Tests
             o.transform.position = s.transform.position + new Vector3(1.3f, 0.8f, 0f);
             Cutter(s, PrimitiveType.Sphere, s.transform.position + new Vector3(3.6f, 1.6f, -0.2f), Vector3.one * 1.1f, Vector3.zero);
             Ground(s, new Vector3(2.5f, 0f, 1f), 30f);
+        }
+
+        static void Joints(GameObject s)
+        {
+            var b = Building(s, 1);
+            var g = b.GetLevels()[0];
+            // an L of a thick and a thin wall
+            Wall(new[] { P(0, 0), P(4, 0) }, false, g, 0.45f, plaster, plaster);
+            Wall(new[] { P(4, 0), P(4, 3.5f) }, false, g, 0.2f, plasterWarm, plasterWarm);
+            // a Y
+            var y0 = new Vector2(8f, 1.5f);
+            foreach (var d in new[] { new Vector2(1, 0), new Vector2(-0.5f, 0.866f), new Vector2(-0.5f, -0.866f) })
+                Wall(new[] { new PlanPoint(y0), new PlanPoint(y0 + d * 2f) }, false, g, 0.3f, plaster, plaster);
+            // an X of two thicknesses
+            var x0 = new Vector2(13.5f, 1.5f);
+            int i = 0;
+            foreach (var d in new[] { new Vector2(1, 0), new Vector2(0, 1), new Vector2(-1, 0), new Vector2(0, -1) })
+                Wall(new[] { new PlanPoint(x0), new PlanPoint(x0 + d * 1.8f) }, false, g, i++ % 2 == 0 ? 0.4f : 0.2f, plasterWarm, plasterWarm);
+            foreach (var w in s.GetComponentsInChildren<BuilderWall>()) { w.autoHeight = false; w.height = 1.2f; }
+            Ground(s, new Vector3(8f, 0f, 1.5f), 40f);
+        }
+
+        static void PaintedRooms(GameObject s)
+        {
+            var b = Building(s, 1);
+            var g = b.GetLevels()[0];
+            Wall(new[] { P(0, 0), P(10, 0), P(10, 7), P(0, 7) }, true, g, 0.25f, plaster, plaster);
+            Wall(new[] { P(5, 0), P(5, 7) }, false, g, 0.15f, plaster, plaster);
+            Wall(new[] { P(5, 3.5f), P(10, 3.5f) }, false, g, 0.15f, plaster, plaster);
+            RoomOps.AddFloors(g);
+            foreach (var f in b.GetComponentsInChildren<BuilderFloor>()) { f.topMaterial = wood; f.edgeMaterial = stone; f.bottomMaterial = stone; }
+            BuilderSystem.RefreshAll();
+            RoomOps.PaintRoom(g, new Vector2(2.5f, 3.5f), Mat("Sage", null, new Color(0.62f, 0.72f, 0.6f), 0.1f));
+            RoomOps.PaintRoom(g, new Vector2(7.5f, 1.7f), Mat("Terracotta", null, new Color(0.82f, 0.52f, 0.4f), 0.1f));
+            RoomOps.PaintRoom(g, new Vector2(7.5f, 5.2f), Mat("Blue Gray", null, new Color(0.55f, 0.63f, 0.74f), 0.1f));
+            Ground(s, new Vector3(5f, -0.21f, 3.5f), 40f);
+        }
+
+        static void Ramps(GameObject s)
+        {
+            var b = Building(s, 1);
+            var g = b.GetLevels()[0];
+            foreach (var (preset, x) in new[] { (StairPreset.Straight, 0f), (StairPreset.LShape, 4.5f) })
+            {
+                var st = StairOps.Create(preset, g.transform, new Vector3(x, 0f, 0f));
+                st.style = StairStyle.Ramp;
+                st.autoRise = false; st.rise = 0.6f; st.width = 1.4f;
+                var lay = StairMesher.Plan(BuilderSystem.Describe(st));
+                st.going = lay.riser * 12f; // 1:12
+                st.stepMaterial = concrete; st.sideMaterial = concrete; st.undersideMaterial = concrete;
+                BuilderSystem.Refresh(st, true);
+                var r = RailingOps.ForStairs(st, RailingSide.Right);
+                r.railMaterial = metal; r.postMaterial = metal; r.infillMaterial = metal; r.infill = RailingInfill.Bars;
+            }
+            Ground(s, new Vector3(5f, 0f, 3f), 40f);
+        }
+
+        static void Tiling(GameObject s)
+        {
+            var b = Building(s, 1);
+            var g = b.GetLevels()[0];
+            for (int i = 0; i < 2; i++)
+            {
+                float x = i * 4.4f;
+                var f = PartOps.CreateFloor(new[] { P(x, 0), P(x + 4f, 0), P(x + 4f, 4f), P(x, 4f) }, g.transform);
+                f.topMaterial = wood; f.edgeMaterial = stone; f.bottomMaterial = stone;
+                f.autoThickness = false; f.thickness = 0.12f;
+                if (i == 1)
+                {
+                    var uv = f.gameObject.AddComponent<BuilderUv>();
+                    uv.rotation = 90f; uv.scale = new Vector2(1.5f, 1.5f);
+                }
+            }
+            Ground(s, new Vector3(4.2f, -0.13f, 2f), 30f);
         }
 
         static void Uvs(GameObject s)

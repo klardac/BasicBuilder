@@ -38,6 +38,18 @@ namespace BasicBuilder.EditorTools
         public static Component PartOf(GameObject go) =>
             go == null ? null : go.GetComponents<MonoBehaviour>().FirstOrDefault(c => c != null && c.GetType().Namespace == "BasicBuilder");
 
+        /// <summary>Every Basic Builder preset and style (with the materials they use) in one .unitypackage.</summary>
+        public static void Export(string file)
+        {
+            var paths = All().Select(AssetDatabase.GetAssetPath)
+                .Concat(StyleOps.All<OpeningStyle>().Select(AssetDatabase.GetAssetPath))
+                .Concat(StyleOps.All<WallStyle>().Select(AssetDatabase.GetAssetPath))
+                .Where(p => !string.IsNullOrEmpty(p)).Distinct().ToArray();
+            AssetDatabase.ExportPackage(paths, file, ExportPackageOptions.IncludeDependencies);
+        }
+
+        public static void Import(string file) => AssetDatabase.ImportPackage(file, true);
+
         public static Preset Save(Component part, string name)
         {
             UvTestScene.EnsureFolder(Folder);

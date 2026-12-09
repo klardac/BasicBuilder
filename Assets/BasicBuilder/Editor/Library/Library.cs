@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -285,6 +286,46 @@ namespace BasicBuilder.EditorTools
             if (d.transparent) Transparent(m);
             if (created) AssetDatabase.CreateAsset(m, path);
             else EditorUtility.SetDirty(m);
+        }
+
+        /// <summary>Your own materials, shown in the Library under Mine.</summary>
+        public const string MyFolder = Folder + "/My Materials";
+
+        public static List<Material> MyMaterials(string folder = MyFolder) =>
+            AssetDatabase.IsValidFolder(folder)
+                ? AssetDatabase.FindAssets("t:Material", new[] { folder }).Select(g => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(g))).Where(m => m != null).ToList()
+                : new List<Material>();
+
+        /// <summary>
+        /// A material of the project's render pipeline from a texture, in <paramref name="folder"/>. A texture next to it
+        /// named like it plus Normal (_Normal, _N, " Normal") becomes its normal map.
+        /// </summary>
+        public static Material MaterialFromTexture(Texture2D albedo, string folder = MyFolder)
+        {
+            UvTestScene.EnsureFolder(folder);
+            string src = AssetDatabase.GetAssetPath(albedo), dir = System.IO.Path.GetDirectoryName(src).Replace('\\', '/');
+            Texture2D normal = null;
+            foreach (var suffix in new[] { "_Normal", "_normal", "_N", " Normal", "_nrm", "_Nrm" })
+                foreach (var ext in new[] { ".png", ".jpg", ".tga", ".tif", ".psd", ".exr" })
+                    normal ??= AssetDatabase.LoadAssetAtPath<Texture2D>($"{dir}/{albedo.name}{suffix}{ext}");
+            if (normal != null && AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(normal)) is TextureImporter ti && ti.textureType != TextureImporterType.NormalMap)
+            {
+                ti.textureType = TextureImporterType.NormalMap;
+                ti.SaveAndReimport();
+            }
+            var m = new Material(Lit()) { name = albedo.name };
+            m.mainTexture = albedo;
+            SetTex(m, albedo, "_BaseMap", "_MainTex", "_BaseColorMap");
+            if (normal != null)
+            {
+                SetTex(m, normal, "_BumpMap", "_NormalMap");
+                m.EnableKeyword("_NORMALMAP");
+                m.EnableKeyword("_NORMALMAP_TANGENT_SPACE");
+            }
+            SetColor(m, Color.white, "_BaseColor", "_Color");
+            AssetDatabase.CreateAsset(m, AssetDatabase.GenerateUniqueAssetPath($"{folder}/{albedo.name}.mat"));
+            AssetDatabase.SaveAssets();
+            return m;
         }
 
         static void SetTex(Material m, Texture t, params string[] names) { foreach (var n in names) if (m.HasProperty(n)) m.SetTexture(n, t); }
