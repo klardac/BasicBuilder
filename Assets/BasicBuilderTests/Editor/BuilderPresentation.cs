@@ -675,7 +675,7 @@ namespace BasicBuilder.Tests
             wires[stage] = list;
         }
 
-        static GameObject Wire(MeshFilter mf, Material mat, float lift)
+        internal static GameObject Wire(MeshFilter mf, Material mat, float lift)
         {
             var src = mf.sharedMesh;
             var v = src.vertices; var n = src.normals;
