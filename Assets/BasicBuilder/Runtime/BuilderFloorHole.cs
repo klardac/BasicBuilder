@@ -23,6 +23,6 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Segments of each rounded corner."), Min(1)] internal int cornerSegments = 8;
 
         /// <summary>The floor this hole cuts.</summary>
-        public BuilderFloor Floor => transform.parent != null ? transform.parent.GetComponentInParent<BuilderFloor>() : null;
+        public BuilderFloor Floor => transform.parent != null ? transform.parent.GetComponentInParent<BuilderFloor>(true) : null;
     }
 }

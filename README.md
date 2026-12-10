@@ -2,7 +2,7 @@
 
 An editor-only building tool for Unity 6: walls, floors, doors, windows, niches, columns, stairs, railings, roofs and mouldings built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
 
-Version 2.11.0.
+Version 2.11.1.
 
 ## Features
 

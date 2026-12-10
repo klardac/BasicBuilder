@@ -360,6 +360,44 @@ namespace BasicBuilder.Tests
             Assert.Greater(inner.GetComponentsInChildren<BoxCollider>().Length, 1);
         }
 
+        /// <summary>A wall with a window, as many triangles as it has with its hole.</summary>
+        (BuilderWall wall, BuilderOpening window, int triangles) WindowedWall()
+        {
+            var w = Wall(false, 0.2f, new Vector2(0, 0), new Vector2(4, 0));
+            var o = Opening(w, new Vector3(2f, 0.9f, 0f));
+            BuilderSystem.Refresh(w, true);
+            return (w, o, w.GetComponent<MeshFilter>().sharedMesh.triangles.Length);
+        }
+
+        [Test]
+        public void SwitchedOffBuilding_KeepsItsWindowsAndHeight()
+        {
+            var (w, _, triangles) = WindowedWall();
+            float top = w.GetComponent<MeshFilter>().sharedMesh.bounds.max.y;
+            b.gameObject.SetActive(false);
+            BuilderSystem.RefreshAll();
+            BuilderSystem.Refresh(w, true);
+            Assert.AreEqual(triangles, w.GetComponent<MeshFilter>().sharedMesh.triangles.Length, "the hole stays");
+            Assert.AreEqual(top, w.GetComponent<MeshFilter>().sharedMesh.bounds.max.y, 1e-4f, "the height too");
+            // back on: it follows its settings again
+            b.gameObject.SetActive(true);
+            w.thickness = 0.4f;
+            BuilderSystem.RefreshAll();
+            Assert.AreEqual(0.4f, w.GetComponent<MeshFilter>().sharedMesh.bounds.size.z, 1e-3f);
+        }
+
+        [Test]
+        public void SwitchedOffLevel_BakesWithItsWindows()
+        {
+            var (w, o, triangles) = WindowedWall();
+            G.gameObject.SetActive(false);
+            var go = w.gameObject;
+            BakeOps.Bake(new[] { b.gameObject }, new BakeOptions { removeHiddenFaces = false });
+            Assert.AreEqual(triangles, go.GetComponent<MeshFilter>().sharedMesh.triangles.Length, "the hole stays");
+            Assert.IsTrue(w == null, "the wall is baked");
+            Assert.IsTrue(o == null, "and its opening's settings are gone");
+        }
+
         [Test]
         public void OlderParts_KeepTheirColliderChoice()
         {

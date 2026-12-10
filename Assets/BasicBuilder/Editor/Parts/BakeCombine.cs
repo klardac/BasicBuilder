@@ -111,6 +111,7 @@ namespace BasicBuilder.EditorTools
                 {
                     var m = mats[s];
                     if (m == null) continue; // shortcut: faces without a material are left out, parts always get one
+                    if (mf.sharedMesh.GetIndexCount(s) == 0) continue; // a slot without faces (an openable door's leaf): nothing to merge or unwrap
                     if (onlyMaterial != null && (m != null ? m.name : "No Material") != onlyMaterial) continue;
                     if (!byMat.TryGetValue(m, out var l)) byMat[m] = l = new List<CombineInstance>();
                     l.Add(new CombineInstance { mesh = mf.sharedMesh, subMeshIndex = s, transform = toParent * r.transform.localToWorldMatrix });

@@ -2,6 +2,15 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.11.1] - 2026-12-10
+
+### Fixed
+- A bake with Combine By Material stopped half way on a building with an openable door (lightmap UVs on), and a
+  bake cannot be undone.
+- Walls and floors that are switched off (inactive), or on a building or level that is, lost their windows, doors
+  and holes when anything else changed, and for good in a bake. They keep the mesh they have until they are
+  switched on again.
+
 ## [2.11.0] - 2026-12-09
 
 ### Added

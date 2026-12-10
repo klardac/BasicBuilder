@@ -101,9 +101,9 @@ namespace BasicBuilder
         public bool FaceBack => faceBack;
 
         /// <summary>The wall this opening cuts.</summary>
-        public BuilderWall Wall => transform.parent != null ? transform.parent.GetComponentInParent<BuilderWall>() : null;
+        public BuilderWall Wall => transform.parent != null ? transform.parent.GetComponentInParent<BuilderWall>(true) : null;
 
         /// <summary>The imported mesh this opening cuts (when it is not under a Basic Builder wall).</summary>
-        public BuilderCutTarget CutTarget => Wall == null && transform.parent != null ? transform.parent.GetComponentInParent<BuilderCutTarget>() : null;
+        public BuilderCutTarget CutTarget => Wall == null && transform.parent != null ? transform.parent.GetComponentInParent<BuilderCutTarget>(true) : null;
     }
 }

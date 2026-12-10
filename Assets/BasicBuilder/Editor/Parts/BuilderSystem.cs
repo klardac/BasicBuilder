@@ -65,6 +65,12 @@ namespace BasicBuilder.EditorTools
             if (any) SceneView.RepaintAll();
         }
 
+        /// <summary>
+        /// A part that is switched off (or on something that is) keeps the mesh it has: its openings, level and holes
+        /// cannot be found while it is off, so a rebuild would lose them. It is rebuilt once it is on again.
+        /// </summary>
+        static bool Off(Component part) => part != null && !part.gameObject.activeInHierarchy;
+
         public static IReadOnlyList<string> Warnings(Object part) =>
             part != null && warnings.TryGetValue(part.GetInstanceID(), out var l) ? l : (IReadOnlyList<string>)System.Array.Empty<string>();
 
@@ -170,6 +176,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderWall w, bool force = false)
         {
+            if (Off(w)) return false;
             if (w != null)
                 foreach (var o in w.GetComponentsInChildren<BuilderOpening>())
                     if (o.Wall == w) OpeningOps.FitModelToHole(o);
@@ -425,6 +432,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderFloor f, bool force = false)
         {
+            if (Off(f)) return false;
             if (f == null || f.points.Count < 3) return false;
             var collider = SimpleColliders.Resolve(ref f.colliderType, f.generateCollider, false);
             var s = BuilderSettings.instance;
@@ -492,6 +500,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderColumn c, bool force = false)
         {
+            if (Off(c)) return false;
             if (c == null) return false;
             var collider = SimpleColliders.Resolve(ref c.colliderType, c.generateCollider, false);
             var spec = Describe(c);
@@ -546,6 +555,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderStairs st, bool force = false)
         {
+            if (Off(st)) return false;
             if (st == null) return false;
             if (!st.modules.Exists(m => m.kind == StairModuleKind.Flight)) return false;
             var spec = Describe(st);
@@ -626,6 +636,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderRailing rl, bool force = false)
         {
+            if (Off(rl)) return false;
             if (rl == null) return false;
             var collider = SimpleColliders.Resolve(ref rl.colliderType, rl.generateCollider, false);
             var spec = Describe(rl);
@@ -670,6 +681,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderRoof r, bool force = false)
         {
+            if (Off(r)) return false;
             if (r == null || r.points.Count < 3) return false;
             var spec = Describe(r);
             var roof = r.roofMaterial != null ? r.roofMaterial : DefaultMaterial(null);
@@ -701,6 +713,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderMoulding md, bool force = false)
         {
+            if (Off(md)) return false;
             if (md == null) return false;
             var w = md.Wall;
             if (w == null || w.points.Count < 2) return false;
@@ -781,6 +794,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderOpeningModel m, bool force = false)
         {
+            if (Off(m)) return false;
             if (m == null || m.GetComponent<BuilderOpening>() == null) return false;
             var spec = Describe(m);
             var frame = m.frameMaterial != null ? m.frameMaterial : DefaultMaterial(null);
@@ -899,6 +913,7 @@ namespace BasicBuilder.EditorTools
 
         public static bool Refresh(BuilderSpiralStairs st, bool force = false)
         {
+            if (Off(st)) return false;
             if (st == null) return false;
             var spec = Describe(st);
             var step = st.stepMaterial != null ? st.stepMaterial : DefaultMaterial(BuilderSettings.instance.floorMaterial);
@@ -926,6 +941,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Cuts the target's original mesh with its openings (Basic Builder's copy of the Basic Cutter engine).</summary>
         public static bool Refresh(BuilderCutTarget t, bool force = false)
         {
+            if (Off(t)) return false;
             if (t == null) return false;
             var mf = t.GetComponent<MeshFilter>();
             if (mf == null) return false;

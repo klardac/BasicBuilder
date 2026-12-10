@@ -66,6 +66,6 @@ namespace BasicBuilder
         [SerializeField, HideInInspector] internal string signature = "";
 
         /// <summary>The wall this moulding runs along.</summary>
-        public BuilderWall Wall => transform.parent != null ? transform.parent.GetComponentInParent<BuilderWall>() : null;
+        public BuilderWall Wall => transform.parent != null ? transform.parent.GetComponentInParent<BuilderWall>(true) : null;
     }
 }

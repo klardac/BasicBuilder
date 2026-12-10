@@ -103,6 +103,22 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void Bake_CombinesPerMaterial_WithADoorWhoseLeafIsApart()
+        {
+            var w = Wall(L(0), new Vector2(0, 0), new Vector2(6, 0));
+            var go = new GameObject("Door");
+            go.transform.SetParent(w.transform, false);
+            go.transform.localPosition = new Vector3(3f, 0f, 0f);
+            var o = go.AddComponent<BuilderOpening>();
+            o.kind = OpeningKind.Door; o.width = 1f; o.height = 2.1f;
+            var m = OpeningOps.AddModel(o);
+            m.frameMaterial = Mat("Frame"); m.leafMaterial = Mat("Leaf"); // only the leaf uses it: an empty slot of the model
+            BuilderSystem.RefreshAll();
+            BakeOps.Bake(new[] { b.gameObject }, new BakeOptions { combine = CombineMode.ByMaterial });
+            Assert.IsTrue(b.GetComponentsInChildren<MeshFilter>().All(mf => mf.sharedMesh != null && mf.sharedMesh.vertexCount > 0), "no empty meshes");
+        }
+
+        [Test]
         public void Bake_CombinesPerRoom_WallsInTheShell()
         {
             Wall(L(0), new Vector2(0, 0), new Vector2(8, 0), new Vector2(8, 4), new Vector2(0, 4));
