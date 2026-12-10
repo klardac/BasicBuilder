@@ -34,6 +34,12 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button(new GUIContent("Install Library", "Makes the library's materials, windows and doors in this project (about half a minute)."), GUILayout.Height(32))) Library.Install();
                 return;
             }
+            if (Library.OutOfDate())
+            {
+                EditorGUILayout.HelpBox("This project's library is out of date: a newer Basic Builder makes better textures. Updating replaces the changes " +
+                                        "you made to the library's own materials and prefabs.", MessageType.Warning);
+                if (GUILayout.Button("Update")) UpdateLibrary();
+            }
             var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Recent", "Floor", "Wall", "Roof", "Openings", "Mine" };
             if (!cats.Contains(category)) category = "All";
             category = cats[GUILayout.Toolbar(System.Array.IndexOf(cats, category), cats, EditorStyles.miniButton)];
@@ -46,10 +52,15 @@ namespace BasicBuilder.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button(new GUIContent("Update Library", "Makes the textures, materials, prefabs and icons again (your changes to them are replaced)."), EditorStyles.miniButton)
-                    && EditorUtility.DisplayDialog("Update Library", $"Make every texture, material, window and door in '{Library.Folder}' again?\n\nChanges you made to them are replaced. Copy the ones you changed first.", "Update", "Cancel"))
-                    Library.Install();
+                if (GUILayout.Button(new GUIContent("Update Library", "Makes the textures, materials, prefabs and icons again (your changes to them are replaced)."), EditorStyles.miniButton))
+                    UpdateLibrary();
             }
+        }
+
+        static void UpdateLibrary()
+        {
+            if (EditorUtility.DisplayDialog("Update Library", $"Make every texture, material, window and door in '{Library.Folder}' again?\n\nChanges you made to them are replaced. Copy the ones you changed first.", "Update", "Cancel"))
+                Library.Install();
         }
 
         void OnSelectionChange() => Repaint();

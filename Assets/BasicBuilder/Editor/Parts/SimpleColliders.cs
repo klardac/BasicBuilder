@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -29,10 +30,14 @@ namespace BasicBuilder.EditorTools
         public static Transform Holder(Component part, bool on)
         {
             var holder = part.transform.Find(Name);
-            // the convex pieces' meshes are ours: they go with their colliders
+            // the convex pieces' meshes are ours: they go with their colliders, unless a copy of the part still uses them
             if (holder != null)
-                foreach (var mc in holder.GetComponentsInChildren<MeshCollider>())
-                    if (mc.sharedMesh != null && mc.sharedMesh.name == "Builder Collider" && !EditorUtility.IsPersistent(mc.sharedMesh)) Object.DestroyImmediate(mc.sharedMesh);
+                foreach (var mc in holder.GetComponentsInChildren<MeshCollider>(true))
+                {
+                    var mesh = mc.sharedMesh;
+                    if (mesh != null && mesh.name == "Builder Collider" && !EditorUtility.IsPersistent(mesh) &&
+                        !Resources.FindObjectsOfTypeAll<MeshCollider>().Any(o => o != mc && o.sharedMesh == mesh)) Object.DestroyImmediate(mesh);
+                }
             if (!on)
             {
                 if (holder != null) Object.DestroyImmediate(holder.gameObject);
@@ -259,84 +264,33 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>
-        /// Box strips that fill a floor's outline around its holes, between <paramref name="bottom"/> and
-        /// <paramref name="top"/>. The strips run along the outline's longest edge; strips with the same spans merge,
-        /// so a rectangle is one box and an L two. Each box: its centre and size in plan (size.x along axis). Sloped and round edges are followed in narrower strips, within
-        /// <paramref name="tolerance"/>.
+        /// Rectangles that fill a floor whose sides all meet square, around its holes, few of them: a rectangle is one,
+        /// an L two. Each: its centre and size in plan (size.x along axis, the outline's longest edge).
         /// </summary>
-        public static List<(Vector2 centre, Vector2 size, Vector2 axis)> FloorStrips(List<Vector2> outline, List<List<Vector2>> holes,
-            float tolerance = 0.05f)
+        public static List<(Vector2 centre, Vector2 size, Vector2 axis)> FloorRects(List<Vector2> outline, List<List<Vector2>> holes)
         {
             var result = new List<(Vector2, Vector2, Vector2)>();
             if (outline.Count < 3) return result;
-            // the strips' frame: u along the longest edge
-            Vector2 u = LongestEdge(outline);
-            Vector2 w = new Vector2(-u.y, u.x);
+            Vector2 u = LongestEdge(outline), w = new Vector2(-u.y, u.x);
             var loops = new List<List<Vector2>> { outline };
             loops.AddRange(holes);
             var local = loops.ConvertAll(l => l.ConvertAll(p => new Vector2(Vector2.Dot(p, u), Vector2.Dot(p, w))));
-
-            var xs = new List<float>();
-            foreach (var l in local) foreach (var p in l) xs.Add(p.x);
-            xs.Sort();
-            var cuts = new List<float>();
-            foreach (float x in xs) if (cuts.Count == 0 || x - cuts[cuts.Count - 1] > 1e-3f) cuts.Add(x);
-
-            // spans across the floor along a line at x (even-odd over every loop)
-            List<float> Spans(float x)
+            List<float> Cuts(System.Func<Vector2, float> of)
             {
-                var hits = new List<float>();
-                foreach (var l in local)
-                    for (int i = 0; i < l.Count; i++)
-                    {
-                        Vector2 a = l[i], b = l[(i + 1) % l.Count];
-                        if ((a.x <= x) == (b.x <= x)) continue;
-                        hits.Add(Mathf.Lerp(a.y, b.y, (x - a.x) / (b.x - a.x)));
-                    }
-                hits.Sort();
-                return hits;
+                var r = new List<float>();
+                foreach (float v in local.SelectMany(l => l).Select(of).OrderBy(v => v)) if (r.Count == 0 || v - r[r.Count - 1] > 1e-3f) r.Add(v);
+                return r;
             }
-            bool Same(List<float> a, List<float> b)
-            {
-                if (a.Count != b.Count) return false;
-                for (int i = 0; i < a.Count; i++) if (Mathf.Abs(a[i] - b[i]) > 1e-3f) return false;
-                return true;
-            }
-
-            // strips: between the cuts, narrower where an edge slopes across
-            var strips = new List<(float x0, float x1, List<float> spans)>();
-            for (int i = 0; i + 1 < cuts.Count; i++)
-            {
-                float x0 = cuts[i], x1 = cuts[i + 1], span = x1 - x0;
-                var a = Spans(x0 + span * 1e-3f);
-                var b = Spans(x1 - span * 1e-3f);
-                float drift = 0f;
-                if (a.Count == b.Count) for (int k = 0; k < a.Count; k++) drift = Mathf.Max(drift, Mathf.Abs(a[k] - b[k]));
-                else drift = span;
-                int n = Mathf.Clamp(Mathf.CeilToInt(drift / (2f * tolerance)), 1, 32);
-                for (int k = 0; k < n; k++)
+            List<float> xs = Cuts(p => p.x), ys = Cuts(p => p.y);
+            var solid = new bool[xs.Count - 1, ys.Count - 1];
+            for (int i = 0; i + 1 < xs.Count; i++)
+                for (int j = 0; j + 1 < ys.Count; j++)
                 {
-                    float s0 = Mathf.Lerp(x0, x1, (float)k / n), s1 = Mathf.Lerp(x0, x1, (float)(k + 1) / n);
-                    strips.Add((s0, s1, Spans((s0 + s1) * 0.5f)));
+                    var c = new Vector2((xs[i] + xs[i + 1]) * 0.5f, (ys[j] + ys[j + 1]) * 0.5f);
+                    solid[i, j] = local.Count(l => Shapes.PointInPolygon(c, l)) % 2 == 1;
                 }
-            }
-            // merge neighbours with the same spans
-            for (int i = 0; i < strips.Count; i++)
-            {
-                var s = strips[i];
-                while (i + 1 < strips.Count && Mathf.Abs(strips[i + 1].x0 - s.x1) < 1e-4f && Same(strips[i + 1].spans, s.spans))
-                {
-                    s.x1 = strips[i + 1].x1;
-                    strips.RemoveAt(i + 1);
-                }
-                for (int k = 0; k + 1 < s.spans.Count; k += 2)
-                {
-                    float y0 = s.spans[k], y1 = s.spans[k + 1];
-                    if (y1 - y0 < 1e-3f || s.x1 - s.x0 < 1e-3f) continue;
-                    Vector2 c = u * ((s.x0 + s.x1) * 0.5f) + w * ((y0 + y1) * 0.5f);
-                    result.Add((c, new Vector2(s.x1 - s.x0, y1 - y0), u));
-                }
-            }
+            foreach (var (x0, x1, y0, y1) in Cover(xs, ys, solid))
+                result.Add((u * ((x0 + x1) * 0.5f) + w * ((y0 + y1) * 0.5f), new Vector2(x1 - x0, y1 - y0), u));
             return result;
         }
     }

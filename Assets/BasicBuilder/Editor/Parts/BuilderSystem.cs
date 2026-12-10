@@ -48,20 +48,36 @@ namespace BasicBuilder.EditorTools
             RefreshAll();
         }
 
-        public static void RefreshAll()
+        /// <summary>Every kind of part, in the order they are built. A new kind goes here and in Refresh below.</summary>
+        internal static readonly System.Type[] PartTypes =
+        {
+            typeof(BuilderWall), typeof(BuilderFloor), typeof(BuilderColumn), typeof(BuilderStairs), typeof(BuilderRailing), typeof(BuilderRoof),
+            typeof(BuilderMoulding), typeof(BuilderOpeningModel), typeof(BuilderSpiralStairs), typeof(BuilderCutTarget),
+        };
+
+        public static bool Refresh(Component part, bool force) => part switch
+        {
+            BuilderWall w => Refresh(w, force),
+            BuilderFloor f => Refresh(f, force),
+            BuilderColumn c => Refresh(c, force),
+            BuilderStairs st => Refresh(st, force),
+            BuilderRailing rl => Refresh(rl, force),
+            BuilderRoof rf => Refresh(rf, force),
+            BuilderMoulding md => Refresh(md, force),
+            BuilderOpeningModel om => Refresh(om, force),
+            BuilderSpiralStairs sp => Refresh(sp, force),
+            BuilderCutTarget ct => Refresh(ct, force),
+            _ => false,
+        };
+
+        /// <summary>Rebuilds the parts in the open scenes (or prefab) that changed, or every one (<paramref name="force"/>).</summary>
+        public static void RefreshAll(bool force = false)
         {
             var stage = StageUtility.GetCurrentStageHandle();
             bool any = false;
-            foreach (var w in stage.FindComponentsOfType<BuilderWall>()) any |= Refresh(w);
-            foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) any |= Refresh(f);
-            foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) any |= Refresh(c);
-            foreach (var st in stage.FindComponentsOfType<BuilderStairs>()) any |= Refresh(st);
-            foreach (var rl in stage.FindComponentsOfType<BuilderRailing>()) any |= Refresh(rl);
-            foreach (var rf in stage.FindComponentsOfType<BuilderRoof>()) any |= Refresh(rf);
-            foreach (var md in stage.FindComponentsOfType<BuilderMoulding>()) any |= Refresh(md);
-            foreach (var om in stage.FindComponentsOfType<BuilderOpeningModel>()) any |= Refresh(om);
-            foreach (var sp in stage.FindComponentsOfType<BuilderSpiralStairs>()) any |= Refresh(sp);
-            foreach (var ct in stage.FindComponentsOfType<BuilderCutTarget>()) any |= Refresh(ct);
+            foreach (var t in PartTypes)
+                foreach (Component p in Resources.FindObjectsOfTypeAll(t))
+                    if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) any |= Refresh(p, force);
             if (any) SceneView.RepaintAll();
         }
 
@@ -248,8 +264,9 @@ namespace BasicBuilder.EditorTools
                 if (source != null) issues[source.GetInstanceID()] = reason;
             }
             warnings[w.GetInstanceID()] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
+            collider = WithCuts(collider, booleans);
             Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb);
-            WallBoxes(w, info, collider == PartCollider.Simple);
+            WallBoxes(w, info, res.built, collider == PartCollider.Simple);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -271,20 +288,24 @@ namespace BasicBuilder.EditorTools
         public const string CollidersName = SimpleColliders.Name;
 
         /// <summary>Bumped when the meshes change for the same settings (a UV fix): parts made before rebuild once.</summary>
-        const string GeometryVersion = "g3";
+        const string GeometryVersion = "g4";
+
+        /// <summary>Boxes know nothing of a free-form cut: a part with one gets its mesh as the collider instead.</summary>
+        static PartCollider WithCuts(PartCollider collider, List<BuilderBooleanCutter> booleans) =>
+            collider == PartCollider.Simple && booleans.Count > 0 ? PartCollider.Mesh : collider;
 
         /// <summary>
         /// Box colliders for a wall: the fewest boxes that fill each straight piece around its openings (rows merged
         /// along the wall or columns merged up, whichever is fewer), lengthened at the corners so they close.
         /// shortcut: round and arched openings are blocked by their bounding box; use a mesh collider where that matters.
         /// </summary>
-        static void WallBoxes(BuilderWall w, WallInfo info, bool on)
+        static void WallBoxes(BuilderWall w, WallInfo info, List<OpeningSpec> openings, bool on)
         {
             var holder = SimpleColliders.Holder(w, on);
             if (holder == null) return;
             var path = info.path;
             float bottom = info.Bottom, top = info.Top, t = Mathf.Max(0.01f, info.spec.thickness), x = info.spec.offset;
-            var through = info.spec.openings.FindAll(o => o.kind != OpeningKind.Niche);
+            var through = openings.FindAll(o => o.kind != OpeningKind.Niche); // those the wall really has
             var st = path.stations;
             for (int p = 0; p + 1 < st.Length; p++)
             {
@@ -330,7 +351,7 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>
         /// A floor's simple colliders (in its plan, between bottom and top): boxes for a floor whose sides all meet
-        /// square (strips merged to the fewest), else few convex pieces: a box for each rectangular one, a thin convex
+        /// square, else few convex pieces: a box for each rectangular one, a thin convex
         /// mesh for the others, so sloped and round sides are followed exactly.
         /// </summary>
         static void FloorBoxes(BuilderFloor f, List<Vector2> outline, List<List<Vector2>> holes, float bottom, float top, bool on)
@@ -342,7 +363,7 @@ namespace BasicBuilder.EditorTools
             var pieces = SimpleColliders.Rectilinear(outline, holes) ? null : SimpleColliders.ConvexPieces(outline, holes);
             if (pieces == null || pieces.Count == 0)
             {
-                foreach (var (c, size, axis) in SimpleColliders.FloorStrips(outline, holes)) Box(c, size, axis);
+                foreach (var (c, size, axis) in SimpleColliders.FloorRects(outline, holes)) Box(c, size, axis);
                 return;
             }
             foreach (var piece in pieces)
@@ -462,6 +483,7 @@ namespace BasicBuilder.EditorTools
                 msgs.Add($"{holes[i].name}: does not fit inside the floor, or overlaps another hole.");
             }
             warnings[f.GetInstanceID()] = msgs;
+            collider = WithCuts(collider, booleans);
             Apply(f, mb, mats, 3, collider == PartCollider.Mesh, "Floor", Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"), booleans, 2);
             var cut = new List<List<Vector2>>();
             for (int i = 0; i < holes.Count; i++) if (!refused.Contains(i)) cut.Add(holes[i].outline.ConvertAll(n => n.p));
@@ -519,6 +541,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             ColumnMesher.Build(mb, spec);
+            collider = WithCuts(collider, booleans);
             ColumnCollider(c, spec, collider == PartCollider.Simple);
             Apply(c, mb, mats, ColumnMesher.SlotCount, collider == PartCollider.Mesh, "Column", Fields(c, "material", "trimMaterial", "capMaterial"), booleans, 1);
             c.signature = sig;
@@ -657,6 +680,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             RailingMesher.Build(mb, spec);
+            collider = WithCuts(collider, booleans);
             RailingBoxes(rl, spec, collider == PartCollider.Simple);
             Apply(rl, mb, mats, RailingMesher.SlotCount, collider == PartCollider.Mesh, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"), booleans, 0);
             rl.signature = sig;

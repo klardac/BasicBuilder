@@ -146,7 +146,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         public static int PaintRoom(BuildingLevel level, Vector2 inRoom, Material material)
         {
-            var room = FindRooms(level).Where(r => Inside(inRoom, r)).OrderBy(r => Mathf.Abs(Area(r))).FirstOrDefault(); // the innermost room around the point
+            var room = FindRooms(level).Where(r => Shapes.PointInPolygon(inRoom, r)).OrderBy(r => Mathf.Abs(Area(r))).FirstOrDefault(); // the innermost room around the point
             if (room == null) return 0;
             int painted = 0;
             var lt = level.transform;
@@ -163,7 +163,7 @@ namespace BasicBuilder.EditorTools
                     bool In(float s)
                     {
                         Vector3 p = lt.InverseTransformPoint(w.transform.TransformPoint(path.Position(Mathf.Clamp(s, 0f, L), x, y)));
-                        return Inside(new Vector2(p.x, p.z), room);
+                        return Shapes.PointInPolygon(new Vector2(p.x, p.z), room);
                     }
                     // runs of the face that look into the room, their ends found to the millimetre
                     const float step = 0.05f;
@@ -195,11 +195,11 @@ namespace BasicBuilder.EditorTools
         {
             var pts = f.points.Select(p => p.position).ToList();
             var c = pts.Aggregate(Vector2.zero, (a, b) => a + b) / Mathf.Max(1, pts.Count);
-            if (!Inside(c, pts) && pts.Count >= 3)
+            if (!Shapes.PointInPolygon(c, pts) && pts.Count >= 3)
             {
                 // a bent outline: a little inside its first edge
                 Vector2 a = pts[0], b = pts[1], n = new Vector2(-(b - a).y, (b - a).x).normalized * 0.05f;
-                c = (a + b) * 0.5f + (Inside((a + b) * 0.5f + n, pts) ? n : -n);
+                c = (a + b) * 0.5f + (Shapes.PointInPolygon((a + b) * 0.5f + n, pts) ? n : -n);
             }
             var level = f.GetComponentInParent<BuildingLevel>();
             Vector3 w = f.transform.TransformPoint(new Vector3(c.x, 0f, c.y));
@@ -214,17 +214,6 @@ namespace BasicBuilder.EditorTools
             return a * 0.5f;
         }
 
-        static bool Inside(Vector2 p, List<Vector2> poly)
-        {
-            bool inside = false;
-            for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
-            {
-                Vector2 a = poly[i], b = poly[j];
-                if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
-            }
-            return inside;
-        }
-
         /// <summary>Adds a floor to every room of the level that has none. Returns how many were added.</summary>
         public static int AddFloors(BuildingLevel level)
         {
@@ -237,7 +226,7 @@ namespace BasicBuilder.EditorTools
                 Vector2 c = Vector2.zero;
                 foreach (var p in room) c += p;
                 c /= room.Count;
-                if (!Shapes.PointInPolygon(c, room.ConvertAll(p => new Node2(p)))) c = (room[0] + room[1] + room[2]) / 3f;
+                if (!Shapes.PointInPolygon(c, room)) c = (room[0] + room[1] + room[2]) / 3f;
                 bool covered = false;
                 foreach (var f in existing)
                 {

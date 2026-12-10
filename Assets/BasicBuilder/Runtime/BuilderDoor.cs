@@ -58,9 +58,10 @@ namespace BasicBuilder
             (open ? opened : closed)?.Invoke();
         }
 
-        void Start()
+        // before any Start, so a script may open the door in its own
+        void Awake()
         {
-            open = startOpen;
+            open |= startOpen;
             angle = open ? openAngle : 0f;
             Pose();
         }
@@ -84,23 +85,35 @@ namespace BasicBuilder
                 if (leaves[i] != null) leaves[i].localRotation = Quaternion.Euler(0f, (i < directions.Length ? directions[i] : 1f) * angle, 0f);
         }
 
-        /// <summary>The middle of the doorway (between the hinges, a metre up).</summary>
+        /// <summary>The middle of the doorway: the closed leaves' middle, wherever they are turned.</summary>
         public Vector3 Centre
         {
             get
             {
-                if (leaves.Length == 0) return transform.position + transform.up;
                 var c = Vector3.zero;
                 int n = 0;
-                foreach (var l in leaves) if (l != null) { c += l.position; n++; }
-                return (n > 0 ? c / n : transform.position) + transform.up;
+                foreach (var l in leaves)
+                {
+                    var mf = l != null ? l.GetComponent<MeshFilter>() : null;
+                    if (mf == null || mf.sharedMesh == null) continue;
+                    c += l.parent.TransformPoint(l.localPosition + mf.sharedMesh.bounds.center);
+                    n++;
+                }
+                return n > 0 ? c / n : transform.position + transform.up;
             }
         }
 
+        // shared by every door and grown when full, so looking round makes no garbage
+        static Collider[] found = new Collider[32];
+
         bool SomeoneNear()
         {
-            foreach (var c in Physics.OverlapSphere(Centre, nearDistance, ~0, QueryTriggerInteraction.Collide))
+            int count;
+            while ((count = Physics.OverlapSphereNonAlloc(Centre, nearDistance, found, ~0, QueryTriggerInteraction.Collide)) == found.Length)
+                found = new Collider[found.Length * 2];
+            for (int i = 0; i < count; i++)
             {
+                var c = found[i];
                 if (c.transform.IsChildOf(transform)) continue;
                 if (!string.IsNullOrEmpty(nearTag))
                 {

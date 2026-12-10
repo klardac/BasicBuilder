@@ -1,4 +1,4 @@
-# Basic Builder 2.11.1
+# Basic Builder 2.11.2
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
 mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
@@ -230,6 +230,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
   Project penceresinden bir duvara sürükle: o duvarın açıklığı olur (pencere kendi yüksekliğinde, kapı zeminde).
   Tıklayınca Place Openings aracıyla yerleştirilir; Styles penceresinde de görünürler.
 - **Update Library** her şeyi yeniden üretir (kütüphane dosyalarındaki değişiklikler gider; kendi kopyanı yap).
+  Kütüphane eski bir sürümle üretildiyse pencere bunu uyarıyla söyler.
 
 ## Boolean Cutter
 
@@ -373,7 +374,7 @@ Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). 
 - Türler: **Flat** (her plan şekli), **Shed** (tek eğim), **Gable** (beşik, uçlarda beşik duvarları),
   **Hip** (kırma). Eğimli çatılar dikdörtgen plan ister; başka şekillerde düz çatı yapılır ve uyarı çıkar.
 - Eğim (derece), saçak taşması, kalınlık ve "Ridge Across" (mahyayı kısa kenara çevirir) ayarlanır. Çatı,
-  duvarların üstüne oturur.
+  duvarların üstüne oturur. İçeride eğimli çatının alt yüzü duvarın iç üst kenarından başlar (**Wall Thickness**).
 - Eğimli çatının tutamaçları dikdörtgeni korur: köşe sürüklenince karşı köşe sabit kalır, kenar ortası o kenarı
   dik olarak taşır. Plan dikdörtgen olmaktan çıkmışsa inspector'daki **Make The Outline A Rectangle** düzeltir.
   Düz çatının köşeleri serbestçe sürüklenir ve yuvarlatılabilir.

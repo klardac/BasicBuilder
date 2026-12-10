@@ -113,7 +113,8 @@ namespace BasicBuilder.EditorTools
             if (e.type == EventType.KeyDown)
             {
                 char ch = e.character;
-                if (points.Count > 0 && (char.IsDigit(ch) || ch == '.' || ch == ',') && !e.control && !e.alt)
+                // a room has two sizes: it is drawn with its corners only
+                if (points.Count > 0 && CurrentMode != Mode.Room && (char.IsDigit(ch) || ch == '.' || ch == ',') && !e.control && !e.alt)
                 {
                     typed += ch == ',' ? '.' : ch;
                     e.Use();
@@ -144,7 +145,7 @@ namespace BasicBuilder.EditorTools
                 {
                     // a room: two opposite corners
                     if (points.Count == 0) points.Add(hover);
-                    else if ((points[0] - hover).sqrMagnitude > 1e-4f) { points.Add(hover); Finish(true); }
+                    else if (RoomFits(points[0], hover)) { points.Add(hover); Finish(true); }
                 }
                 else if (closesLoop) Finish(true);
                 else if (doubleClick) Finish(CurrentMode == Mode.Floor);
@@ -247,6 +248,12 @@ namespace BasicBuilder.EditorTools
                 {
                     float len = (hover - points[points.Count - 1]).magnitude;
                     string text = typed.Length > 0 ? $"{typed}_ m  (Enter)" : Units.Length(len);
+                    if (CurrentMode == Mode.Room)
+                    {
+                        var parent = PartOps.DefaultParent(out _);
+                        var d = parent != null ? parent.InverseTransformVector(hover - points[0]) : hover - points[0];
+                        text = $"{Units.Length(Mathf.Abs(d.x))} × {Units.Length(Mathf.Abs(d.z))}";
+                    }
                     Handles.Label((hover + points[points.Count - 1]) * 0.5f, text, EditorStyles.whiteBoldLabel);
                 }
             }
@@ -301,6 +308,14 @@ namespace BasicBuilder.EditorTools
             return r;
         }
 
+        /// <summary>Whether a room between these corners has space inside: both sides longer than the walls are thick.</summary>
+        internal static bool RoomFits(Vector3 a, Vector3 b)
+        {
+            var r = Rectangle(a, b);
+            float t = Style != null ? Style.thickness : Thickness;
+            return (r[1] - r[0]).magnitude > t && (r[2] - r[1]).magnitude > t;
+        }
+
         const string RoofPref = "BasicBuilder.Draw.RoofOnRoom";
         static bool RoofOnRoom { get => EditorPrefs.GetBool(RoofPref, false); set => EditorPrefs.SetBool(RoofPref, value); }
 
@@ -308,7 +323,7 @@ namespace BasicBuilder.EditorTools
         {
             if (CurrentMode == Mode.Room)
             {
-                if (points.Count < 2) return;
+                if (points.Count < 2 || !RoomFits(points[0], points[1])) return;
                 var rect = Rectangle(points[0], points[1]);
                 rect.RemoveAt(rect.Count - 1);
                 points.Clear();

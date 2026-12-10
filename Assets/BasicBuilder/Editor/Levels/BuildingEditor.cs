@@ -32,20 +32,20 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label(new GUIContent("Height", "Floor-to-floor height (m): changing it moves every level above."), EditorStyles.miniLabel, GUILayout.Width(56));
                 GUILayout.Label(new GUIContent("Slab", "Thickness of the level's floor slab (m)."), EditorStyles.miniLabel, GUILayout.Width(48));
                 GUILayout.Label(new GUIContent("Floor at", "Height of the level's floor above the building's base."), EditorStyles.miniLabel, GUILayout.Width(64));
-                GUILayout.Space(48 + 76 + 60);
             }
             for (int i = levels.Count - 1; i >= 0; i--)
             {
                 var l = levels[i];
-                using (var row = new EditorGUILayout.HorizontalScope())
+                // a table: every other level shaded, the active one marked; its numbers, and its buttons under them
+                using (var row = new EditorGUILayout.VerticalScope())
                 {
-                    // a table: every other row shaded, the active level marked
                     if (Event.current.type == EventType.Repaint)
                     {
                         if (l == active) EditorGUI.DrawRect(row.rect, new Color(1f, 0.55f, 0.15f, 0.12f));
                         else if (i % 2 == 0) EditorGUI.DrawRect(row.rect, new Color(1f, 1f, 1f, EditorGUIUtility.isProSkin ? 0.03f : 0.25f));
                     }
                     bool isActive = l == active;
+                    EditorGUILayout.BeginHorizontal();
                     if (GUILayout.Toggle(isActive, GUIContent.none, EditorStyles.radioButton, GUILayout.Width(18)) && !isActive)
                         LevelOps.SetActive(b, l);
                     GUILayout.Label(l.name, isActive ? EditorStyles.boldLabel : EditorStyles.label);
@@ -72,6 +72,9 @@ namespace BasicBuilder.EditorTools
                             LevelOps.Restack(b);
                         }
                     }
+                    EditorGUILayout.EndHorizontal();
+                    EditorGUILayout.BeginHorizontal();
+                    GUILayout.Space(22);
                     bool hidden = LevelOps.IsHidden(l), locked = LevelOps.IsLocked(l), ghost = LevelOps.IsGhost(l);
                     var eye = EditorGUIUtility.IconContent(hidden ? "scenevis_hidden_hover" : "scenevis_visible_hover").image;
                     if (GUILayout.Button(new GUIContent(eye, hidden ? "Hidden in the Scene view: click to show" : "Click to hide in the Scene view"),
@@ -88,6 +91,7 @@ namespace BasicBuilder.EditorTools
                     if (GUILayout.Button(new GUIContent("+", "Copy this level, with everything on it, right above it"), EditorStyles.miniButtonRight, GUILayout.Width(20)))
                     { Selection.activeGameObject = LevelOps.DuplicateLevel(l).gameObject; GUIUtility.ExitGUI(); }
                     if (GUILayout.Button(new GUIContent("Select", "Select this level's object."), EditorStyles.miniButton, GUILayout.Width(48))) Selection.activeGameObject = l.gameObject;
+                    EditorGUILayout.EndHorizontal();
                 }
             }
 

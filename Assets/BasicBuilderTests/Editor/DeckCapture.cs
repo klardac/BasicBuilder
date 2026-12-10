@@ -583,11 +583,63 @@ namespace BasicBuilder.Tests
             Shot("cutter", "cutter", new Vector3(2.4f, 2.4f, -9.8f), new Vector3(4.5f, 1.95f, 0f), 45f, W, 1);
         }
 
+        /// <summary>A mesh's edges as lines, a quad's diagonal left out.</summary>
+        static GameObject Wire(MeshFilter mf, Material mat, float lift)
+        {
+            var src = mf.sharedMesh;
+            var v = src.vertices; var n = src.normals;
+            if (n == null || n.Length != v.Length) n = new Vector3[v.Length];
+            var lv = new List<Vector3>();
+            var li = new List<int>();
+            void Line(int a, int b)
+            {
+                li.Add(lv.Count); lv.Add(v[a] + n[a] * lift);
+                li.Add(lv.Count); lv.Add(v[b] + n[b] * lift);
+            }
+            bool Same(int a, int b) => (v[a] - v[b]).sqrMagnitude < 1e-10f;
+            for (int s = 0; s < src.subMeshCount; s++)
+            {
+                var t = src.GetTriangles(s);
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    int shared = -1;
+                    if (i + 5 < t.Length)
+                    {
+                        Vector3 na = Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]).normalized;
+                        Vector3 nb = Vector3.Cross(v[t[i + 4]] - v[t[i + 3]], v[t[i + 5]] - v[t[i + 3]]).normalized;
+                        if (Vector3.Dot(na, nb) > 0.999f)
+                            for (int e = 0; e < 3 && shared < 0; e++)
+                            {
+                                int a = t[i + e], b = t[i + (e + 1) % 3];
+                                for (int f = 0; f < 3; f++)
+                                    if (Same(a, t[i + 3 + (f + 1) % 3]) && Same(b, t[i + 3 + f])) { shared = e * 3 + f; break; }
+                            }
+                    }
+                    if (shared >= 0)
+                    {
+                        int e = shared / 3, f = shared % 3;
+                        for (int k = 0; k < 3; k++) if (k != e) Line(t[i + k], t[i + (k + 1) % 3]);
+                        for (int k = 0; k < 3; k++) if (k != f) Line(t[i + 3 + k], t[i + 3 + (k + 1) % 3]);
+                        i += 3;
+                    }
+                    else { Line(t[i], t[i + 1]); Line(t[i + 1], t[i + 2]); Line(t[i + 2], t[i]); }
+                }
+            }
+            var m = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            m.SetVertices(lv);
+            m.SetIndices(li, MeshTopology.Lines, 0);
+            var go = new GameObject(mf.name + " Wire");
+            go.transform.SetParent(mf.transform, false);
+            go.AddComponent<MeshFilter>().sharedMesh = m;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
         static void Wires(string stage, Material mat, Func<MeshFilter, bool> which)
         {
             Only(stage); // its walls with their openings
             foreach (var mf in stages[stage].GetComponentsInChildren<MeshFilter>(true).Where(which).ToList())
-                if (mf.sharedMesh != null) BuilderPresentation.Wire(mf, mat, 0.003f);
+                if (mf.sharedMesh != null) Wire(mf, mat, 0.003f);
         }
 
         static void Only(string stage)
@@ -1138,7 +1190,7 @@ namespace BasicBuilder.Tests
                 var clay = Tone(new Color(0.9f, 0.89f, 0.87f));
                 foreach (var r in house.GetComponentsInChildren<MeshRenderer>()) r.sharedMaterials = r.sharedMaterials.Select(_ => clay).ToArray();
                 foreach (var mf in house.GetComponentsInChildren<MeshFilter>().ToList())
-                    if (mf.sharedMesh != null) BuilderPresentation.Wire(mf, line, 0.004f);
+                    if (mf.sharedMesh != null) Wire(mf, line, 0.004f);
                 Shot("cover", "export", new Vector3(16f, 5.0f, -14.5f), new Vector3(7.1f, 4.2f, 0f), 46f, W, 1);
             });
         }

@@ -446,15 +446,16 @@ namespace BasicBuilder.EditorTools
             const float tw = 0.25f, th = 4f / 12f;
             return new Surface
             {
-                name = name, width = 4f, height = 4f, bump = 1.3f,
+                name = name, width = 4f, height = 4f, bump = 1.5f,
                 at = (c, x, y) =>
                 {
                     var k = Grid(c, x, y, tw, th, 0f);
                     float u = k.lx / tw, v = k.ly / th;
                     // a barrel across each tile (lit from its crown), leaning out toward its lower edge
                     float barrel = Mathf.Sin(u * Mathf.PI);
-                    float lean = 1f - Smooth(0f, 0.92f, v);
-                    float hv = Mathf.Pow(barrel, 0.6f) * 0.025f + lean * 0.012f;
+                    // its lower edge is rounded and wide enough to still show from far away
+                    float lean = (1f - v) * Smooth(0f, 0.1f, v);
+                    float hv = Mathf.Pow(barrel, 0.7f) * 0.065f + lean * 0.03f; // a real tile's height
                     var col = Color.Lerp(a, b, c.Hash(k.col, k.row));
                     float shade = 0.62f + 0.45f * Mathf.Pow(barrel, 0.8f);
                     col = Mul(col, shade * (0.94f + 0.12f * c.Fbm(x, y, 0.08f, 3, 5)));
@@ -490,13 +491,13 @@ namespace BasicBuilder.EditorTools
             const float pitch = 0.2f, row = 0.35f;
             return new Surface
             {
-                name = name, width = 4f, height = 3.85f, bump = 1.4f,
+                name = name, width = 4f, height = 3.85f, bump = 1.8f,
                 at = (c, x, y) =>
                 {
                     float r = y / row, v = r - Mathf.Floor(r);
                     float wave = 0.5f + 0.5f * Mathf.Cos(x / pitch * Mathf.PI * 2f);
                     // the step down to the next row is rounded, so it does not catch the light as a line
-                    float hv = 0.012f * Mathf.Pow(wave, 0.8f) + 0.012f * (1f - Smooth(0f, 0.9f, v)) * Smooth(0f, 0.08f, v);
+                    float hv = 0.026f * Mathf.Pow(wave, 0.8f) + 0.018f * (1f - Smooth(0f, 0.9f, v)) * Smooth(0f, 0.08f, v);
                     var col = Mul(baseColor, (0.8f + 0.28f * wave) * (0.95f + 0.1f * c.Fbm(x, y, 0.2f, 3, 2)));
                     if (v > 0.88f) col = Mul(col, Mathf.Lerp(1f, 0.55f, Smooth(0.88f, 1f, v)));
                     return new Sample(col, hv);
@@ -532,7 +533,8 @@ namespace BasicBuilder.EditorTools
                     float v = k.ly / 0.2f;
                     var col = Color.Lerp(a, b, c.Hash(k.col, k.row));
                     col = Mul(col, 0.85f + 0.3f * c.Fbm(x, y, 0.06f, 3, 4));
-                    float hv = (1f - v) * 0.008f;
+                    // each slate lies a little differently, its face is split stone
+                    float hv = (1f - v) * Smooth(0f, 0.06f, v) * (0.01f + 0.012f * c.Hash(k.col + 7, k.row + 3)) + 0.01f * c.Fbm(x, y, 0.07f, 3, 8);
                     if (v > 0.9f) col = Mul(col, Mathf.Lerp(1f, 0.5f, Smooth(0.9f, 1f, v)));
                     float side = Mathf.Min(k.lx, 0.25f - k.lx);
                     if (side < 0.002f) { col = Mul(col, 0.4f); hv = 0f; }

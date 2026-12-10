@@ -97,6 +97,9 @@ namespace BasicBuilder.EditorTools
             }
             File.WriteAllText(path, obj.ToString());
             var mtl = new StringBuilder("# Basic Builder\n");
+            // the textures go in a folder of their own: a picture of yours beside the model is never replaced
+            string texFolder = Path.GetFileNameWithoutExtension(path) + "_textures";
+            var copied = new Dictionary<string, string>(); // source -> name in the folder
             foreach (var kv in materials)
             {
                 mtl.Append("newmtl ").Append(kv.Key).Append('\n');
@@ -108,9 +111,17 @@ namespace BasicBuilder.EditorTools
                 string src = tex != null ? AssetDatabase.GetAssetPath(tex) : null;
                 if (!string.IsNullOrEmpty(src) && File.Exists(src))
                 {
-                    string file = Path.GetFileName(src);
-                    File.Copy(src, Path.Combine(dir, file), true);
-                    mtl.Append("map_Kd ").Append(file).Append('\n');
+                    if (!copied.TryGetValue(src, out string file))
+                    {
+                        // two textures of one name from different folders both stay
+                        string name = Path.GetFileNameWithoutExtension(src), ext = Path.GetExtension(src);
+                        file = name + ext;
+                        for (int k = 2; copied.ContainsValue(file); k++) file = $"{name}_{k}{ext}";
+                        copied[src] = file;
+                        Directory.CreateDirectory(Path.Combine(dir, texFolder));
+                        File.Copy(src, Path.Combine(dir, texFolder, file), true);
+                    }
+                    mtl.Append("map_Kd ").Append(texFolder).Append('/').Append(file).Append('\n');
                 }
             }
             File.WriteAllText(Path.Combine(dir, mtlName), mtl.ToString());

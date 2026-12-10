@@ -155,6 +155,19 @@ namespace BasicBuilder.EditorTools
 
         public static bool Installed => AssetDatabase.LoadAssetAtPath<Material>($"{Folder}/Materials/Glass.mat") != null;
 
+        /// <summary>Raise it when the library's textures, materials or prefabs change: installed ones are offered an update.</summary>
+        const string Version = "2";
+
+        /// <summary>What the installed library was made with, kept with one of its materials (so in version control too).</summary>
+        static AssetImporter Stamp(string folder) => AssetImporter.GetAtPath($"{folder}/Materials/Glass.mat");
+
+        /// <summary>The library in the project was made by an older Basic Builder.</summary>
+        public static bool OutOfDate(string folder = Folder)
+        {
+            var stamp = Stamp(folder);
+            return stamp != null && stamp.userData != Version;
+        }
+
         public static Material Mat(string name) => AssetDatabase.LoadAssetAtPath<Material>($"{root}/Materials/{name}.mat");
 
         public static GameObject Prefab(string name, string folder = Folder) => AssetDatabase.LoadAssetAtPath<GameObject>($"{folder}/Openings/{name}.prefab");
@@ -205,6 +218,9 @@ namespace BasicBuilder.EditorTools
                     }
                 }
                 AssetDatabase.SaveAssets();
+                var stamp = Stamp(folder);
+                stamp.userData = Version;
+                stamp.SaveAndReimport();
             }
             finally
             {

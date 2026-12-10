@@ -485,9 +485,8 @@ namespace BasicBuilder.EditorTools
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("turn"), new GUIContent(kind == RoofType.Shed ? "Slope The Other Way" : "Ridge Across"));
                     var fill = serializedObject.FindProperty("fillGables");
                     EditorGUILayout.PropertyField(fill, InspectorUI.Tip(fill, "Gable Walls"));
-                    if (fill.boolValue || fill.hasMultipleDifferentValues)
-                        InspectorUI.Length(serializedObject.FindProperty("gableThickness"), "Gable Thickness", 0.05f, 1f);
                 }
+                if (kind != RoofType.Flat) InspectorUI.Length(serializedObject.FindProperty("gableThickness"), "Wall Thickness", 0.05f, 1f);
                 if (targets.Length == 1 && (int)kind >= 0) InspectorUI.Preview(90f, Section(r0), "cross-section");
             }
             using (InspectorUI.Section("Surfaces"))

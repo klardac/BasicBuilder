@@ -2,6 +2,28 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.11.2] - 2026-12-10
+
+### Changed
+- The question before a bake also offers to save the scene: a saved scene is the only way back from a bake.
+- A bake's Combine keeps each part's own colliders (none, boxes, a stair's ramp) instead of one mesh collider made
+  from everything that is seen.
+- OBJ export puts the textures in a `<model>_textures` folder: a picture of yours beside the model is never replaced.
+- Room tool: shows both sides while drawing; a room no wider than its walls is not made.
+- Library: clay, metal and slate roof tiles stand out (their normal maps were nearly flat). The Library window says when
+  the project's library is out of date and updates it.
+- A building's levels take two lines each in the inspector, so they fit a narrow one.
+
+### Fixed
+- Sloped roofs left a ledge on top of the walls inside: their underside starts at the walls' inner top edge there now
+  (**Wall Thickness** in the roof's inspector). Outside nothing changes.
+- Combine By Material lost parts when the building's name had a dash in it, or two materials had the same name.
+- Remove Hidden Faces dropped faces that only a switched-off part covered.
+- Changing a copy of a floor with sloped sides took the first floor's collider away.
+- Simple colliders filled a free-form cutter's hole, and left a hole for an opening the wall had refused.
+- A door that opens when someone is near measured from its hinge, and a script could not open it before its first
+  frame.
+
 ## [2.11.1] - 2026-12-10
 
 ### Fixed

@@ -234,12 +234,14 @@ namespace BasicBuilder.EditorTools
             return !any;
         }
 
-        internal static bool PointInPolygon(Vector2 p, List<Node2> poly)
+        internal static bool PointInPolygon(Vector2 p, List<Node2> poly) => PointInPolygon(p, poly.ConvertAll(n => n.p));
+
+        internal static bool PointInPolygon(Vector2 p, List<Vector2> poly)
         {
             bool inside = false;
             for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
             {
-                Vector2 a = poly[i].p, b = poly[j].p;
+                Vector2 a = poly[i], b = poly[j];
                 if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
             }
             return inside;

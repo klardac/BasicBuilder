@@ -59,12 +59,24 @@ namespace BasicBuilder.EditorTools
                 EditorUtility.DisplayDialog("Bake", "The selection has no Basic Builder parts (walls, floors, columns, stairs, railings).", "OK");
                 return;
             }
-            if (!PassesChecks(parts)) return;
-            if (!EditorUtility.DisplayDialog("Bake",
+            if (!PassesChecks(parts) || !Confirm(roots,
                     $"Bake {parts.Count} part(s)? Their meshes stay as they are now and can no longer be edited with Basic Builder.\n\n" +
-                    "A bake cannot be undone: Ctrl+Z will not bring the settings back. Use Tools > Basic Builder > Bake... to merge meshes or save them as assets.",
-                    "Bake", "Cancel")) return;
+                    "A bake cannot be undone: Ctrl+Z will not bring the settings back. Use Tools > Basic Builder > Bake... to merge meshes or save them as assets.")) return;
             Bake(roots);
+        }
+
+        /// <summary>Asks before a bake and, when the scene has unsaved changes, offers to save it first: a saved scene is
+        /// the only way back. False: do not bake.</summary>
+        internal static bool Confirm(GameObject[] roots, string text)
+        {
+            var unsaved = roots.Where(r => r != null).Select(r => r.scene).Distinct()
+                .Where(s => s.isDirty && !EditorSceneManager.IsPreviewScene(s)).ToList(); // a prefab being edited is not a scene
+            if (unsaved.Count == 0) return EditorUtility.DisplayDialog("Bake", text, "Bake", "Cancel");
+            int choice = EditorUtility.DisplayDialogComplex("Bake",
+                text + "\n\nThe scene has unsaved changes. A saved scene is the only way back from a bake.",
+                "Save and Bake", "Cancel", "Bake Without Saving");
+            // a save that fails or is cancelled (a new scene asks for a name) stops the bake
+            return choice == 2 || choice == 0 && unsaved.All(s => EditorSceneManager.SaveScene(s));
         }
 
         /// <summary>The checks before a bake (faces over each other, open edges, degenerate triangles); false: do not bake now.</summary>
@@ -99,18 +111,7 @@ namespace BasicBuilder.EditorTools
         {
             var parts = new List<Component>();
             foreach (var r in roots.Where(r => r != null))
-            {
-                parts.AddRange(r.GetComponentsInChildren<BuilderWall>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderFloor>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderColumn>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderStairs>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderRailing>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderRoof>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderMoulding>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderOpeningModel>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderSpiralStairs>(true));
-                parts.AddRange(r.GetComponentsInChildren<BuilderCutTarget>(true));
-            }
+                foreach (var t in BuilderSystem.PartTypes) parts.AddRange(r.GetComponentsInChildren(t, true));
             return parts.Distinct().ToList();
         }
 
@@ -125,7 +126,7 @@ namespace BasicBuilder.EditorTools
             if (parts.Count == 0) return report;
 
             // the up-to-date meshes first (railings read their stairs, so nothing is removed yet)
-            foreach (var p in parts) Refresh(p);
+            foreach (var p in parts) BuilderSystem.Refresh(p, true);
             // final: the baked objects forget their undo history (nothing below is recorded either)
             var scenes = new HashSet<UnityEngine.SceneManagement.Scene>();
             foreach (var p in parts)
@@ -194,7 +195,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var c in r.GetComponentsInChildren<BuilderBooleanCutter>(true))
                     if (c != null && !CutsUnbaked(c)) Object.DestroyImmediate(c.gameObject);
 
-            if (opt.removeHiddenFaces) report.hiddenFaces = HiddenFaces.Remove(baked.Where(g => g != null).ToList());
+            if (opt.removeHiddenFaces) report.hiddenFaces = HiddenFaces.Remove(baked.Where(g => g != null && g.activeInHierarchy).ToList()); // what is switched off hides nothing
             var results = new List<GameObject>(baked);
             if (opt.combine != CombineMode.None) results = BakeCombine.Combine(baked.Where(g => g != null).ToList(), opt.combine, rooms, walls);
 
@@ -219,23 +220,6 @@ namespace BasicBuilder.EditorTools
             var go = c.gameObject;
             Object.DestroyImmediate(c);
             if (go != null && go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Object.DestroyImmediate(go);
-        }
-
-        static void Refresh(Component p)
-        {
-            switch (p)
-            {
-                case BuilderWall w: BuilderSystem.Refresh(w, true); break;
-                case BuilderFloor f: BuilderSystem.Refresh(f, true); break;
-                case BuilderColumn c: BuilderSystem.Refresh(c, true); break;
-                case BuilderStairs st: BuilderSystem.Refresh(st, true); break;
-                case BuilderRailing rl: BuilderSystem.Refresh(rl, true); break;
-                case BuilderRoof rf: BuilderSystem.Refresh(rf, true); break;
-                case BuilderMoulding md: BuilderSystem.Refresh(md, true); break;
-                case BuilderOpeningModel om: BuilderSystem.Refresh(om, true); break;
-                case BuilderSpiralStairs sp: BuilderSystem.Refresh(sp, true); break;
-                case BuilderCutTarget ct: BuilderSystem.Refresh(ct, true); break;
-            }
         }
 
         /// <summary>Removes every undo and redo step of an object, its components and its children.</summary>
@@ -340,8 +324,8 @@ namespace BasicBuilder.EditorTools
 
         static void Run(GameObject[] roots, BakeOptions o)
         {
-            if (!BakeOps.PassesChecks(BakeOps.Collect(roots))) return;
-            if (!EditorUtility.DisplayDialog("Bake", "Bake now? A bake cannot be undone: Ctrl+Z will not bring the settings back.", "Bake", "Cancel")) return;
+            if (!BakeOps.PassesChecks(BakeOps.Collect(roots)) ||
+                !BakeOps.Confirm(roots, "Bake now? A bake cannot be undone: Ctrl+Z will not bring the settings back.")) return;
             var r = BakeOps.Bake(roots, o);
             Debug.Log($"[Basic Builder] Baked {r.parts} part(s)" +
                       (r.assets > 0 ? $", saved {r.assets} mesh asset(s) in {o.assetFolder}." : "."));

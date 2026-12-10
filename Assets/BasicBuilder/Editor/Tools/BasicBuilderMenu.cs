@@ -223,20 +223,7 @@ namespace BasicBuilder.EditorTools
         static bool CanBakeBuilding() => LevelOps.FindBuilding() != null;
 
         [MenuItem(Root + "Rebuild All", false, 52)]
-        static void RebuildAll()
-        {
-            var stage = UnityEditor.SceneManagement.StageUtility.GetCurrentStageHandle();
-            foreach (var w in stage.FindComponentsOfType<BuilderWall>()) BuilderSystem.Refresh(w, true);
-            foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) BuilderSystem.Refresh(f, true);
-            foreach (var c in stage.FindComponentsOfType<BuilderColumn>()) BuilderSystem.Refresh(c, true);
-            foreach (var st in stage.FindComponentsOfType<BuilderStairs>()) BuilderSystem.Refresh(st, true);
-            foreach (var rl in stage.FindComponentsOfType<BuilderRailing>()) BuilderSystem.Refresh(rl, true);
-            foreach (var rf in stage.FindComponentsOfType<BuilderRoof>()) BuilderSystem.Refresh(rf, true);
-            foreach (var md in stage.FindComponentsOfType<BuilderMoulding>()) BuilderSystem.Refresh(md, true);
-            foreach (var om in stage.FindComponentsOfType<BuilderOpeningModel>()) BuilderSystem.Refresh(om, true);
-            foreach (var sp in stage.FindComponentsOfType<BuilderSpiralStairs>()) BuilderSystem.Refresh(sp, true);
-            foreach (var ct in stage.FindComponentsOfType<BuilderCutTarget>()) BuilderSystem.Refresh(ct, true);
-        }
+        static void RebuildAll() => BuilderSystem.RefreshAll(true);
 
         [MenuItem(Root + "Texel Density Checker", false, 40)]
         static void ToggleChecker() => TexelChecker.Enabled = !TexelChecker.Enabled;

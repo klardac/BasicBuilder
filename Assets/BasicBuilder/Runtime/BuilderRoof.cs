@@ -16,8 +16,8 @@ namespace BasicBuilder
     }
 
     /// <summary>
-    /// A roof over an outline of corners. The object's origin is on the top of the walls it covers; the roof's
-    /// underside meets that plane on the outline and the eaves hang over it. Sloped roofs need a rectangular outline
+    /// A roof over an outline of corners: the outer face of the walls it covers. The object's origin is on their top; inside
+    /// a slope's underside starts at their inner top edge and outside the eaves hang over. Sloped roofs need a rectangular outline
     /// (other outlines get a flat roof). Its mesh is generated in the editor; bake it to keep the mesh.
     /// </summary>
     [DisallowMultipleComponent]
@@ -44,7 +44,7 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Fill the triangles under the roof's ends (gable walls).")]
         internal bool fillGables = true;
 
-        [SerializeField, Min(0.02f), Tooltip("Thickness of the gable walls (m).")]
+        [SerializeField, Min(0.02f), Tooltip("Thickness of the walls under the roof (m): the gable walls', and inside a sloped roof starts at the inner face of the walls.")]
         internal float gableThickness = 0.2f;
 
         [SerializeField, Tooltip("Roof surface.")]

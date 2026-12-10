@@ -81,6 +81,30 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void RoofTiles_StandOut()
+        {
+            // half of a roof's surface leans enough to catch the light, not only its joints
+            foreach (var (name, least) in new[] { ("Clay Roof Tiles", 30f), ("Metal Roof Tiles", 24f), ("Slate Roof", 7f) })
+            {
+                LibraryTextures.Bake(Library.Materials.First(d => d.name == name).surface, 3, out _, out _, out _, out var normal);
+                var lean = normal.Where((n, i) => i % 101 == 0).Select(n => Mathf.Acos(Mathf.Clamp01(n.b / 127.5f - 1f)) * Mathf.Rad2Deg).OrderBy(a => a).ToList();
+                Assert.Greater(lean[lean.Count / 2], least, name);
+            }
+        }
+
+        [Test]
+        public void AnOlderLibrary_IsOutOfDate()
+        {
+            Assert.IsFalse(Library.OutOfDate(Folder), "just made");
+            var stamp = AssetImporter.GetAtPath(Folder + "/Materials/Glass.mat");
+            string now = stamp.userData;
+            stamp.userData = "";
+            Assert.IsTrue(Library.OutOfDate(Folder), "made before there was a stamp");
+            stamp.userData = now;
+            Assert.IsFalse(Library.OutOfDate("Assets/__BBNoSuchLibrary"), "none to update");
+        }
+
+        [Test]
         public void Glass_IsSeeThrough()
         {
             var g = Mat("Glass");

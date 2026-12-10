@@ -13,7 +13,8 @@ namespace BasicBuilder.EditorTools
 
     /// <summary>
     /// Builds roofs as closed solids: flat slabs for any outline, and shed, gable and hip roofs over a rectangle.
-    /// The roof's underside meets y = 0 on the outline; the eaves hang over by the overhang. Every face is a flat
+    /// The roof's underside meets y = 0 on the outline; the eaves hang over by the overhang. Between the walls a slope's
+    /// underside is lower: it starts at their inner top edge, so no ledge shows inside. Every face is a flat
     /// quad (or a triangle at a hip's end) with metric UVs that run up the slope.
     /// </summary>
     internal static class RoofMesher
@@ -61,7 +62,8 @@ namespace BasicBuilder.EditorTools
             }
             float slope = Mathf.Tan(Mathf.Clamp(s.pitch, 5f, 70f) * Mathf.Deg2Rad);
             float T = t / Mathf.Cos(Mathf.Atan(slope)); // vertical thickness
-            var ctx = new Ctx { mb = mb, c = c, u = u, v = v, slope = slope, T = T };
+            float g = Mathf.Min(s.gableThickness, Mathf.Min(a, b) * 0.5f); // the walls under it
+            var ctx = new Ctx { mb = mb, c = c, u = u, v = v, slope = slope, T = T, ia = a - g, ib = b - g, drop = g * slope };
             switch (type)
             {
                 case RoofType.Gable: Gable(ctx, a, b, o, s, res); break;
@@ -94,6 +96,8 @@ namespace BasicBuilder.EditorTools
             public MeshBuilder mb;
             public Vector2 c, u, v;
             public float slope, T;
+            /// <summary>Half sizes between the walls, and how much lower the underside is there.</summary>
+            public float ia, ib, drop;
 
             /// <summary>Plan coordinates (along u, along v) and height to a point.</summary>
             public Vector3 P(float U, float V, float y)
@@ -105,7 +109,7 @@ namespace BasicBuilder.EditorTools
             public Vector3 Dir(float U, float V) { Vector2 d = u * U + v * V; return new Vector3(d.x, 0f, d.y); }
 
             /// <summary>A flat face; UVs run along its horizontal edge and up its slope (never mirrored).</summary>
-            public void Face(List<Vector3> loop, int slot, Vector3 outward)
+            public void Face(List<Vector3> loop, int slot, Vector3 outward, List<Vector3> hole = null)
             {
                 var clean = new List<Vector3>();
                 foreach (var p in loop) if (clean.Count == 0 || (clean[clean.Count - 1] - p).sqrMagnitude > 1e-10f) clean.Add(p);
@@ -116,8 +120,12 @@ namespace BasicBuilder.EditorTools
                 if (n.sqrMagnitude < 1e-12f) return;
                 n.Normalize();
                 if (Vector3.Dot(n, outward) < 0f) n = -n;
-                PlanarFill.Add(mb, clean, n, SlopeFrame(n, clean[0]), slot);
+                PlanarFill.Add(mb, clean, n, SlopeFrame(n, clean[0]), slot, hole != null ? new[] { hole } : null);
             }
+
+            /// <summary>The upright edge of the lowered underside, over the walls' inner face: from its side p-q up to the underside.</summary>
+            public void Step(Vector3 p, Vector3 q, Vector3 outward) =>
+                Face(new List<Vector3> { p, q, q + Vector3.up * drop, p + Vector3.up * drop }, UndersideSlot, outward);
         }
 
         /// <summary>U horizontal in the face, V up its slope, Cross(U, V) = -normal (Unity's unmirrored rule).</summary>
@@ -142,7 +150,15 @@ namespace BasicBuilder.EditorTools
                 // the slope on this side: top and underside
                 Vector3 outward = Vector3.up + x.Dir(0f, side) * x.slope;
                 x.Face(new List<Vector3> { x.P(A, side * B, yu(B) + x.T), x.P(-A, side * B, yu(B) + x.T), x.P(-A, 0f, ridge + x.T), x.P(A, 0f, ridge + x.T) }, RoofSlot, outward);
-                x.Face(new List<Vector3> { x.P(A, side * B, yu(B)), x.P(-A, side * B, yu(B)), x.P(-A, 0f, ridge), x.P(A, 0f, ridge) }, UndersideSlot, -outward);
+                float V = side * x.ib, low = ridge - x.drop;
+                x.Face(new List<Vector3>
+                {
+                    x.P(A, side * B, yu(B)), x.P(-A, side * B, yu(B)), x.P(-A, 0f, ridge), x.P(-x.ia, 0f, ridge),
+                    x.P(-x.ia, V, x.drop), x.P(x.ia, V, x.drop), x.P(x.ia, 0f, ridge), x.P(A, 0f, ridge),
+                }, UndersideSlot, -outward);
+                x.Face(new List<Vector3> { x.P(x.ia, V, 0f), x.P(-x.ia, V, 0f), x.P(-x.ia, 0f, low), x.P(x.ia, 0f, low) }, UndersideSlot, -outward);
+                x.Step(x.P(-x.ia, V, 0f), x.P(x.ia, V, 0f), x.Dir(0f, side));
+                foreach (float end in new[] { 1f, -1f }) x.Step(x.P(end * x.ia, V, 0f), x.P(end * x.ia, 0f, low), x.Dir(end, 0f));
                 // eave (fascia)
                 x.Face(new List<Vector3> { x.P(-A, side * B, yu(B)), x.P(A, side * B, yu(B)), x.P(A, side * B, yu(B) + x.T), x.P(-A, side * B, yu(B) + x.T) }, EdgeSlot, x.Dir(0f, side));
                 // verge (the roof's end, a chevron)
@@ -183,17 +199,24 @@ namespace BasicBuilder.EditorTools
             float A = a + o, B = b + o;
             float eave = -o * x.slope, ridge = b * x.slope, r = a - b;
             res.ridgeHeight = ridge + x.T;
-            foreach (float y0 in new[] { x.T, 0f })
+            // four slopes from a rectangle (half sizes ha, hb, at height y) up to the ridge's ends, or to a smaller rectangle
+            void Slopes(float ha, float hb, float y, float ta, float tb, float ty, int slot, float sg)
             {
-                int slot = y0 > 0f ? RoofSlot : UndersideSlot;
-                float sg = y0 > 0f ? 1f : -1f;
                 foreach (float side in new[] { 1f, -1f })
                 {
-                    x.Face(new List<Vector3> { x.P(side * A, side * B, eave + y0), x.P(-side * A, side * B, eave + y0), x.P(-side * r, 0f, ridge + y0), x.P(side * r, 0f, ridge + y0) },
+                    x.Face(new List<Vector3> { x.P(side * ha, side * hb, y), x.P(-side * ha, side * hb, y), x.P(-side * ta, side * tb, ty), x.P(side * ta, side * tb, ty) },
                         slot, (Vector3.up + x.Dir(0f, side) * x.slope) * sg);
-                    x.Face(new List<Vector3> { x.P(side * A, -side * B, eave + y0), x.P(side * A, side * B, eave + y0), x.P(side * r, 0f, ridge + y0) },
+                    x.Face(new List<Vector3> { x.P(side * ha, -side * hb, y), x.P(side * ha, side * hb, y), x.P(side * ta, side * tb, ty), x.P(side * ta, -side * tb, ty) },
                         slot, (Vector3.up + x.Dir(side, 0f) * x.slope) * sg);
                 }
+            }
+            Slopes(A, B, eave + x.T, r, 0f, ridge + x.T, RoofSlot, 1f);
+            Slopes(A, B, eave, x.ia, x.ib, x.drop, UndersideSlot, -1f);
+            Slopes(x.ia, x.ib, 0f, r, 0f, ridge - x.drop, UndersideSlot, -1f);
+            foreach (float side in new[] { 1f, -1f })
+            {
+                x.Step(x.P(-x.ia, side * x.ib, 0f), x.P(x.ia, side * x.ib, 0f), x.Dir(0f, side));
+                x.Step(x.P(side * x.ia, -x.ib, 0f), x.P(side * x.ia, x.ib, 0f), x.Dir(side, 0f));
             }
             // fascia all round
             var corners = new[] { x.P(A, -B, 0f), x.P(A, B, 0f), x.P(-A, B, 0f), x.P(-A, -B, 0f) };
@@ -214,11 +237,17 @@ namespace BasicBuilder.EditorTools
             res.ridgeHeight = yu(B) + x.T;
             Vector3 outward = Vector3.up - x.Dir(0f, 1f) * x.slope;
             x.Face(new List<Vector3> { x.P(-A, -B, yu(-B) + x.T), x.P(A, -B, yu(-B) + x.T), x.P(A, B, yu(B) + x.T), x.P(-A, B, yu(B) + x.T) }, RoofSlot, outward);
-            x.Face(new List<Vector3> { x.P(-A, -B, yu(-B)), x.P(A, -B, yu(-B)), x.P(A, B, yu(B)), x.P(-A, B, yu(B)) }, UndersideSlot, -outward);
+            x.Face(new List<Vector3> { x.P(-A, -B, yu(-B)), x.P(A, -B, yu(-B)), x.P(A, B, yu(B)), x.P(-A, B, yu(B)) }, UndersideSlot, -outward,
+                new List<Vector3> { x.P(-x.ia, -x.ib, yu(-x.ib)), x.P(x.ia, -x.ib, yu(-x.ib)), x.P(x.ia, x.ib, yu(x.ib)), x.P(-x.ia, x.ib, yu(x.ib)) });
+            float lo = yu(-x.ib) - x.drop, hi = yu(x.ib) - x.drop;
+            x.Face(new List<Vector3> { x.P(-x.ia, -x.ib, lo), x.P(x.ia, -x.ib, lo), x.P(x.ia, x.ib, hi), x.P(-x.ia, x.ib, hi) }, UndersideSlot, -outward);
             foreach (float side in new[] { 1f, -1f })
             {
                 float V = side * B;
                 x.Face(new List<Vector3> { x.P(-A, V, yu(V)), x.P(A, V, yu(V)), x.P(A, V, yu(V) + x.T), x.P(-A, V, yu(V) + x.T) }, EdgeSlot, x.Dir(0f, side));
+                float y = side > 0f ? hi : lo;
+                x.Step(x.P(-x.ia, side * x.ib, y), x.P(x.ia, side * x.ib, y), x.Dir(0f, side));
+                x.Step(x.P(side * x.ia, -x.ib, lo), x.P(side * x.ia, x.ib, hi), x.Dir(side, 0f));
                 float U = side * A;
                 x.Face(new List<Vector3> { x.P(U, -B, yu(-B)), x.P(U, B, yu(B)), x.P(U, B, yu(B) + x.T), x.P(U, -B, yu(-B) + x.T) }, EdgeSlot, x.Dir(side, 0f));
             }
