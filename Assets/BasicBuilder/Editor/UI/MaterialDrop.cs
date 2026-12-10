@@ -76,19 +76,19 @@ namespace BasicBuilder.EditorTools
             }
             if (map == null) return false;
             var ray = HandleUtility.GUIPointToWorldRay(mouse);
-            if (!Raycast(mf, ray, out int submesh, out int triangle)) return false;
+            if (!Raycast(mf, ray, out int submesh, out int triangle, out _)) return false;
             return map.Find(submesh, triangle, out owner, out field);
         }
 
         /// <summary>The nearest triangle of the mesh hit by the ray (Möller–Trumbore, in the mesh's space).</summary>
-        static bool Raycast(MeshFilter mf, Ray worldRay, out int submesh, out int triangle)
+        internal static bool Raycast(MeshFilter mf, Ray worldRay, out int submesh, out int triangle, out float best)
         {
             submesh = triangle = -1;
             var mesh = mf.sharedMesh;
             var t = mf.transform;
             Vector3 o = t.InverseTransformPoint(worldRay.origin), d = t.InverseTransformDirection(worldRay.direction);
             var v = mesh.vertices;
-            float best = float.MaxValue;
+            best = float.MaxValue;
             for (int s = 0; s < mesh.subMeshCount; s++)
             {
                 var tris = mesh.GetTriangles(s);

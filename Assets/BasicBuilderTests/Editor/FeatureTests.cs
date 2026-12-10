@@ -173,11 +173,11 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void SlopedRoofOnAnLShape_FallsBackToFlat_AndRoofOnWallSitsOnTop()
+        public void SlopedRoofWithoutSquareCorners_FallsBackToFlat_AndRoofOnWallSitsOnTop()
         {
             var spec = new RoofSpec
             {
-                outline = PlanOps.ToNodes(new[] { new PlanPoint(0, 0), new PlanPoint(4, 0), new PlanPoint(4, 2), new PlanPoint(2, 2), new PlanPoint(2, 4), new PlanPoint(0, 4) }, true),
+                outline = PlanOps.ToNodes(new[] { new PlanPoint(0, 0), new PlanPoint(4, 0), new PlanPoint(4, 2), new PlanPoint(2, 4), new PlanPoint(0, 4) }, true),
                 type = RoofType.Hip,
             };
             var res = RoofMesher.Build(new MeshBuilder(), spec);
@@ -189,6 +189,371 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(BuilderSystem.Describe(w).Top, roof.transform.localPosition.y, 1e-4f);
             Assert.AreEqual(RoofType.Gable, roof.type);
             AssertClosed(MeshOf(roof));
+        }
+
+        static readonly Dictionary<string, Vector2[]> Plans = new Dictionary<string, Vector2[]>
+        {
+            ["L"] = Corners(0, 0, 10, 0, 10, 4, 4, 4, 4, 9, 0, 9),
+            ["L, unequal wings"] = Corners(0, 0, 10, 0, 10, 5, 3, 5, 3, 9, 0, 9),
+            ["T"] = Corners(0, 0, 12, 0, 12, 4, 8, 4, 8, 9, 4, 9, 4, 4, 0, 4),
+            ["U"] = Corners(0, 0, 12, 0, 12, 8, 9, 8, 9, 4, 3, 4, 3, 8, 0, 8),
+            ["cross"] = Corners(4, 0, 8, 0, 8, 4, 12, 4, 12, 8, 8, 8, 8, 12, 4, 12, 4, 8, 0, 8, 0, 4, 4, 4),
+            ["bay"] = Corners(0, 0, 10, 0, 10, 6, 6, 6, 6, 6.5f, 4, 6.5f, 4, 6, 0, 6),
+        };
+
+        static Vector2[] Corners(params float[] xz)
+        {
+            var r = new Vector2[xz.Length / 2];
+            for (int i = 0; i < r.Length; i++) r[i] = new Vector2(xz[2 * i], xz[2 * i + 1]);
+            return r;
+        }
+
+        static RoofSpec Roof(string plan, RoofType type, float turn = 0f, float overhang = 0.3f)
+        {
+            var outline = new List<Node2>();
+            foreach (var p in Plans[plan]) outline.Add(new Node2(Polyline.Rotate(p, turn * Mathf.Deg2Rad), true));
+            return new RoofSpec { outline = outline, type = type, pitch = 45f, overhang = overhang };
+        }
+
+        [Test]
+        public void RoofOverWings_IsClosed(
+            [Values("L", "L, unequal wings", "T", "U", "cross", "bay")] string plan, [Values(RoofType.Hip, RoofType.Gable)] RoofType type,
+            [Values(0f, 33f)] float turn, [Values(0f, 0.3f)] float overhang)
+        {
+            var mb = new MeshBuilder();
+            var res = RoofMesher.Build(mb, Roof(plan, type, turn, overhang));
+            Assert.IsEmpty(res.warnings);
+            Assert.AreEqual(type, res.built);
+            AssertClosed(ToMesh(mb, created));
+        }
+
+        [Test]
+        public void RoofOverAnL_HasAHipOrAGable_AndAValley()
+        {
+            // how high the underside of the eaves' plane is over a point: 45 degrees, so as far as the point is in
+            float Height(RoofType type, float x, float z)
+            {
+                var mb = new MeshBuilder();
+                var spec = Roof("L", type);
+                RoofMesher.Build(mb, spec);
+                var go = new GameObject("Roof");
+                created.Add(go);
+                var mc = go.AddComponent<MeshCollider>();
+                mc.sharedMesh = ToMesh(mb, created);
+                Physics.SyncTransforms();
+                Assert.IsTrue(mc.Raycast(new Ray(new Vector3(x, 50f, z), Vector3.down), out var hit, 100f), $"a roof over {x}, {z}");
+                return hit.point.y - 0.15f / Mathf.Cos(45f * Mathf.Deg2Rad);
+            }
+            foreach (var type in new[] { RoofType.Hip, RoofType.Gable })
+            {
+                Assert.AreEqual(2f, Height(type, 6f, 2.0001f), 2e-3f, "the ridge of one wing");
+                Assert.AreEqual(2f, Height(type, 2.0001f, 6f), 2e-3f, "and of the other");
+                Assert.AreEqual(0.5f, Height(type, 3.5f, 3.5f), 2e-3f, "a valley from the inner corner");
+                Assert.AreEqual(0.5f, Height(type, 0.5f, 0.7f), 2e-3f, "a hip at the outer corner");
+            }
+            Assert.AreEqual(0.5f, Height(RoofType.Hip, 9.5f, 2.0001f), 2e-3f, "hip: the wing's end slopes");
+            Assert.AreEqual(2f, Height(RoofType.Gable, 9.5f, 2.0001f), 2e-3f, "gable: the ridge goes on to the wing's end");
+        }
+
+        BuilderRoof RoofOn(out BuilderWall w, RoofType type = RoofType.Gable)
+        {
+            w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(8, 0), new PlanPoint(8, 5), new PlanPoint(0, 5) }, true, Ground.transform, 0.2f);
+            var r = RoofOps.OnWall(w);
+            r.type = type;
+            BuilderSystem.Refresh(r, true);
+            return r;
+        }
+
+        /// <summary>The roof's own surface is hit straight down at a point of its plan.</summary>
+        static bool Covered(BuilderRoof r, float x, float z)
+        {
+            Physics.SyncTransforms();
+            return r.GetComponent<MeshCollider>().Raycast(new Ray(r.transform.TransformPoint(new Vector3(x, 50f, z)), Vector3.down), out _, 100f);
+        }
+
+        [Test]
+        public void RoofWindow_CutsTheRoof_AndLiesOnIt([Values(RoofType.Gable, RoofType.Hip, RoofType.Shed, RoofType.Flat)] RoofType type)
+        {
+            var r = RoofOn(out _, type);
+            Assert.IsTrue(Covered(r, 4f, 1.2f));
+            var w = RoofOps.AddWindow(r, new Vector2(4f, 1.2f));
+            Assert.IsEmpty(BuilderSystem.Warnings(r));
+            Assert.IsFalse(Covered(r, 4f, 1.2f), "open in the middle");
+            Assert.IsFalse(Covered(r, 4.35f, 1.2f), "and out to its sides");
+            Assert.IsTrue(Covered(r, 4.5f, 1.2f), "closed beside it");
+            AssertClosed(MeshOf(r));
+            AssertClosed(MeshOf(w));
+            float lean = Vector3.Angle(w.transform.forward, Vector3.up);
+            Assert.AreEqual(type == RoofType.Flat ? 0f : 30f, lean, 0.1f, "it leans like the roof");
+            // moved, its hole goes along and it settles on the roof there
+            w.transform.localPosition = new Vector3(2.5f, 9f, 1.2f);
+            BuilderSystem.RefreshAll();
+            Assert.IsTrue(Covered(r, 4f, 1.2f), "the old hole is closed");
+            Assert.IsFalse(Covered(r, 2.5f, 1.2f));
+            Assert.Less(w.transform.localPosition.y, 4f, "back on the roof");
+            // a window across the ridge is not cut
+            if (type != RoofType.Gable) return;
+            w.transform.localPosition = new Vector3(4f, 0f, 2.5f);
+            BuilderSystem.RefreshAll();
+            Assert.AreEqual(1, BuilderSystem.Warnings(r).Count);
+            Assert.IsTrue(Covered(r, 4f, 2.4f));
+        }
+
+        [Test]
+        public void RoofWindow_IsKeptByABake()
+        {
+            var r = RoofOn(out _);
+            var w = RoofOps.AddWindow(r, new Vector2(4f, 1.2f)).gameObject;
+            var c = RoofOps.AddChimney(r, new Vector2(2f, 3.2f)).gameObject;
+            BakeOps.Bake(new[] { b.gameObject }, new BakeOptions());
+            foreach (var go in new[] { w, c })
+            {
+                Assert.IsTrue(go.GetComponent<BuilderRoofWindow>() == null && go.GetComponent<BuilderChimney>() == null);
+                Assert.Greater(go.GetComponent<MeshFilter>().sharedMesh.vertexCount, 0);
+            }
+        }
+
+        [Test]
+        public void Ceiling_ClosesTheRoomOnTheWalls()
+        {
+            var r = RoofOn(out var w);
+            float Over(float x, float z)
+            {
+                Physics.SyncTransforms();
+                Assert.IsTrue(r.GetComponent<MeshCollider>().Raycast(new Ray(w.transform.TransformPoint(new Vector3(x, 1f, z)), Vector3.up), out var hit, 50f));
+                return hit.point.y - r.transform.position.y;
+            }
+            Assert.Greater(Over(4f, 2.4f), 1f, "open up to the ridge");
+            r.ceiling = true;
+            BuilderSystem.Refresh(r);
+            Assert.AreEqual(0f, Over(4f, 2.4f), 1e-3f);
+            Assert.AreEqual(0f, Over(0.15f, 0.15f), 1e-3f, "into the corners");
+            AssertClosed(MeshOf(r));
+        }
+
+        [Test]
+        public void Chimney_RisesOverTheRidge()
+        {
+            var r = RoofOn(out _);
+            var c = RoofOps.AddChimney(r, new Vector2(2f, 3.2f));
+            c.pots = 0;
+            foreach (float pitch in new[] { 30f, 50f })
+            {
+                r.pitch = pitch;
+                BuilderSystem.RefreshAll();
+                AssertClosed(MeshOf(c));
+                float ridge = MeshOf(r).bounds.max.y + r.transform.position.y, top = MeshOf(c).bounds.max.y + c.transform.position.y;
+                Assert.AreEqual(ridge + c.overRidge + 0.08f, top, 2e-3f, $"over the ridge and its cap, at {pitch}");
+                Assert.Less(MeshOf(c).bounds.min.y, 0f, "its foot is in the roof");
+                Assert.AreEqual(0f, Vector3.Angle(c.transform.up, Vector3.up), 1e-2f, "upright");
+            }
+        }
+
+        [Test]
+        public void RoofOnAWallThatHasOne_IsTheSameRoof()
+        {
+            var r = RoofOn(out var w);
+            Assert.AreSame(r, RoofOps.OnWall(w));
+            r.wall = null; // an older roof, not tied to its wall
+            Assert.AreSame(r, RoofOps.OnWall(w));
+        }
+
+        [Test]
+        public void SlabWithHolesSideBySide_IsClosed()
+        {
+            List<Node2> Box(float x0, float z0, float x1, float z1) => new List<Node2> { Node2.Hard(x0, z0), Node2.Hard(x1, z0), Node2.Hard(x1, z1), Node2.Hard(x0, z1) };
+            var mb = new MeshBuilder();
+            Shapes.Slab(mb, Box(0, 0, 8, 5), new List<List<Node2>> { Box(1, 1, 2, 2.5f), Box(4, 1.7f, 5, 3) }, 0f, 0.2f, 2, 0, 1);
+            AssertClosed(ToMesh(mb, created));
+        }
+
+        Material Mat(string name)
+        {
+            var m = new Material(Shader.Find("Standard") ?? Shader.Find("Universal Render Pipeline/Lit")) { name = name };
+            created.Add(m);
+            return m;
+        }
+
+        static string[] Materials(Component c)
+        {
+            var r = c.GetComponent<MeshRenderer>().sharedMaterials;
+            return System.Array.ConvertAll(r, m => m != null ? m.name : "none");
+        }
+
+        [Test]
+        public void Theme_ColoursWhatHasNoMaterialOfItsOwn()
+        {
+            var theme = ScriptableObject.CreateInstance<BuildingTheme>();
+            created.Add(theme);
+            theme.wallOutside = Mat("outside"); theme.wallInside = Mat("inside"); theme.floor = Mat("floor");
+            b.theme = theme;
+            var room = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(8, 0), new PlanPoint(8, 5), new PlanPoint(0, 5) }, true, Ground.transform, 0.2f);
+            var clockwise = PartOps.CreateWall(new[] { new PlanPoint(20, 0), new PlanPoint(20, 5), new PlanPoint(28, 5), new PlanPoint(28, 0) }, true, Ground.transform, 0.2f);
+            var partition = PartOps.CreateWall(new[] { new PlanPoint(4, 0.5f), new PlanPoint(4, 4) }, false, Ground.transform, 0.1f);
+            var mine = PartOps.CreateWall(new[] { new PlanPoint(40, 0), new PlanPoint(44, 0) }, false, Ground.transform, 0.1f);
+            mine.frontMaterial = Mat("mine");
+            BuilderSystem.RefreshAll();
+            Assert.AreEqual("outside", Materials(room)[0], "a room's front is out");
+            CollectionAssert.Contains(Materials(room), "inside");
+            Assert.AreEqual("inside", Materials(clockwise)[0], "drawn the other way round its front is in");
+            CollectionAssert.DoesNotContain(Materials(partition), "outside");
+            Assert.AreEqual("mine", Materials(mine)[0], "its own material stays");
+            theme.wallInside = Mat("new inside");
+            BuilderSystem.RefreshAll();
+            CollectionAssert.Contains(Materials(partition), "new inside", "changing the theme changes the parts");
+            Assert.AreEqual(1, ThemeOps.UseEverywhere(b));
+            BuilderSystem.RefreshAll();
+            Assert.AreEqual("new inside", Materials(mine)[0]);
+        }
+
+        /// <summary>The heights of the triangles of a submesh that shows this material.</summary>
+        static (float low, float high) Heights(Component c, string material)
+        {
+            var mesh = MeshOf(c);
+            int s = System.Array.IndexOf(Materials(c), material);
+            Assert.GreaterOrEqual(s, 0, material + " is on it");
+            float low = float.MaxValue, high = float.MinValue;
+            var v = mesh.vertices;
+            foreach (int i in mesh.GetTriangles(s)) { low = Mathf.Min(low, v[i].y); high = Mathf.Max(high, v[i].y); }
+            return (low, high);
+        }
+
+        [Test]
+        public void WallsLowerPart_EndsAtItsHeight()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(8, 0), new PlanPoint(8, 5), new PlanPoint(0, 5) }, true, Ground.transform, 0.2f);
+            w.frontMaterial = w.backMaterial = Mat("paint");
+            w.wainscotMaterial = Mat("tiles");
+            w.wainscotHeight = 1.2f;
+            var go = new GameObject("Window");
+            go.transform.SetParent(w.transform, false);
+            go.transform.localPosition = new Vector3(4f, 0.9f, 0f);
+            var o = go.AddComponent<BuilderOpening>();
+            o.width = 1.2f; o.height = 1.2f;
+            BuilderSystem.Refresh(w, true);
+            AssertClosed(MeshOf(w));
+            var (low, high) = Heights(w, "tiles");
+            Assert.AreEqual(0f, low, 1e-4f);
+            Assert.AreEqual(1.2f, high, 1e-4f);
+            Assert.Greater(Heights(w, "paint").high, 2f);
+        }
+
+        [Test]
+        public void PaintRoom_UpToAHeight_LeavesTheRest()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(8, 0), new PlanPoint(8, 5), new PlanPoint(0, 5) }, true, Ground.transform, 0.2f);
+            BuilderSystem.Refresh(w, true);
+            Assert.Greater(RoomOps.PaintRoom(Ground, new Vector2(4f, 2f), Mat("paint")), 0);
+            Assert.Greater(RoomOps.PaintRoom(Ground, new Vector2(4f, 2f), Mat("tiles"), 1f), 0);
+            BuilderSystem.Refresh(w, true);
+            Assert.AreEqual(1f, Heights(w, "tiles").high, 1e-4f);
+            Assert.Greater(Heights(w, "paint").high, 2f, "the paint over the tiles stays");
+            RoomOps.PaintRoom(Ground, new Vector2(4f, 2f), Mat("white"));
+            BuilderSystem.Refresh(w, true);
+            CollectionAssert.DoesNotContain(Materials(w), "tiles", "painted all the way, the tiles go");
+        }
+
+        [Test]
+        public void RoofDetails_AreClosed([Values(RoofType.Flat, RoofType.Shed, RoofType.Gable, RoofType.Hip)] RoofType type)
+        {
+            var r = RoofOn(out _, type);
+            int plain = MeshOf(r).triangles.Length;
+            r.gutters = r.ridgeTiles = true;
+            r.parapet = 0.5f;
+            BuilderSystem.Refresh(r);
+            AssertClosed(MeshOf(r));
+            Assert.Greater(MeshOf(r).triangles.Length, plain);
+            if (type == RoofType.Flat) Assert.AreEqual(r.thickness + 0.5f, MeshOf(r).bounds.max.y, 1e-3f, "the parapet's top");
+            else Assert.AreEqual(b.transform.position.y, r.transform.TransformPoint(MeshOf(r).bounds.min).y, 1e-3f, "the downpipes reach the ground");
+        }
+
+        [Test]
+        public void DoorLeaf_HasItsDesign([Values(LeafDesign.Plain, LeafDesign.Panels, LeafDesign.Glazed)] LeafDesign design)
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(6, 0) }, false, Ground.transform, 0.2f);
+            var go = new GameObject("Door");
+            go.transform.SetParent(w.transform, false);
+            go.transform.localPosition = new Vector3(3f, 0f, 0f);
+            var o = go.AddComponent<BuilderOpening>();
+            o.kind = OpeningKind.Door; o.width = 1f; o.height = 2.1f;
+            BuilderSystem.Refresh(w, true);
+            var m = OpeningOps.AddModel(o);
+            m.leafDesign = design;
+            m.handle = true;
+            m.glassMaterial = Mat("glass"); m.handleMaterial = Mat("handle"); m.leafMaterial = Mat("leaf");
+            BuilderSystem.Refresh(m, true);
+            var leaf = m.GetComponent<BuilderDoor>().leaves[0];
+            AssertClosed(leaf.GetComponent<MeshFilter>().sharedMesh);
+            CollectionAssert.AreEqual(design == LeafDesign.Glazed ? new[] { "glass", "leaf", "handle" } : new[] { "leaf", "handle" }, Materials(leaf));
+            Assert.AreEqual(leaf.GetComponent<MeshFilter>().sharedMesh.subMeshCount, Materials(leaf).Length);
+            Assert.AreEqual(m.leafThickness, leaf.GetComponent<BoxCollider>().size.z, 1e-4f, "its collider is the leaf alone, not the handles");
+            // and when the leaf is part of the model
+            m.openable = false;
+            BuilderSystem.Refresh(m);
+            AssertClosed(MeshOf(m));
+            CollectionAssert.Contains(Materials(m), "handle");
+        }
+
+        [Test]
+        public void WindowExtras_AreClosed_AndOutsideTheWall()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(6, 0) }, false, Ground.transform, 0.3f);
+            var go = new GameObject("Window");
+            go.transform.SetParent(w.transform, false);
+            go.transform.localPosition = new Vector3(3f, 0.9f, 0f);
+            var o = go.AddComponent<BuilderOpening>();
+            o.width = 1.2f; o.height = 1.4f;
+            BuilderSystem.Refresh(w, true);
+            var m = OpeningOps.AddModel(o);
+            m.frameMaterial = Mat("frame");
+            m.shutters = m.flowerBox = true;
+            m.shutterMaterial = Mat("shutter");
+            m.sashAngle = 60f;
+            BuilderSystem.Refresh(m, true);
+            AssertClosed(MeshOf(m));
+            var mesh = MeshOf(m);
+            foreach (int i in mesh.GetTriangles(System.Array.IndexOf(Materials(m), "shutter")))
+                Assert.GreaterOrEqual(mesh.vertices[i].z, 0.15f - 1e-4f, "on the wall's outer face");
+        }
+
+        [Test]
+        public void RailingDetails_AreClosed([Values(PostCap.Flat, PostCap.Pyramid, PostCap.Ball)] PostCap cap)
+        {
+            var r = RailingOps.Create(new[] { new PlanPoint(0, 0), new PlanPoint(3, 0), new PlanPoint(3, 2) }, false, Ground.transform, Vector3.zero);
+            float before = MeshOf(r).bounds.max.y;
+            r.postCap = cap;
+            r.turnedBalusters = true;
+            BuilderSystem.Refresh(r);
+            AssertClosed(MeshOf(r));
+            Assert.Greater(MeshOf(r).bounds.max.y, before + 0.03f, "the caps rise over the handrail");
+        }
+
+        [Test]
+        public void RoofFollowsItsWall()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(8, 0), new PlanPoint(8, 5), new PlanPoint(0, 5) }, true, Ground.transform, 0.2f);
+            var roof = RoofOps.OnWall(w);
+            Assert.AreSame(w, roof.Wall);
+            // an L, thicker, moved and on a higher level
+            w.points = new List<PlanPoint> { new PlanPoint(0, 0), new PlanPoint(8, 0), new PlanPoint(8, 5), new PlanPoint(4, 5), new PlanPoint(4, 9), new PlanPoint(0, 9) };
+            w.thickness = 0.3f;
+            w.transform.localPosition = new Vector3(2f, 0f, 1f);
+            Ground.height += 0.5f;
+            BuilderSystem.RefreshAll();
+            Assert.AreEqual(6, roof.points.Count);
+            Assert.AreEqual(0.3f, roof.gableThickness, 1e-5f);
+            Assert.IsEmpty(BuilderSystem.Warnings(roof), "an L slopes too");
+            float left = float.MaxValue;
+            foreach (var p in roof.points) left = Mathf.Min(left, p.position.x);
+            Assert.AreEqual(-0.15f, left, 1e-4f, "out to the outer face");
+            Assert.AreEqual(w.transform.TransformPoint(Vector3.up * BuilderSystem.Describe(w).Top).y, roof.transform.position.y, 1e-4f);
+            Assert.AreEqual(2f, roof.transform.localPosition.x, 1e-4f);
+            // set free it stays
+            roof.wall = null;
+            w.thickness = 0.5f;
+            BuilderSystem.RefreshAll();
+            Assert.AreEqual(0.3f, roof.gableThickness, 1e-5f);
+            Assert.AreSame(w, RoofOps.WallUnder(roof), "and finds its wall again");
         }
 
         // ------------------------------------------------------------------ mouldings

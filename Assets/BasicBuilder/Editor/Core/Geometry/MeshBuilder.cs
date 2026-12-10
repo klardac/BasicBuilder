@@ -63,6 +63,16 @@ namespace BasicBuilder.EditorTools
             return positions.Count - 1;
         }
 
+        /// <summary>Turns the vertices added from the given one on about a pivot, then moves them.</summary>
+        public void Move(int from, Vector3 pivot, Quaternion turn, Vector3 by)
+        {
+            for (int i = from; i < positions.Count; i++)
+            {
+                positions[i] = pivot + turn * (positions[i] - pivot) + by;
+                normals[i] = turn * normals[i];
+            }
+        }
+
         List<int> Sub(int submesh)
         {
             if (submesh < 0) throw new ArgumentOutOfRangeException(nameof(submesh));

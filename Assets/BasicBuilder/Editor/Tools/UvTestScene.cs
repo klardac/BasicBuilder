@@ -7,7 +7,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Builds a scene that shows the mesh and UV core on two levels: an L wall with a rounded and a sharp corner,
+    /// Builds the sample scene: a finished house (<see cref="SampleHouse"/>) and, beside it, the UV test building, which shows the mesh and UV core on two levels: an L wall with a rounded and a sharp corner,
     /// a slab with a half-round end, round, square and octagonal columns, U and L stairs with railings, a railing along the slab's round end, and a room on the first floor. The test
     /// textures carry an "F" so mirrored or turned UVs are easy to spot.
     /// </summary>
@@ -17,12 +17,30 @@ namespace BasicBuilder.EditorTools
 
         public static void Create()
         {
+            if (!Library.Installed && !EditorUtility.DisplayDialog("Sample Scene",
+                    "The sample house uses the library's materials, windows and doors. Install the library first (about half a minute)?", "Install", "Cancel")) return;
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            var building = Build(Folder);
-            EditorSceneManager.SaveScene(building.gameObject.scene, Folder + "/BasicBuilderUVTest.unity");
-            Selection.activeGameObject = building.gameObject;
-            Debug.Log("[Basic Builder] UV test scene created in " + Folder +
-                      ". Swap in your own textures, or turn on Tools > Basic Builder > Texel Density Checker.");
+            if (!Library.Installed) Library.Install();
+            Build(Folder).transform.position = new Vector3(28f, 0f, 0f);
+            var house = SampleHouse.Build();
+
+            var lawn = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            lawn.name = "Ground";
+            lawn.transform.position = new Vector3(15f, -0.01f, 5f);
+            lawn.transform.localScale = Vector3.one * 10f;
+            var grass = Mat(Folder, "Ground", null);
+            foreach (var p in new[] { "_BaseColor", "_Color" }) if (grass.HasProperty(p)) grass.SetColor(p, new Color(0.36f, 0.42f, 0.28f));
+            foreach (var p in new[] { "_Smoothness", "_Glossiness" }) if (grass.HasProperty(p)) grass.SetFloat(p, 0.05f);
+            lawn.GetComponent<MeshRenderer>().sharedMaterial = grass;
+
+            // the house in view, in the game and in the editor
+            Vector3 eye = new Vector3(-7f, 7f, -11f), centre = new Vector3(4.5f, 3f, 4f);
+            if (Camera.main != null) Camera.main.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(centre - eye));
+            if (SceneView.lastActiveSceneView != null) SceneView.lastActiveSceneView.LookAt(centre, Quaternion.LookRotation(centre - eye), 9f);
+
+            EditorSceneManager.SaveScene(house.gameObject.scene, Folder + "/BasicBuilderSample.unity");
+            Selection.activeGameObject = house.gameObject;
+            Debug.Log("[Basic Builder] Sample scene created in " + Folder + ": a finished house and, beside it, one of every part.");
         }
 
         internal static Building Build(string folder)

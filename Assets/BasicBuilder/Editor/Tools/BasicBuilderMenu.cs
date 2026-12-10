@@ -235,7 +235,7 @@ namespace BasicBuilder.EditorTools
             return true;
         }
 
-        [MenuItem(Root + "Create UV Test Scene", false, 60)]
+        [MenuItem(Root + "Create Sample Scene", false, 60)]
         static void CreateTestScene() => UvTestScene.Create();
 
         [MenuItem(Root + "Styles", false, 45)]

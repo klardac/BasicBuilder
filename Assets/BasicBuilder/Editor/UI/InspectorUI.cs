@@ -173,6 +173,7 @@ namespace BasicBuilder.EditorTools
                 {
                     bool on = !p.hasMultipleDifferentValues && p.enumValueIndex == i;
                     var style = icons.Length == 1 ? EditorStyles.miniButton : i == 0 ? EditorStyles.miniButtonLeft : i == icons.Length - 1 ? EditorStyles.miniButtonRight : EditorStyles.miniButtonMid;
+                    style = Tall(style);
                     var r = GUILayoutUtility.GetRect(new GUIContent(icons[i].label), style, GUILayout.Height(40), GUILayout.MinWidth(40));
                     if (GUI.Toggle(r, on, new GUIContent("", icons[i].label + (string.IsNullOrEmpty(p.tooltip) ? "" : "\n\n" + p.tooltip)), style) && !on) p.enumValueIndex = i;
                     if (Event.current.type == EventType.Repaint)
@@ -182,6 +183,15 @@ namespace BasicBuilder.EditorTools
                     }
                 }
             }
+        }
+
+        static readonly Dictionary<GUIStyle, GUIStyle> tall = new Dictionary<GUIStyle, GUIStyle>();
+
+        /// <summary>A mini button as high as its rect (the style's own height is fixed, and a drawing hangs out of it).</summary>
+        static GUIStyle Tall(GUIStyle style)
+        {
+            if (!tall.TryGetValue(style, out var t)) tall[style] = t = new GUIStyle(style) { fixedHeight = 0f };
+            return t;
         }
 
         /// <summary>Lines from a unit square (y up) drawn into a GUI rect.</summary>

@@ -67,6 +67,8 @@ namespace BasicBuilder.EditorTools
             foreach (var w in stage.FindComponentsOfType<BuilderWall>()) Add(w, BuilderSystem.Warnings(w));
             foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) Add(f, BuilderSystem.Warnings(f));
             foreach (var r in stage.FindComponentsOfType<BuilderRoof>()) Add(r, BuilderSystem.Warnings(r));
+            foreach (var w in stage.FindComponentsOfType<BuilderRoofWindow>()) Add(w, BuilderSystem.Warnings(w));
+            foreach (var c in stage.FindComponentsOfType<BuilderChimney>()) Add(c, BuilderSystem.Warnings(c));
             foreach (var st in stage.FindComponentsOfType<BuilderStairs>())
             {
                 if (!st.modules.Exists(m => m.kind == StairModuleKind.Flight)) { list.Add(new Problem { part = st, message = "Stairs need at least one flight." }); continue; }

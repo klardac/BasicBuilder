@@ -35,7 +35,7 @@ namespace BasicBuilder.EditorTools
                 ("Bake...", BakeWindow.Open));
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Shortcuts: Alt+Shift+W walls, F floor, R railing, O openings, C columns, S styles (Edit > Shortcuts > Basic Builder).", EditorStyles.wordWrappedMiniLabel);
-            if (GUILayout.Button(new GUIContent("Open the UV Test Scene (an example of every part)", "Builds a scene with one of every part, textured, to see what Basic Builder makes."))) UvTestScene.Create();
+            if (GUILayout.Button(new GUIContent("Create The Sample Scene (a finished house)", "Builds a scene with a finished house and, beside it, one of every part, to see what Basic Builder makes."))) UvTestScene.Create();
             EditorGUILayout.EndScrollView();
         }
 

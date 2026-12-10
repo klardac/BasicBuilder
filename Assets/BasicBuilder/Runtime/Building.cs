@@ -17,9 +17,13 @@ namespace BasicBuilder
         [SerializeField, Min(0f), Tooltip("Slab thickness of new levels (m).")]
         internal float defaultSlabThickness = 0.2f;
 
+        [SerializeField, Tooltip("Materials for the whole building: a part uses them wherever it has none of its own.")]
+        internal BuildingTheme theme;
+
         [SerializeField, Tooltip("The level new parts are drawn on.")]
         internal BuildingLevel activeLevel;
 
+        public BuildingTheme Theme => theme;
         public float DefaultLevelHeight => defaultLevelHeight;
         public float DefaultSlabThickness => defaultSlabThickness;
 

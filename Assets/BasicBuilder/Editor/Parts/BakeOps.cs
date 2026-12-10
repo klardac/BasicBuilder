@@ -184,7 +184,7 @@ namespace BasicBuilder.EditorTools
                         if (c.name.StartsWith(BuilderSystem.LeafName) && c.TryGetComponent<MeshFilter>(out var lf) && lf.sharedMesh != null)
                             lf.sharedMesh.name = lf.sharedMesh.name.Replace("Builder ", "Baked ");
                 // see-through or thin: never an occluder
-                if (p is BuilderRailing || p is BuilderOpeningModel) thin.Add(p.gameObject);
+                if (p is BuilderRailing || p is BuilderOpeningModel || p is BuilderRoofWindow) thin.Add(p.gameObject);
                 baked.Add(p.gameObject);
                 Object.DestroyImmediate(p);
             }

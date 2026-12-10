@@ -142,9 +142,9 @@ namespace BasicBuilder.EditorTools
         /// <summary>
         /// Gives every wall face around the room containing <paramref name="inRoom"/> (level plan) the material, as
         /// material zones exactly as long as the room (a face shared with the next room keeps its other part). One undo
-        /// step. Returns how many faces were painted.
+        /// step; up to a height, or (0) all the way. Returns how many faces were painted.
         /// </summary>
-        public static int PaintRoom(BuildingLevel level, Vector2 inRoom, Material material)
+        public static int PaintRoom(BuildingLevel level, Vector2 inRoom, Material material, float height = 0f)
         {
             var room = FindRooms(level).Where(r => Shapes.PointInPolygon(inRoom, r)).OrderBy(r => Mathf.Abs(Area(r))).FirstOrDefault(); // the innermost room around the point
             if (room == null) return 0;
@@ -180,8 +180,8 @@ namespace BasicBuilder.EditorTools
                         if (b - a < 0.01f) continue;
                         if (painted == 0) Undo.IncrementCurrentGroup();
                         Undo.RecordObject(w, "Paint Room");
-                        w.zones.RemoveAll(z => z.back == (side < 0) && z.from < b && z.to > a && z.from >= a - 1e-3f && z.to <= b + 1e-3f);
-                        w.zones.Add(new MaterialZone { back = side < 0, from = a, to = b, material = material });
+                        w.zones.RemoveAll(z => z.back == (side < 0) && z.from < b && z.to > a && z.from >= a - 1e-3f && z.to <= b + 1e-3f && (height <= 0f || z.height > 0f));
+                        w.zones.Add(new MaterialZone { back = side < 0, from = a, to = b, height = height, material = material });
                         painted++;
                     }
                 }

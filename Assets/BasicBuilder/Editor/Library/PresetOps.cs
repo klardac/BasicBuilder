@@ -14,7 +14,7 @@ namespace BasicBuilder.EditorTools
     internal static class PresetOps
     {
         public const string Folder = "Assets/BasicBuilderStyles/Presets";
-        static readonly string[] Kept = { "points", "zones", "signature", "original", "stairs", "m_Script", "m_Enabled", "m_GameObject", "m_EditorHideFlags", "m_Name" };
+        static readonly string[] Kept = { "points", "zones", "signature", "original", "stairs", "wall", "m_Script", "m_Enabled", "m_GameObject", "m_EditorHideFlags", "m_Name" };
 
         static bool Copied(string path) => !Kept.Any(k => path == k || path.StartsWith(k + ".") || path.StartsWith(k + ".Array"));
 

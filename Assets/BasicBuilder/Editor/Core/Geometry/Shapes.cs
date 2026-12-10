@@ -193,7 +193,7 @@ namespace BasicBuilder.EditorTools
                 kept.Add(h);
             }
             // holes laid out like a wall's openings (rings of quads, rectangles around them) where they can be
-            bool grid = SlabGrid.TryBuild(loop, kept, out var gridLoop, out var faces);
+            bool grid = SlabGrid.TryBuild(loop, kept, out var gridLoop, out var faces) && Sealed(faces, gridLoop, kept);
             Sides(mb, grid ? gridLoop : loop, bottom, top, sideSubmesh);
             var holeTop = new List<IReadOnlyList<Vector3>>();
             var holeBottom = new List<IReadOnlyList<Vector3>>();
@@ -220,6 +220,31 @@ namespace BasicBuilder.EditorTools
             var bottomLoop = loop.ConvertAll(n => new Vector3(n.p.x, bottom, n.p.y));
             PlanarFill.Add(mb, topLoop, Vector3.up, UvFrame.Planar(Vector3.up), topSubmesh, holeTop);
             PlanarFill.Add(mb, bottomLoop, Vector3.down, UvFrame.Planar(Vector3.down), bottomSubmesh, holeBottom);
+        }
+
+        /// <summary>The faces meet edge to edge, each other and the outlines: no corner of one lies along the side of another.</summary>
+        static bool Sealed(IEnumerable<List<Vector2>> faces, List<Node2> outline, List<List<Node2>> holes)
+        {
+            var edges = new Dictionary<(Vector2Int, Vector2Int), int>();
+            void Add(List<Vector2> loop, bool ccw)
+            {
+                float area = 0f;
+                for (int i = 0; i < loop.Count; i++) area += Polyline.Cross(loop[i], loop[(i + 1) % loop.Count]);
+                for (int i = 0; i < loop.Count; i++)
+                {
+                    Vector2Int a = Vector2Int.RoundToInt(loop[i] * 10000f), b = Vector2Int.RoundToInt(loop[(i + 1) % loop.Count] * 10000f);
+                    if (area > 0f != ccw) (a, b) = (b, a);
+                    if (a == b) continue;
+                    edges.TryGetValue((a, b), out int n);
+                    edges[(a, b)] = n + 1;
+                }
+            }
+            foreach (var f in faces) Add(f, true);
+            Add(outline.ConvertAll(n => n.p), false);
+            foreach (var h in holes) Add(h.ConvertAll(n => n.p), true);
+            foreach (var e in edges)
+                if (!edges.TryGetValue((e.Key.Item2, e.Key.Item1), out int back) || back != e.Value) return false;
+            return true;
         }
 
         /// <summary>Every point of <paramref name="a"/> inside <paramref name="b"/> (any = true: at least one).</summary>

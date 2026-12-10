@@ -2,6 +2,31 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.12.0] - 2026-12-10
+
+### Added
+- Gable and hip roofs over any outline with square corners (L, T, U...), with valleys, and gables on the wings' ends.
+- A roof follows its wall: its outline, top and thickness. **Follow The Wall Under It** ties an older roof to its wall.
+- **Roof windows** that lie on the slope and cut their own hole, **chimneys** that rise over the ridge, and a flat
+  **Ceiling** under a sloped roof: in the roof's inspector, or right click the roof.
+- **Building themes:** one asset with a whole building's materials; parts without their own use it. Brick, Modern and Rustic
+  come with the library.
+- Walls: a **Lower Part** with its own material and height (tiles, panelling, a stone base); material zones and Paint The
+  Room's Walls can stop at a height.
+- Doors: panelled and glazed leaves, handles. Windows: shutters, flower boxes, sashes turned open.
+- Roofs: gutters with downpipes, ridge tiles, parapets. Railings: post caps, turned balusters.
+- Library: Shuttered Window, Glazed Door; its doors have panels and handles.
+- **Create Sample Scene** (was Create UV Test Scene): a finished two-storey house beside the test building.
+- The guide in English; the Turkish one is README.tr.md.
+
+### Changed
+- The drawing panel is as high as what is in it: its help was cut off.
+
+### Fixed
+- The drawings of icon buttons hung out of their buttons.
+- Roof on a wall that has one put a second roof on it: it selects the first now.
+- A floor with several holes side by side could have hairline cracks between its faces.
+
 ## [2.11.2] - 2026-12-10
 
 ### Changed

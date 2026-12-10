@@ -23,6 +23,17 @@ namespace BasicBuilder
         Double = 2,
     }
 
+    /// <summary>What a door's leaf looks like.</summary>
+    public enum LeafDesign
+    {
+        /// <summary>A flat board.</summary>
+        Plain = 0,
+        /// <summary>Raised panels on both faces.</summary>
+        Panels = 1,
+        /// <summary>Glass in its upper half, a panel in its lower half.</summary>
+        Glazed = 2,
+    }
+
     /// <summary>
     /// A window or door model generated for the <see cref="BuilderOpening"/> on the same object: a frame that follows
     /// the hole (rectangle, arch or circle), glazing bars and glass, or a door leaf. No model prefab is needed; the
@@ -58,6 +69,24 @@ namespace BasicBuilder
         [SerializeField, Min(0.01f), Tooltip("Door leaf thickness (m).")]
         internal float leafThickness = 0.045f;
 
+        [SerializeField, Tooltip("Plain: a flat board. Panels: raised panels on both faces. Glazed: glass in the upper half.")]
+        internal LeafDesign leafDesign = LeafDesign.Plain;
+
+        [SerializeField, Range(1, 6), Tooltip("Panels on the leaf.")]
+        internal int leafPanels = 2;
+
+        [SerializeField, Tooltip("A lever handle on both faces of the leaf.")]
+        internal bool handle;
+
+        [SerializeField, Range(0f, 120f), Tooltip("Turns the window's sash open (degrees): two wings when there are two or more panes across, else one. Rectangular windows only.")]
+        internal float sashAngle;
+
+        [SerializeField, Tooltip("Louvred shutters, folded back on the wall on both sides of the window. Not on round ones.")]
+        internal bool shutters;
+
+        [SerializeField, Tooltip("A flower box under the window.")]
+        internal bool flowerBox;
+
         [SerializeField, Tooltip("Material of the frame and the bars.")] internal Material frameMaterial;
 
         [SerializeField, Tooltip("Glass. Empty = a transparent-looking default is not made: the frame material is used.")]
@@ -65,6 +94,12 @@ namespace BasicBuilder
 
         [SerializeField, Tooltip("Door leaf. Empty = frame material.")]
         internal Material leafMaterial;
+
+        [SerializeField, Tooltip("Door handle. Empty = frame material.")]
+        internal Material handleMaterial;
+
+        [SerializeField, Tooltip("Shutters and flower box. Empty = leaf material.")]
+        internal Material shutterMaterial;
 
         [SerializeField, Tooltip("Doors: the leaf is a part of its own that swings on its hinges; a Door component opens and closes it in Play mode. Off: the leaf is part of the model's mesh.")]
         internal bool openable = true;

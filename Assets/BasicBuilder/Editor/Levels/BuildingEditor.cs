@@ -15,9 +15,15 @@ namespace BasicBuilder.EditorTools
             var lv = b.GetLevels();
             InspectorUI.Header("Building", $"{lv.Count} level(s) · {Units.Length(lv.Sum(x => x.height))} high · active: {(b.ActiveLevel != null ? b.ActiveLevel.name : "none")}", null, "Building");
             serializedObject.Update();
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultLevelHeight"), InspectorUI.Tip(serializedObject.FindProperty("defaultLevelHeight"), "New Level Height (m)"));
-            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultSlabThickness"), InspectorUI.Tip(serializedObject.FindProperty("defaultSlabThickness"), "New Slab Thickness (m)"));
-            serializedObject.ApplyModifiedProperties();
+            var theme = serializedObject.FindProperty("theme");
+            EditorGUILayout.PropertyField(theme, InspectorUI.Tip(theme, "Theme"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultLevelHeight"), InspectorUI.Tip(serializedObject.FindProperty("defaultLevelHeight"), "New Level (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultSlabThickness"), InspectorUI.Tip(serializedObject.FindProperty("defaultSlabThickness"), "New Slab (m)"));
+            if (serializedObject.ApplyModifiedProperties()) BuilderSystem.MarkDirty();
+            if (b.theme != null && targets.Length == 1 &&
+                GUILayout.Button(new GUIContent("Use The Theme Everywhere", "Parts keep the materials you gave them by hand. This takes those off wherever the theme has one, so the whole building follows the theme.")) &&
+                EditorUtility.DisplayDialog("Use The Theme Everywhere", $"Take the materials given by hand off every part of {b.name}, wherever the theme has one? Ctrl+Z brings them back.", "Use The Theme", "Cancel"))
+                ThemeOps.UseEverywhere(b);
 
             if (targets.Length > 1) return;
 

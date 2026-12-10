@@ -52,6 +52,7 @@ namespace BasicBuilder.EditorTools
         internal static readonly System.Type[] PartTypes =
         {
             typeof(BuilderWall), typeof(BuilderFloor), typeof(BuilderColumn), typeof(BuilderStairs), typeof(BuilderRailing), typeof(BuilderRoof),
+            typeof(BuilderRoofWindow), typeof(BuilderChimney),
             typeof(BuilderMoulding), typeof(BuilderOpeningModel), typeof(BuilderSpiralStairs), typeof(BuilderCutTarget),
         };
 
@@ -63,6 +64,8 @@ namespace BasicBuilder.EditorTools
             BuilderStairs st => Refresh(st, force),
             BuilderRailing rl => Refresh(rl, force),
             BuilderRoof rf => Refresh(rf, force),
+            BuilderRoofWindow rw => Refresh(rw, force),
+            BuilderChimney ch => Refresh(ch, force),
             BuilderMoulding md => Refresh(md, force),
             BuilderOpeningModel om => Refresh(om, force),
             BuilderSpiralStairs sp => Refresh(sp, force),
@@ -214,8 +217,12 @@ namespace BasicBuilder.EditorTools
             {
                 var z = w.zones[zi];
                 int? zs = SlotOf(z.material, w, $"zones.Array.data[{zi}].material");
-                if (zs.HasValue && z.to > z.from) info.spec.zones.Add((z.back ? -1 : 1, z.from, z.to, zs.Value));
+                if (zs.HasValue && z.to > z.from) info.spec.zones.Add((z.back ? -1 : 1, z.from, z.to, z.height > 0f ? info.Bottom + z.height : float.MaxValue, zs.Value));
             }
+            if (SlotOf(w.wainscotMaterial, w, "wainscotMaterial") is int low)
+                foreach (int side in new[] { 1, -1 })
+                    if (w.wainscotSides == MouldingSides.Both || w.wainscotSides == MouldingSides.Front == side > 0)
+                        info.spec.zones.Add((side, 0f, float.MaxValue, info.Bottom + w.wainscotHeight, low));
             foreach (var o in info.openings)
             {
                 var os = OpeningSpecOf(o, w, info);
@@ -223,7 +230,7 @@ namespace BasicBuilder.EditorTools
                 if (o.trim || o.sill)
                 {
                     // a trim always has a slot of its own, so a material dropped on it lands on the trim
-                    mats.Add(o.trimMaterial != null ? o.trimMaterial : mats[os.jambSlot ?? WallMesher.SlotJamb]);
+                    mats.Add(ThemeOps.Pick(o, "trimMaterial", o.trimMaterial, mats[os.jambSlot ?? WallMesher.SlotJamb]));
                     wallFields.Add((o, "trimMaterial"));
                     os.trimSlot = mats.Count - 1;
                 }
@@ -275,20 +282,20 @@ namespace BasicBuilder.EditorTools
 
         static Material[] WallMaterials(BuilderWall w)
         {
-            var front = w.frontMaterial != null ? w.frontMaterial : DefaultMaterial(BuilderSettings.instance.wallMaterial);
+            var front = ThemeOps.Pick(w, "frontMaterial", w.frontMaterial, DefaultMaterial(BuilderSettings.instance.wallMaterial));
             return new[]
             {
                 front,
-                w.backMaterial != null ? w.backMaterial : front,
-                w.edgeMaterial != null ? w.edgeMaterial : front,
-                w.jambMaterial != null ? w.jambMaterial : front,
+                ThemeOps.Pick(w, "backMaterial", w.backMaterial, front),
+                ThemeOps.Pick(w, "edgeMaterial", w.edgeMaterial, front),
+                ThemeOps.Pick(w, "jambMaterial", w.jambMaterial, front),
             };
         }
 
         public const string CollidersName = SimpleColliders.Name;
 
         /// <summary>Bumped when the meshes change for the same settings (a UV fix): parts made before rebuild once.</summary>
-        const string GeometryVersion = "g4";
+        const string GeometryVersion = "g5";
 
         /// <summary>Boxes know nothing of a free-form cut: a part with one gets its mesh as the collider instead.</summary>
         static PartCollider WithCuts(PartCollider collider, List<BuilderBooleanCutter> booleans) =>
@@ -434,7 +441,7 @@ namespace BasicBuilder.EditorTools
                 Add(sb, a.x, a.y, b.x, b.y, sc.x, sc.y, ec.x, ec.y);
             }
             foreach (var hub in spec.hubs) { sb.Append('U'); foreach (var q in hub) Add(sb, q.x, q.y); }
-            foreach (var z in spec.zones) Add(sb, z.side, z.s0, z.s1, z.slot);
+            foreach (var z in spec.zones) Add(sb, z.side, z.s0, z.s1, z.top, z.slot);
             foreach (var o in spec.openings)
                 Add(sb, o.s0, o.s1, o.v0, o.v1, (int)o.kind, (int)o.shape, o.rise, o.quarterSegments, o.nicheDepth, o.back ? 1 : 0,
                     o.jambSlot ?? -1, o.trim ? 1 : 0, (int)o.trimSides, o.trimWidth, o.trimDepth, o.trimSlot ?? -1,
@@ -457,8 +464,8 @@ namespace BasicBuilder.EditorTools
             if (f == null || f.points.Count < 3) return false;
             var collider = SimpleColliders.Resolve(ref f.colliderType, f.generateCollider, false);
             var s = BuilderSettings.instance;
-            var top = f.topMaterial != null ? f.topMaterial : DefaultMaterial(s.floorMaterial);
-            var mats = new[] { top, f.bottomMaterial != null ? f.bottomMaterial : top, f.edgeMaterial != null ? f.edgeMaterial : top };
+            var top = ThemeOps.Pick(f, "topMaterial", f.topMaterial, DefaultMaterial(s.floorMaterial));
+            var mats = new[] { top, ThemeOps.Pick(f, "bottomMaterial", f.bottomMaterial, top), ThemeOps.Pick(f, "edgeMaterial", f.edgeMaterial, top) };
             float thick = FloorThickness(f);
             var holes = FloorHoles.Collect(f, thick, out var cutters, out var booleans);
             var sb = new StringBuilder("F");
@@ -526,7 +533,7 @@ namespace BasicBuilder.EditorTools
             if (c == null) return false;
             var collider = SimpleColliders.Resolve(ref c.colliderType, c.generateCollider, false);
             var spec = Describe(c);
-            var shaft = c.material != null ? c.material : DefaultMaterial(BuilderSettings.instance.wallMaterial);
+            var shaft = ThemeOps.Pick(c, "material", c.material, DefaultMaterial(BuilderSettings.instance.wallMaterial));
             var trim = c.trimMaterial != null ? c.trimMaterial : shaft;
             var mats = new[] { shaft, trim, c.capMaterial != null ? c.capMaterial : trim };
             var sb = new StringBuilder("C");
@@ -582,7 +589,7 @@ namespace BasicBuilder.EditorTools
             if (st == null) return false;
             if (!st.modules.Exists(m => m.kind == StairModuleKind.Flight)) return false;
             var spec = Describe(st);
-            var step = st.stepMaterial != null ? st.stepMaterial : DefaultMaterial(BuilderSettings.instance.floorMaterial);
+            var step = ThemeOps.Pick(st, "stepMaterial", st.stepMaterial, DefaultMaterial(BuilderSettings.instance.floorMaterial));
             var side = st.sideMaterial != null ? st.sideMaterial : step;
             var mats = new[] { step, side, st.undersideMaterial != null ? st.undersideMaterial : side };
             var sb = new StringBuilder("S");
@@ -639,6 +646,8 @@ namespace BasicBuilder.EditorTools
                 balusterGap = Mathf.Max(0.03f, rl.balusterGap),
                 panelThickness = Mathf.Max(0.005f, rl.panelThickness),
                 barCount = Mathf.Max(1, rl.barCount),
+                postCap = rl.postCap,
+                turned = rl.turnedBalusters,
             };
             if (rl.stairs != null)
             {
@@ -664,14 +673,14 @@ namespace BasicBuilder.EditorTools
             var collider = SimpleColliders.Resolve(ref rl.colliderType, rl.generateCollider, false);
             var spec = Describe(rl);
             if (spec.path.Count < 2) return false;
-            var rail = rl.railMaterial != null ? rl.railMaterial : DefaultMaterial(BuilderSettings.instance.wallMaterial);
+            var rail = ThemeOps.Pick(rl, "railMaterial", rl.railMaterial, DefaultMaterial(BuilderSettings.instance.wallMaterial));
             var post = rl.postMaterial != null ? rl.postMaterial : rail;
             var mats = new[] { rail, post, rl.infillMaterial != null ? rl.infillMaterial : post };
             var sb = new StringBuilder("R");
             foreach (var n in spec.path) Add(sb, n.p.x, n.p.y, n.p.z, n.hard ? 1 : 0, n.tangent.x, n.tangent.z, n.pitch ? 1 : 0, n.breakAfter ? 1 : 0);
             Add(sb, spec.closed ? 1 : 0, spec.height, (int)spec.railShape, spec.railWidth, spec.railHeight, spec.bottomRail ? 1 : 0,
                 spec.bottomRailHeight, spec.postSize, spec.postSpacing, (int)spec.infill, (int)spec.balusterShape, spec.balusterSize,
-                spec.balusterGap, spec.panelThickness, spec.barCount, spec.going, (int)collider);
+                spec.balusterGap, spec.panelThickness, spec.barCount, spec.going, (int)collider, (int)spec.postCap, spec.turned ? 1 : 0);
             AddCommon(sb, mats, rl);
             var booleans = Booleans(rl, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
@@ -691,32 +700,54 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ roofs
 
-        public static RoofSpec Describe(BuilderRoof r) => new RoofSpec
+        public static RoofSpec Describe(BuilderRoof r)
         {
-            outline = PlanOps.ToNodes(r.points, true),
-            type = r.type,
-            pitch = r.pitch,
-            overhang = Mathf.Max(0f, r.overhang),
-            thickness = Mathf.Max(0.02f, r.thickness),
-            gableThickness = Mathf.Max(0.02f, r.gableThickness),
-            turn = r.turn,
-            fillGables = r.fillGables,
-        };
+            var spec = new RoofSpec
+            {
+                outline = PlanOps.ToNodes(r.points, true),
+                type = r.type,
+                pitch = r.pitch,
+                overhang = Mathf.Max(0f, r.overhang),
+                thickness = Mathf.Max(0.02f, r.thickness),
+                gableThickness = Mathf.Max(0.02f, r.gableThickness),
+                turn = r.turn,
+                fillGables = r.fillGables,
+                ceiling = r.ceiling,
+                gutters = r.gutters,
+                downpipes = r.downpipes,
+                ridgeTiles = r.ridgeTiles,
+                parapet = r.parapet,
+            };
+            var building = r.GetComponentInParent<Building>();
+            spec.ground = building != null ? r.transform.InverseTransformPoint(building.transform.position).y : -3f;
+            foreach (var w in r.GetComponentsInChildren<BuilderRoofWindow>())
+            {
+                if (!w.isActiveAndEnabled || w.Roof != r) continue;
+                Vector3 l = r.transform.InverseTransformPoint(w.transform.position);
+                spec.windows.Add(new RoofSpec.Window { name = w.name, middle = new Vector2(l.x, l.z), width = w.width, height = w.height });
+            }
+            return spec;
+        }
 
         public static bool Refresh(BuilderRoof r, bool force = false)
         {
             if (Off(r)) return false;
             if (r == null || r.points.Count < 3) return false;
+            RoofOps.Follow(r);
             var spec = Describe(r);
-            var roof = r.roofMaterial != null ? r.roofMaterial : DefaultMaterial(null);
+            var roof = ThemeOps.Pick(r, "roofMaterial", r.roofMaterial, DefaultMaterial(null));
+            var eaves = ThemeOps.Pick(r, "edgeMaterial", r.edgeMaterial, roof);
             var mats = new[]
             {
-                roof, r.undersideMaterial != null ? r.undersideMaterial : roof, r.edgeMaterial != null ? r.edgeMaterial : roof,
-                r.gableMaterial != null ? r.gableMaterial : DefaultMaterial(BuilderSettings.instance.wallMaterial),
+                roof, ThemeOps.Pick(r, "undersideMaterial", r.undersideMaterial, roof), eaves,
+                ThemeOps.Pick(r, "gableMaterial", r.gableMaterial, DefaultMaterial(BuilderSettings.instance.wallMaterial)),
+                ThemeOps.Pick(r, "gutterMaterial", r.gutterMaterial, eaves),
             };
             var sb = new StringBuilder("O");
             foreach (var p in r.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
-            Add(sb, (int)spec.type, spec.pitch, spec.overhang, spec.thickness, spec.gableThickness, spec.turn ? 1 : 0, spec.fillGables ? 1 : 0, r.generateCollider ? 1 : 0);
+            Add(sb, (int)spec.type, spec.pitch, spec.overhang, spec.thickness, spec.gableThickness, spec.turn ? 1 : 0, spec.fillGables ? 1 : 0, spec.ceiling ? 1 : 0, r.generateCollider ? 1 : 0);
+            Add(sb, spec.gutters ? 1 : 0, spec.downpipes ? 1 : 0, spec.ridgeTiles ? 1 : 0, spec.parapet, spec.gutters && spec.downpipes ? spec.ground : 0f);
+            foreach (var w in spec.windows) { sb.Append(w.name); Add(sb, w.middle.x, w.middle.y, w.width, w.height); }
             AddCommon(sb, mats, r);
             var booleans = Booleans(r, CutterTargets.Roofs, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
@@ -726,10 +757,95 @@ namespace BasicBuilder.EditorTools
             var mb = new MeshBuilder();
             var res = RoofMesher.Build(mb, spec);
             warnings[r.GetInstanceID()] = res.warnings;
-            Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial"), booleans, 2);
+            Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial", "gutterMaterial"), booleans, 2);
             r.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(r);
+            return true;
+        }
+
+        /// <summary>Puts a part on its roof (settled, its transform does not change the part's signature again) and signs what it is built from.</summary>
+        static string OnRoof(Component part, BuilderRoof roof, Material[] mats, List<BuilderBooleanCutter> booleans, params float[] values)
+        {
+            var sb = new StringBuilder("H");
+            sb.Append(roof.signature);
+            Vector3 l = roof.transform.InverseTransformPoint(part.transform.position);
+            var q = Quaternion.Inverse(roof.transform.rotation) * part.transform.rotation;
+            Add(sb, Mathf.Round(l.x * 1e4f), Mathf.Round(l.y * 1e4f), Mathf.Round(l.z * 1e4f), Mathf.Round(q.x * 1e3f), Mathf.Round(q.y * 1e3f), Mathf.Round(q.z * 1e3f), Mathf.Round(q.w * 1e3f));
+            Add(sb, values);
+            AddCommon(sb, mats, part);
+            booleans.Clear();
+            booleans.AddRange(Booleans(part, CutterTargets.OtherParts, sb));
+            return Hash128.Compute(sb.ToString()).ToString();
+        }
+
+        public static bool Refresh(BuilderRoofWindow w, bool force = false)
+        {
+            if (Off(w)) return false;
+            if (w == null) return false;
+            var roof = w.Roof;
+            if (roof == null) { warnings[w.GetInstanceID()] = new List<string> { "A roof window belongs under a Basic Builder roof (make it a child of one)." }; return false; }
+            warnings.Remove(w.GetInstanceID());
+            var frame = ThemeOps.Pick(w, "frameMaterial", w.frameMaterial, DefaultMaterial(null));
+            var mats = new[] { frame, ThemeOps.Pick(w, "glassMaterial", w.glassMaterial, frame) };
+            var booleans = new List<BuilderBooleanCutter>();
+            string Sign() => OnRoof(w, roof, mats, booleans, w.width, w.height, w.frameWidth);
+            var mf = w.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, w, Sign(), w.signature)) return false;
+
+            // on the slope: y up it, z out of it
+            var rt = roof.transform;
+            Vector3 l = rt.InverseTransformPoint(w.transform.position);
+            if (new RoofMesher.Surface(Describe(roof)).At(new Vector2(l.x, l.z), out float y, out var normal, out var up))
+                w.transform.SetPositionAndRotation(rt.TransformPoint(new Vector3(l.x, y, l.z)), rt.rotation * Quaternion.LookRotation(normal, up));
+            string sig = Sign();
+            var mb = new MeshBuilder();
+            RoofPartMesher.Window(mb, w.width, w.height, w.frameWidth);
+            Apply(w, mb, mats, RoofPartMesher.SlotCount, true, "Roof Window", Fields(w, "frameMaterial", "glassMaterial"), booleans, 0);
+            w.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(w);
+            return true;
+        }
+
+        public static bool Refresh(BuilderChimney c, bool force = false)
+        {
+            if (Off(c)) return false;
+            if (c == null) return false;
+            var roof = c.Roof;
+            if (roof == null) { warnings[c.GetInstanceID()] = new List<string> { "A chimney belongs under a Basic Builder roof (make it a child of one)." }; return false; }
+            var stack = ThemeOps.Pick(c, "material", c.material, DefaultMaterial(BuilderSettings.instance.wallMaterial));
+            var mats = new[] { stack, ThemeOps.Pick(c, "capMaterial", c.capMaterial, stack) };
+            var booleans = new List<BuilderBooleanCutter>();
+            string Sign() => OnRoof(c, roof, mats, booleans, c.width, c.depth, c.overRidge, c.down, c.pots, c.generateCollider ? 1 : 0);
+            var mf = c.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, c, Sign(), c.signature)) return false;
+
+            // upright on the slope, turned as it was
+            var rt = roof.transform;
+            Vector3 l = rt.InverseTransformPoint(c.transform.position);
+            Vector3 ahead = rt.InverseTransformDirection(c.transform.forward);
+            ahead.y = 0f;
+            var turn = Quaternion.LookRotation(ahead.sqrMagnitude > 1e-6f ? ahead.normalized : Vector3.forward, Vector3.up);
+            var surface = new RoofMesher.Surface(Describe(roof));
+            bool on = surface.At(new Vector2(l.x, l.z), out float y, out _, out _);
+            warnings[c.GetInstanceID()] = on ? new List<string>() : new List<string> { "It is not over its roof." };
+            if (!on) y = l.y;
+            c.transform.SetPositionAndRotation(rt.TransformPoint(new Vector3(l.x, y, l.z)), rt.rotation * turn);
+            string sig = Sign();
+            // its feet are in the roof's thickness
+            var feet = new float[4];
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 p = new Vector3(l.x, 0f, l.z) + turn * new Vector3(i == 1 || i == 2 ? c.width * 0.5f : -c.width * 0.5f, 0f, i >= 2 ? c.depth * 0.5f : -c.depth * 0.5f);
+                feet[i] = (surface.At(new Vector2(p.x, p.z), out float at, out _, out _) ? at - y : 0f) - surface.Thickness * 0.5f - c.down;
+            }
+            var mb = new MeshBuilder();
+            RoofPartMesher.Chimney(mb, c.width, c.depth, feet, Mathf.Max(0.3f, surface.Ridge + c.overRidge - y), c.pots);
+            Apply(c, mb, mats, RoofPartMesher.SlotCount, c.generateCollider, "Chimney", Fields(c, "material", "capMaterial"), booleans, 0);
+            c.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(c);
             return true;
         }
 
@@ -761,7 +877,7 @@ namespace BasicBuilder.EditorTools
                     float v0 = o.kind == OpeningKind.Door ? info.Bottom : os.v0 - tw - (o.sill ? o.sillThickness : 0f);
                     if (v0 < yMax && os.v1 + tw > yMin) cuts.Add((os.s0 - tw - (o.sill ? o.sillOverhang : 0f), os.s1 + tw + (o.sill ? o.sillOverhang : 0f)));
                 }
-            var mat = md.material != null ? md.material : DefaultMaterial(BuilderSettings.instance.wallMaterial);
+            var mat = ThemeOps.Pick(md, "material", md.material, DefaultMaterial(BuilderSettings.instance.wallMaterial));
             var mats = new[] { mat };
             var sb = new StringBuilder("M");
             foreach (var n in info.spec.path) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0);
@@ -813,6 +929,17 @@ namespace BasicBuilder.EditorTools
                 columns = Mathf.Max(1, m.columns),
                 rows = Mathf.Max(1, m.rows),
                 separateLeaves = m.openable && m.style == OpeningModelStyle.Door,
+                leaves = m.leaves,
+                design = m.leafDesign,
+                panels = m.leafPanels,
+                handle = m.handle,
+                sash = m.style == OpeningModelStyle.Window ? m.sashAngle : 0f,
+                sashOut = m.swingsToFront,
+                shutters = m.shutters,
+                flowerBox = m.flowerBox,
+                face = w != null ? w.thickness * 0.5f : 0.1f,
+                beside = o.trim && o.trimSides != TrimSides.Inside ? o.trimWidth : 0f,
+                below = o.sill ? o.sillThickness : o.trim && o.trimSides != TrimSides.Inside ? o.trimWidth : 0f,
             };
         }
 
@@ -821,12 +948,18 @@ namespace BasicBuilder.EditorTools
             if (Off(m)) return false;
             if (m == null || m.GetComponent<BuilderOpening>() == null) return false;
             var spec = Describe(m);
-            var frame = m.frameMaterial != null ? m.frameMaterial : DefaultMaterial(null);
-            var mats = new[] { frame, m.glassMaterial != null ? m.glassMaterial : frame, m.leafMaterial != null ? m.leafMaterial : frame };
+            var frame = ThemeOps.Pick(m, "frameMaterial", m.frameMaterial, DefaultMaterial(null));
+            var leaf = ThemeOps.Pick(m, "leafMaterial", m.leafMaterial, frame);
+            var mats = new[]
+            {
+                frame, ThemeOps.Pick(m, "glassMaterial", m.glassMaterial, frame), leaf, m.handleMaterial != null ? m.handleMaterial : frame,
+                ThemeOps.Pick(m, "shutterMaterial", m.shutterMaterial, leaf),
+            };
             var sb = new StringBuilder("D");
             Add(sb, (int)spec.shape, spec.door ? 1 : 0, spec.x0, spec.x1, spec.y0, spec.y1, spec.rise, spec.quarterSegments, (int)spec.style, spec.frameWidth,
                 spec.frameDepth, spec.z, spec.barWidth, spec.glass, spec.leaf, spec.columns, spec.rows,
                 spec.separateLeaves ? 1 : 0, (int)m.leaves, m.swingsToFront ? 1 : 0, m.openAngle);
+            Add(sb, (int)spec.design, spec.panels, spec.handle ? 1 : 0, spec.sash, spec.shutters ? 1 : 0, spec.flowerBox ? 1 : 0, spec.face, spec.beside, spec.below);
             AddCommon(sb, mats, m);
             var booleans = Booleans(m, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
@@ -834,8 +967,8 @@ namespace BasicBuilder.EditorTools
             if (!force && UpToDate(mf.sharedMesh, m, sig, m.signature)) return false;
             var mb = new MeshBuilder();
             OpeningModelMesher.Build(mb, spec);
-            Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial"), booleans, 0);
-            DoorLeaves(m, spec, mats[2]);
+            Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial", "handleMaterial", "shutterMaterial"), booleans, 0);
+            DoorLeaves(m, spec, mats);
             m.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(m);
@@ -854,7 +987,7 @@ namespace BasicBuilder.EditorTools
         /// own mesh and a box collider, and the Door component that turns them in Play mode. Removed when the model
         /// is not an openable door.
         /// </summary>
-        static void DoorLeaves(BuilderOpeningModel m, OpeningModelSpec spec, Material material)
+        static void DoorLeaves(BuilderOpeningModel m, OpeningModelSpec spec, Material[] mats)
         {
             var old = new List<Transform>();
             foreach (Transform c in m.transform) if (c.name.StartsWith(LeafName)) old.Add(c);
@@ -888,18 +1021,32 @@ namespace BasicBuilder.EditorTools
                 t.localRotation = Quaternion.identity;
                 t.localScale = Vector3.one;
                 var mb = new MeshBuilder();
-                OpeningModelMesher.Leaf(mb, outline.ConvertAll(p => p - new Vector2(pivot.x, pivot.y)),
-                    spec.z - spec.leaf * 0.5f - zHinge, spec.z + spec.leaf * 0.5f - zHinge);
+                var flat = outline.ConvertAll(p => p - new Vector2(pivot.x, pivot.y));
+                float z0 = spec.z - spec.leaf * 0.5f - zHinge, z1 = spec.z + spec.leaf * 0.5f - zHinge;
+                OpeningModelMesher.Leaf(mb, flat, z0, z1, spec, hingeLeft);
+                // a submesh for each material it uses
+                var used = new List<Material>();
+                var map = new int[OpeningModelMesher.SlotCount];
+                for (int k = 0; k < map.Length; k++)
+                {
+                    if (mb.TrianglesIn(k) == 0) continue;
+                    map[k] = used.IndexOf(mats[k]);
+                    if (map[k] < 0) { map[k] = used.Count; used.Add(mats[k]); }
+                }
+                mb.RemapSubmeshes(map, used.Count);
                 var mf = t.GetComponent<MeshFilter>();
-                mf.sharedMesh = mb.ToMesh(MeshPrefix + "Door Leaf " + m.name, new List<SurfaceUv> { UvFor(material, m) },
+                mf.sharedMesh = mb.ToMesh(MeshPrefix + "Door Leaf " + m.name, used.ConvertAll(x => UvFor(x, m)),
                     BuilderSettings.instance.lightmapUvs, Owns(mf.sharedMesh, t) ? mf.sharedMesh : null); // a duplicate's leaf gets its own
                 owners[mf.sharedMesh] = t;
-                t.GetComponent<MeshRenderer>().sharedMaterial = material;
+                t.GetComponent<MeshRenderer>().sharedMaterials = used.ToArray();
                 t.GetComponent<MeshRenderer>().shadowCastingMode = DetailShadows;
                 var box = t.GetComponent<BoxCollider>();
                 if (box == null) box = t.gameObject.AddComponent<BoxCollider>();
-                box.center = mf.sharedMesh.bounds.center;
-                box.size = mf.sharedMesh.bounds.size;
+                // the leaf alone, not its handles
+                var bounds = new Bounds(new Vector3(flat[0].x, flat[0].y, z0), Vector3.zero);
+                foreach (var p in flat) { bounds.Encapsulate(new Vector3(p.x, p.y, z0)); bounds.Encapsulate(new Vector3(p.x, p.y, z1)); }
+                box.center = bounds.center;
+                box.size = bounds.size;
                 transforms[i] = t;
                 // turning about up: a leaf reaching right of its hinge swings to +z (the front) for a negative angle
                 directions[i] = (hingeLeft ? -1f : 1f) * side;
@@ -940,9 +1087,9 @@ namespace BasicBuilder.EditorTools
             if (Off(st)) return false;
             if (st == null) return false;
             var spec = Describe(st);
-            var step = st.stepMaterial != null ? st.stepMaterial : DefaultMaterial(BuilderSettings.instance.floorMaterial);
+            var step = ThemeOps.Pick(st, "stepMaterial", st.stepMaterial, DefaultMaterial(BuilderSettings.instance.floorMaterial));
             var col = st.columnMaterial != null ? st.columnMaterial : step;
-            var mats = new[] { step, col, st.railingMaterial != null ? st.railingMaterial : col };
+            var mats = new[] { step, col, ThemeOps.Pick(st, "railingMaterial", st.railingMaterial, col) };
             var sb = new StringBuilder("P");
             Add(sb, spec.columnRadius, spec.radius, spec.turn, spec.rise, spec.targetRiser, spec.thickness, spec.railingHeight,
                 spec.clockwise ? 1 : 0, spec.column ? 1 : 0, spec.railing ? 1 : 0, st.generateCollider ? 1 : 0);
@@ -1155,6 +1302,8 @@ namespace BasicBuilder.EditorTools
             else if (go.TryGetComponent<BuilderSpiralStairs>(out var sp)) Refresh(sp, true);
             else if (go.TryGetComponent<BuilderRailing>(out var rl)) Refresh(rl, true);
             else if (go.TryGetComponent<BuilderRoof>(out var rf)) Refresh(rf, true);
+            else if (go.TryGetComponent<BuilderRoofWindow>(out var rw)) Refresh(rw, true);
+            else if (go.TryGetComponent<BuilderChimney>(out var ch)) Refresh(ch, true);
             else if (go.TryGetComponent<BuilderMoulding>(out var md)) Refresh(md, true);
             else if (go.TryGetComponent<BuilderOpeningModel>(out var om)) Refresh(om, true);
         }

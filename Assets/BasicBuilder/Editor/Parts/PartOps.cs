@@ -66,6 +66,7 @@ namespace BasicBuilder.EditorTools
             Undo.RecordObject(w, "Reverse Wall");
             w.points.Reverse();
             if (w.alignment != WallAlignment.Center) w.alignment = w.alignment == WallAlignment.Front ? WallAlignment.Back : WallAlignment.Front;
+            if (w.wainscotSides != MouldingSides.Both) w.wainscotSides = w.wainscotSides == MouldingSides.Front ? MouldingSides.Back : MouldingSides.Front;
             (w.frontMaterial, w.backMaterial) = (w.backMaterial != null ? w.backMaterial : w.frontMaterial, w.backMaterial != null ? w.frontMaterial : null);
             foreach (var o in w.GetComponentsInChildren<BuilderOpening>())
             {

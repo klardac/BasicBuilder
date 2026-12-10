@@ -56,12 +56,14 @@ namespace BasicBuilder.EditorTools
             if (bottom.boolValue || bottom.hasMultipleDifferentValues) Prop("bottomRailHeight", "Bottom Rail Top (m)");
             Prop("postSize", "Post Width (m)");
             Prop("postSpacing", "Max Post Spacing (m)");
+            Prop("postCap", "Post Caps");
 
             EditorGUILayout.Space();
             var infill = infillTop;
             var kind = infill.hasMultipleDifferentValues ? (RailingInfill)(-1) : (RailingInfill)infill.enumValueIndex;
             if (kind == RailingInfill.Balusters || kind == RailingInfill.Bars || (int)kind < 0)
             {
+                if (kind == RailingInfill.Balusters) Prop("turnedBalusters", "Turned");
                 Prop("balusterShape", kind == RailingInfill.Bars ? "Bar Shape" : "Baluster Shape");
                 Prop("balusterSize", kind == RailingInfill.Bars ? "Bar Size (m)" : "Baluster Size (m)");
             }

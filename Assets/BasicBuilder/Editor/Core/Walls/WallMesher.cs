@@ -43,8 +43,8 @@ namespace BasicBuilder.EditorTools
         /// <summary>Direction (plan) the wall's start / end is cut along, where it joins another wall; null = square.</summary>
         public Vector2? startCap, endCap;
         public readonly List<OpeningSpec> openings = new List<OpeningSpec>();
-        /// <summary>Material zones on the faces: side (+1 front, -1 back), from and to along the wall, slot.</summary>
-        public readonly List<(int side, float s0, float s1, int slot)> zones = new List<(int, float, float, int)>();
+        /// <summary>Material zones on the faces: side (+1 front, -1 back), from and to along the wall, up to a height, slot. Later ones win.</summary>
+        public readonly List<(int side, float s0, float s1, float top, int slot)> zones = new List<(int, float, float, float, int)>();
         /// <summary>Joint hubs this wall fills (where three or more walls meet): outlines in plan.</summary>
         public readonly List<List<Vector2>> hubs = new List<List<Vector2>>();
     }
@@ -166,6 +166,7 @@ namespace BasicBuilder.EditorTools
             var us = new List<float>(path.stations);
             foreach (var z in spec.zones) { us.Add(Mathf.Clamp(z.s0, 0f, L)); us.Add(Mathf.Clamp(z.s1, 0f, L)); }
             var vs = new List<float> { bottom, top };
+            foreach (var z in spec.zones) if (z.top > bottom + 0.01f && z.top < top - 0.01f) vs.Add(z.top);
             foreach (var h in holes)
             {
                 us.Add(h.s0); us.Add(h.s1);
@@ -420,14 +421,14 @@ namespace BasicBuilder.EditorTools
 
             public float SideX(int side) => side > 0 ? xF : xB;
             public float SideV(int side, float v) => side > 0 ? v : 2f * top + t - v;
-            public List<(int side, float s0, float s1, int slot)> zones;
+            public List<(int side, float s0, float s1, float top, int slot)> zones;
 
-            /// <summary>The face's slot at this distance along the wall (a zone's, else the side's own).</summary>
-            public int Slot(int side, float s = float.NaN)
+            /// <summary>The face's slot at this distance along the wall and height (a zone's, else the side's own).</summary>
+            public int Slot(int side, float s = float.NaN, float v = float.NegativeInfinity)
             {
                 if (zones != null && !float.IsNaN(s))
                     for (int i = zones.Count - 1; i >= 0; i--)
-                        if (zones[i].side == side && s > zones[i].s0 && s < zones[i].s1) return zones[i].slot;
+                        if (zones[i].side == side && s > zones[i].s0 && s < zones[i].s1 && v < zones[i].top) return zones[i].slot;
                 return side > 0 ? SlotFront : SlotBack;
             }
         }
@@ -468,7 +469,7 @@ namespace BasicBuilder.EditorTools
                 Vector2 centroid = Vector2.zero;
                 foreach (var p in pts) centroid += p;
                 centroid /= pts.Count;
-                if (slot < 0) slot = c.Slot(side, centroid.x);
+                if (slot < 0) slot = c.Slot(side, centroid.x, centroid.y);
                 int piece = c.path.Piece(centroid.x);
                 FillConvex(pts, out var quads, out var tris);
                 for (int i = 0; i < quads.Count; i += 4)

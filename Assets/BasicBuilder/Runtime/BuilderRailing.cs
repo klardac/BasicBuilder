@@ -30,6 +30,17 @@ namespace BasicBuilder
         Left = 1,
     }
 
+    /// <summary>What tops a railing's posts.</summary>
+    public enum PostCap
+    {
+        /// <summary>The posts end under the handrail.</summary>
+        None = 0,
+        /// <summary>They rise through it, with a flat cap.</summary>
+        Flat = 1,
+        Pyramid = 2,
+        Ball = 3,
+    }
+
     /// <summary>
     /// A railing (korkuluk): a handrail on posts with balusters, a panel or bars between them. It runs along a line
     /// of corners drawn on the level (balconies, galleries) or follows a side of a <see cref="BuilderStairs"/>, up
@@ -74,6 +85,12 @@ namespace BasicBuilder
 
         [SerializeField, Min(0.01f), Tooltip("Post width (m).")]
         internal float postSize = 0.08f;
+
+        [SerializeField, Tooltip("What tops the posts: nothing (they end under the handrail), or a flat cap, pyramid or ball over it.")]
+        internal PostCap postCap = PostCap.None;
+
+        [SerializeField, Tooltip("Balusters turned on a lathe instead of straight ones (about 200 triangles each).")]
+        internal bool turnedBalusters;
 
         [SerializeField, Min(0.3f), Tooltip("Longest run between two posts (m). Posts also stand on every sharp corner.")]
         internal float postSpacing = 1.5f;

@@ -1,436 +1,32 @@
-# Basic Builder 2.11.2
+# Basic Builder 2.12.0
 
-Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
-mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
-Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). Basic Cutter kurulu olmadan da çalışır.
+*Türkçe: [README.tr.md](README.tr.md)*
 
-## Araç çubuğu, kısayollar ve hızlı başlangıç
+A building tool for the Unity 6 editor. It makes walls, floors, doors, windows, niches, columns, stairs, railings,
+roofs and mouldings from clean quad meshes whose UVs have the right texel density. Everything sits on the levels of a
+building, every edit can be undone with Ctrl+Z, and a bake turns the result into plain objects (a bake cannot be undone).
+It does not need Basic Cutter.
 
-- **Basic Builder araç çubuğu:** Scene view'da (Overlays menüsü > Basic Builder) bütün araçlar tek yerde:
-  - aktif kat seçici (kat ekleme, odalara döşeme ekleme);
-  - Walls, Floor, Railing, Openings, Columns, Stairs (düz, L, U, spiral) ve Roof;
-  - Styles, Bake ve ? (hızlı başlangıç).
-- **Kısayollar** (Edit > Shortcuts > Basic Builder): Alt+Shift+W duvar, F döşeme, R korkuluk, O açıklık, C kolon,
-  S stiller.
-- **Hızlı başlangıç penceresi** paket ilk kullanıldığında bir kez açılır; `Tools > Basic Builder > Quick Start` ile
-  her zaman açılabilir.
-- **Sayıyla ölçü:** çizerken bir uzunluk yazıp (ör. `3.5`) Enter'a basınca sonraki köşe farenin yönünde tam o
-  uzaklığa konur. Seçili köşenin yanındaki kenar uzunluğu etiketine tıklayınca uzunluk elle girilir.
-  `Project Settings > Basic Builder > Lengths In Centimetres` etiketleri santimetre gösterir.
-- **Malzemeyi sürükle-bırak:** Project penceresinden bir malzemeyi Scene view'da bir parçanın yüzüne bırakınca
-  malzeme o yüzün alanına gider. Örneğin duvarın ön, arka, üst ya da pervaz yüzü, açıklığın sövesi, merdivenin
-  yanları. Sürüklerken farenin yanında hangi alanın değişeceği yazar.
-- **Sahnede uyarılar:** duvarın eklemediği bir açıklık kırmızı çerçeve ve nedeniyle gösterilir. Seçili parçanın
-  uyarıları yanında yazar.
-- **Sade inspector'lar:** sık kullanılan ayarlar üstte, diğerleri "Advanced" altında.
+- [Install](#install)
+- [Quick start](#quick-start)
+- [Toolbar, shortcuts and workflow](#toolbar-shortcuts-and-workflow)
+- [Buildings and levels](#buildings-and-levels)
+- [Walls and floors](#walls-and-floors)
+- [Doors, windows and niches](#doors-windows-and-niches)
+- [Roofs](#roofs)
+- [Columns](#columns)
+- [Stairs](#stairs)
+- [Railings](#railings)
+- [Wall joins and mouldings](#wall-joins-and-mouldings)
+- [Rooms and floor holes](#rooms-and-floor-holes)
+- [Boolean cutters and imported meshes](#boolean-cutters-and-imported-meshes)
+- [Library, styles and presets](#library-styles-and-presets)
+- [Colliders](#colliders)
+- [Bake and export](#bake-and-export)
+- [Texel density and UVs](#texel-density-and-uvs)
+- [Limits](#limits)
 
-## Stiller
-
-- **Pencere/kapı stili (Opening Style)** boyutu, şekli, denizlik yüksekliğini, söveyi, denizliği, malzemeleri ve
-  modeli (üretilen kasa ve cam ya da prefab) bir arada saklar. **Duvar stili (Wall Style)** kalınlığı,
-  hizalamayı, yüksekliği, malzemeleri ya da dokuyu (Texture: malzemesi otomatik yapılır) ve silmeleri (süpürgelik,
-  korniş) saklar. Çizim panelindeki **Material / Texture** alanı stil olmadan çizilen duvar, döşeme ve korkuluğa
-  malzeme verir.
-- `Tools > Basic Builder > Styles` penceresi projedeki tüm stilleri listeler:
-  - **Place:** stille tıklayarak açıklık yerleştirir.
-  - **Draw:** stille duvar çizer.
-  - **Apply:** seçili açıklık ya da duvarlara stili uygular.
-  - **New From Selected:** seçili parçayı yeni bir stil olarak kaydeder.
-- Stiller `Assets > Create > Basic Builder` ile de oluşturulur. Place Openings ve Draw Walls panellerinde Style
-  alanı bulunur.
-
-## Hızlı başlangıç
-
-1. `Tools > Basic Builder > Create Building` ile bina oluşturun. Building inspector'ında katları ayarlayın.
-2. `Draw Walls` ile duvarları çizin; oda kapanınca altına döşeme eklenir.
-3. `Place Openings` ile duvarlara kapı ve pencere koyun.
-4. `Place Columns`, `GameObject > Basic Builder > Stairs` ve `Draw Railing` ile kolon, merdiven ve korkuluk ekleyin.
-5. Malzemeleri verin; doku ölçeğini `Project Settings > Basic Builder` içinden ayarlayın.
-6. Bitince `Tools > Basic Builder > Bake...` ile bake edin.
-
-Örnek için `Tools > Basic Builder > Create UV Test Scene`.
-
-## Kat sistemi ve araçlar
-
-- **Kat sistemi:** `Tools > Basic Builder > Create Building` (ya da Hierarchy'de sağ tık > Basic Builder > Building).
-  Building inspector'ında katlar listelenir: yükseklik, döşeme kalınlığı, aktif kat, `Add Level Above` /
-  `Add Basement` / `Remove Active Level`. Katlar otomatik üst üste dizilir; bir katın yüksekliğini değiştirince
-  üstündeki katlar, üzerlerindeki her şeyle birlikte kayar. Scene view'da yalnızca aktif kat ya da aktif kat ve
-  altı gösterilebilir (oyunu etkilemez). Seçili binanın aktif katının ızgarası Scene view'da çizilir.
-  `Move Selection To Active Level`, seçili objeleri kattaki yüksekliklerini koruyarak aktif kata taşır.
-- **Mesh ve UV çekirdeği:** düzenli quad'lar, metrik UV'ler, malzeme başına doku ölçeği, kenarlardan ve
-  yuvarlatılmış köşelerden kesintisiz geçen UV'ler, isteğe bağlı lightmap UV'leri.
-- **Texel Density Checker:** `Tools > Basic Builder > Texel Density Checker`. Bina mesh'lerini ve seçili objeleri
-  dama tahtası deseniyle gösterir: her kare dokunun 64 pikseli, her doku karosu ayrı renk tonundadır. Karonun ilk
-  satırı kırmızı, ilk sütunu yeşildir. Seçili objenin ölçülen texel density'si sol üstte yazar.
-- **UV test sahnesi:** `Tools > Basic Builder > Create UV Test Scene`. Üzerinde "F" harfi olan plank ve fayans test
-  dokularıyla iki katlı bir sahne kurar. İçinde her parça türünden düzenlenebilir örnekler bulunur: duvarlar,
-  döşemeler, dört tür açıklık, üç kolon, U ve L merdiven ve korkuluklar.
-
-## Duvar ve zemin
-
-- **Çizim:** `Tools > Basic Builder > Draw Walls` / `Draw Floor`. Seçili binanın aktif katına tıklayarak
-  köşe koyarsınız. İlk köşeye tıklamak ya da Enter çizimi bitirir; Backspace son köşeyi siler, Esc iptal eder. Sağ tık (görüntüyü sürüklemeden) çizimi bitirip araçtan çıkar; Place Openings ve Place Columns'tan da sağ tıkla çıkılır.
-  Köşeler ızgaraya oturur; Shift basılıyken 45°'lik adımlarla, Ctrl basılıyken serbestçe yerleşir.
-  Duvarlar oda gibi kapanırsa altına isteğe bağlı olarak döşeme de eklenir.
-- **Düzenleme (Scene view):**
-  - Köşeyi sürükleyerek taşıyın; kenarın ortasındaki noktayı sürükleyerek tüm kenarı kaydırın.
-  - Shift + kenar ortasına tıklamak yeni köşe ekler. Delete seçili köşeyi siler.
-  - Bir köşeye tıklayıp mavi tutamacı çekerek köşeyi yuvarlatın. Yarıçap genişliğin yarısı olunca yarım
-    daire oluşur; segment sayısı 1 ise köşe pah kırılır.
-  - Yeşil ok duvar yüksekliğini değiştirir.
-  - Her işlem Ctrl+Z ile geri alınır.
-- **Duvar ayarları:**
-  - Kalınlık ve hizalama: çizilen çizgi duvarın ortasında, önünde ya da arkasında olabilir.
-  - Yükseklik varsayılan olarak kattan gelir: bir üst katın döşemesinin altına kadar uzanır.
-  - Malzemeler: ön, arka, üst/uçlar ve açıklık iç yüzleri için ayrı ayrı.
-  - Collider: Simple (açıklıkları açık bırakan en az sayıda box), Mesh ya da None; her duvarın kendi seçimi.
-  - Seçili köşenin yanındaki yeşil "+" ile yeni kenar çekilir: uç köşede duvar uzar, ara köşede o köşeden yeni
-    bir duvar başlar ve kendiliğinden birleşir. Her kenarın ortasındaki turuncu düğme oraya köşe ekler (T için).
-  - "Reverse Direction" duvarın ön ve arka yüzünü değiştirir. "Add Floor Under Loop", kapalı duvarın dış
-    yüzüne kadar uzanan bir döşeme ekler.
-- **Döşeme:** kalınlık varsayılan olarak katın döşeme kalınlığıdır; üst, alt ve kenar malzemeleri ayrı ayrı verilir.
-- **Döşemeye korkuluk:** döşeme inspector'ındaki "Add Railing Along The Edge" düğmesi, döşemenin kenarından
-  5 cm içeride kapalı bir korkuluk ekler (balkon, galeri).
-
-## Açıklıklar (kapı, pencere, niş)
-
-- `Tools > Basic Builder > Place Openings`: duvara tıklayarak pencere, kapı ya da niş eklenir. Şekil
-  dikdörtgen, kemer ya da daire olabilir. İsteğe bağlı olarak bir prefab da seçilebilir; delik prefab'ın
-  modeline göre boyutlanır.
-  Basic Cutter için hazırlanmış prefab'larda Mesh Cutter kapatılır, böylece duvar iki kez kesilmez.
-- Açıklık duvarın alt objesidir. Taşındıkça duvarın üzerinde kalır: kalınlığın ortasına oturur, dışa bakar,
-  kapı her zaman duvarın tabanında durur.
-- Delikler duvarın quad ızgarasına örülür: dikdörtgen açıklıkların etrafı tamamen quad'dır, kemer ve dairenin
-  etrafında bir quad halkası oluşur. İç yüzlerin UV'si ön yüzden kenarı dönerek devam eder. Kemerin iç yüzü
-  tek bir şerit halinde kesintisiz döner.
-- Çoklu seçimde hizalama yapılabilir: alt, orta ya da üst kenarlar hizalanır, ortak denizlik yüksekliği
-  verilir, açıklıklar eşit aralıklarla dağıtılır ya da sabit bir boşlukla dizilir.
-- **Yüzeyler (Surfaces):**
-  - **Jamb Material:** deliğin iç yüzlerine (ve nişin arkasına) açıklığa özel bir malzeme verir. Boşsa duvarın
-    Openings malzemesi kullanılır.
-  - **Trim (söve):** deliğin çevresinde, duvar yüzüne oturan bir çerçeve. Sides (Outside: açıklığın baktığı yüz,
-    Inside ya da Both), genişlik, duvardan taşma kalınlığı ve malzeme ayarlanır; malzeme boşsa pervaz malzemesi
-    kullanılır. Kemerli ve yuvarlak açıklıklarda çerçeve eğriyi izler, kapılarda alt kenarı açıktır, nişlerde yalnızca
-    açık yüzde olur. Eğri duvarda da yüzeyi takip eder.
-  - **Sill (denizlik):** pencerenin baktığı yüzde, deliğin altında, sövedeki daha fazla taşan ve yanlardan daha
-    geniş bir denizlik. Depth sövenin ötesine ne kadar taşacağını, Overhang yanlardan taşmayı, Thickness kalınlığı
-    belirler. Denizlik varken söve alt kenarı olmadan denizliğin üstüne oturur.
-  - Söve ve denizlik duvar mesh'inin parçasıdır; doku çerçevenin etrafında döner. Duvarın ucuna, üstüne ya da keskin
-    bir köşeye taşacaklarsa eklenmezler ve inspector'da uyarı çıkar.
-  - `Place Openings` panelindeki Trim ve Sill kutuları yeni açıklıklara söve ve denizlik ekler.
-- Sınırlamalar:
-  - Bir açıklık keskin bir duvar köşesinin üzerinden geçemez; yuvarlatılmış köşede açıklık olabilir. Köşenin iç
-    tarafı daha kısa olduğu için açıklık köşeye çok yaklaşırsa da eklenmez ve uyarı çıkar.
-  - Açıklıklar duvarı her zaman dik geçer; keskin köşeye komşu parçalarda da pervaz eğilmez.
-  - Üst üste binen iki açıklıktan ikincisi yok sayılır. Her iki durumda da inspector'da uyarı çıkar.
-
-## Pencere ve kapı modeli
-
-- Açıklık inspector'ındaki **Add Generated Model** ya da Place Openings panelindeki **Model** kutusu, deliğe
-  uyan bir model üretir:
-  - kasa (delik şeklini izler: dikdörtgen, kemer, daire);
-  - pencerede kayıtlar ve cam (dikdörtgende Panes Across / Up, kemerde kemer altına kadar dikey kayıtlar);
-  - kapıda kanat.
-- Model deliğin boyuna uyar: açıklık büyüyünce model de büyür. Kasa genişliği ve derinliği, duvar kalınlığı
-  içindeki konumu ve kasa, cam ve kanat malzemeleri ayarlanır.
-
-## İçe aktarılmış mesh'leri kesme
-
-- `Tools > Basic Builder > Cut Opening Into Selected Mesh` seçili düz mesh'e (içe aktarılmış model, ProBuilder vb.)
-  bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
-- Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
-  kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
-
-## 2.11 eklemeleri (optimizasyon)
-
-- **Remove Hidden Faces** (Bake penceresi, varsayılan açık): başka bir parçaya yapışık, görünmeyen yüzler silinir
-  (zemine oturan duvar altı, birleşen iki duvarın uçları, duvar üstüne oturan döşeme altı). Daha az üçgen, görüntü
-  aynı.
-- **Small Parts Cast Shadows** (Settings): kapatınca korkuluk, silme ve pencere/kapı modelleri gölge düşürmez; gölge
-  geçişi ucuzlar.
-- **Occlusion:** Mark Static ile bake'te cam, pencere/kapı modeli ve korkuluklar artık occluder değil (arkalarındaki
-  gizlenmez), yalnızca occludee.
-- **Editör hızı:** köşe ya da kaydırıcı sürüklerken lightmap UV'leri bekler, bırakınca üretilir; yapışma ve ölçü,
-  duvarları sahne değişene kadar önbellekte tutar.
-- **Bake birleştirme:** yeterince az köşesi olan mesh'ler 16-bit indeks kullanır.
-
-## 2.10 eklemeleri
-
-- **Açılan kapılar:** kapı modelinde **Openable** (varsayılan açık): kanat kendi menteşesinde dönen ayrı bir parça
-  olur, kapalıyken box collider'ı geçişi kapatır. **Leaves:** solda menteşeli, sağda menteşeli ya da çift kanat;
-  **Swings To The Front** ve **Open Angle**. Scene view'da açılma yayı görünür. Play modda **Door** bileşeni açar:
-  `Open()`, `Close()`, `Toggle()`, `opened`/`closed` olayları; ya da **Open When Near** (Player tag'li biri ya da
-  bir CharacterController/Rigidbody yaklaşınca açılır, uzaklaşınca kapanır). Bake'ten sonra da çalışır.
-- **Duvarlara yapışma:** çizerken (ve ölçerken) fare duvarların köşelerine, kenar ortalarına ve çizgilerine
-  yapışır; başka bir köşeyle aynı hizaya gelince kesikli kılavuz çıkar. Ctrl: serbest.
-- **Plan görseli:** `Tools > Basic Builder > Add Plan Image` (ya da kat menüsü): bir kat planını katın üstüne serer,
-  üzerinden çizilir. **Set Scale From Two Points:** iki noktaya tıkla, gerçek uzunluğu yaz. Editöre özel; bina
-  dışında durur, bake'e ve export'a girmez, Scene view'da tıklanınca seçilmez.
-- **Rooms:** araç çubuğundan aç: her odanın adı (içindeki zeminin adı) ve net alanı (m²) Scene view'da.
-- **Measure:** araç çubuğunda: iki noktaya tıkla, aradaki mesafe; bir odada gezin, iki duvar yüzü arası net genişlik
-  (Shift: duvar boyunca).
-- **Problems:** `Tools > Basic Builder > Problems` (ya da kat menüsü): sahnedeki bütün uyarılar tek listede;
-  satıra tıkla, parça seçilsin ve görünsün.
-
-## 2.8 eklemeleri
-
-- **Yeni inspector'lar:** üstte parçanın türü, tek satır özet ve uyarı rozeti; ayarlar başlıklı kartlarda;
-  malzemeler kartela olarak (tıkla seç, materyal bırak, sağ tıkla temizle); tür/biçim/çatı tipi/kesit/merdiven
-  stili/dolgu ikonlu düğmelerle; uzunluklar birimli kaydırıcılarla; yardım "?" ipuçlarında; açıklığın önden
-  görünüşü, çatının kesiti, kolonun profili, merdivenin yandan görünüşü küçük çizimlerle. Katlar tablo halinde.
-- **Sağ tık menüsü (Scene view):** duvarda buraya pencere/kapı/niş ekle, köşe ekle/sil, duvarı burada böl (ya da
-  döngüyü aç); zeminde buraya delik ekle, kenar boyunca korkuluk; katı seç, bake.
-- **Room:** çizim aracında ve araç çubuğunda: iki karşı köşeye tıkla, duvarlar + zemin (+ istersen çatı).
-- **Library:** arama kutusu ve **Recent** (son kullanılan materyaller).
-- **Lengths:** araç çubuğundan aç: bütün duvarların kenar uzunlukları Scene view'da.
-
-## 2.7 eklemeleri
-
-- **Bake birleştirme:** Bake penceresinde Combine: materyale, kata ya da odaya göre (duvarlar katın kabuğunda).
-  Birleşen parçaların renderer'ı kalkar; boş kalan objeler silinir, senin eklediğin alt objeler kalır.
-- **Export:** `Tools > Basic Builder > Export Selection As OBJ...` (.mtl ve dokularla, quad'lar quad olarak) ve
-  `As FBX...` (Unity FBX Exporter paketiyle; kurulu değilse eklemeyi önerir).
-- **Kat kopyala/taşı:** Binanın inspector'ında her katta **+** (üstüne kopya) ve **▲ ▼** (yukarı/aşağı taşı).
-- **Preset dışa/içe aktarma:** My Presets'te **Export... / Import...** (.unitypackage, materyalleriyle).
-- **Kendi materyallerin:** Library > Materials > **Mine**: materyal ya da doku sürükle (doku materyal olur, yanındaki
-  _Normal dokusu normal map olur).
-- **Hizalama:** `Tools > Basic Builder > Align`: seçili objeleri X/Z'de hizala ya da eşit aralıkla dağıt.
-- Bake, boş kalan objeleri (modelsiz açıklıklar, zemin delikleri) siler.
-
-## 2.6 eklemeleri
-
-- **Duvar birleşimleri:** Farklı kalınlıktaki duvarlar L köşede dış ve iç köşeden kesilir. Bir noktada 3+ duvar
-  bitince (Y, X) her biri komşularının arasından kesilir, ortası doldurulur. Çok dar V'de uçlar dik kalır.
-- **Bake kontrolü:** Bake'ten önce üst üste binen yüzler, açık kenarlar ve bozuk üçgenler listelenir.
-- **Katlar:** Binanın inspector'ında her kat için göz (gizle), G (soluk: gizli, çizgiyle çizilir) ve L (kilit).
-- **Presetler:** Library > My Presets: seçili parçayı preset olarak kaydet, seçili parçalara uygula (köşeler
-  kopyalanmaz). Bileşen başlığındaki Unity preset düğmesi de çalışır.
-- **Doku döşemesi:** Parçaya **Texture Tiling (UV)** bileşeni ekle: ölçek, dönüş, kaydırma.
-- **Kendi pencere/kapı modelin:** Modele **Opening Frame** ekle (konumu kasanın alt ortası, Size dış ölçüsü).
-  Fit To Model deliği kasaya uydurur; Scale To Hole açıksa model deliğe ölçeklenir ve onu izler. Script'ler bozulmaz.
-- **Materyal bölgeleri:** Duvar > Advanced > Material Zones: yüzün bir kısmına başka materyal. Döşemede
-  **Paint The Room's Walls**: odanın bütün duvar yüzleri tek tıkla boyanır.
-- **Rampa:** Merdiven Style = Ramp (her kol tek eğim). Eğim inspector'da görünür; **Make It 1:12** düğmesi.
-- **Collider:** her duvar, zemin, kolon ve korkuluğun kendi Collider seçimi var: Simple (duvar: açıklıkları açık
-  bırakan en az sayıda box; zemin: dik açılıysa en az sayıda box, eğik ya da yuvarlak kenarlıysa kenarı birebir izleyen birkaç dışbükey parça
-  (dikdörtgen olanlar box, diğerleri ince convex mesh collider), delikler açık; kolon: yuvarlak/çokgen için capsule,
-  kare için box; korkuluk: her kenar için bir box), Mesh ya da None. Yeni parçalar Simple başlar; eski parçalar
-  önceki ayarlarını korur.
-
-## Kütüphane (hazır materyaller, pencere ve kapılar)
-
-- `Tools > Basic Builder > Library` ya da araç çubuğundaki **Library**. İlk açılışta **Install Library** her şeyi
-  `Assets/Basic Builder Library` içine, projenin render pipeline'ına (Built-in / URP / HDRP) uygun üretir.
-- **Materyaller** (2K doku + normal map, 512 px/m, 4 m'de bir tekrar): zemin (fayans, parke tipleri, mermer, beton),
-  duvar (fayans, tuğla, beton, alçıpan, ahşap, kerpiç, boya), çatı (kiremit, sac, metal kiremit, kenet, arduvaz),
-  pencere/kapı (kasa, kapı kanadı, taş söve, cam). Boyalı duvarlarda Base Color değiştirilerek renk verilir.
-  Materyali sahnedeki yüzeye ya da inspector'daki alana sürükle.
-- **Pencere, kapı, niş** (prefab + stil): farklı biçim, pervaz, denizlik ve modellerle 24 tip. Kütüphaneden ya da
-  Project penceresinden bir duvara sürükle: o duvarın açıklığı olur (pencere kendi yüksekliğinde, kapı zeminde).
-  Tıklayınca Place Openings aracıyla yerleştirilir; Styles penceresinde de görünürler.
-- **Update Library** her şeyi yeniden üretir (kütüphane dosyalarındaki değişiklikler gider; kendi kopyanı yap).
-  Kütüphane eski bir sürümle üretildiyse pencere bunu uyarıyla söyler.
-
-## Boolean Cutter
-
-- `GameObject > Basic Builder > Boolean Cutter (Box / Cylinder / Sphere)` bir kesici ekler. Kesici kendi mesh'inin
-  (MeshFilter) şeklini dokunduğu duvar, zemin, çatı, diğer parçalar ve Cut Target'lardan çıkarır. Taşı, döndür,
-  ölçekle: parçalar anında güncellenir, Ctrl+Z ile geri alınır. Kendi mesh'in de olabilir (kapalı ve Read/Write açık).
-- **Mode:**
-  - **Auto** (varsayılan): duvardan ya da zeminden dik geçen prizmalar (kutu, döndürülmüş kutu, silindir, herhangi
-    bir ekstrüzyon) **örülür**; gerisi **boolean** olur.
-  - **Woven:** her zaman örülür. Duvar ya da zemine dik bakıldığında görünen siluet açıklık olur: pencere, kapı
-    (alta değince), niş (bir yüze değince) ve zemin deliği. Etrafında quad halkası oluşur, quad düzeni bozulmaz.
-  - **Boolean:** gerçek boolean. Küre, eğik kutu, köşe, çatı, kolon ve içe aktarılmış mesh'ler için. Kesilen düz
-    yüzler yeniden quad'larla doldurulur; kesiğin iç yüzleri parçanın reveal (jamb/kenar) malzemesini alır.
-- **Cuts:** hangi parçaları keseceği (Walls, Floors, Roofs, Other Parts, Imported Meshes).
-- **Reveal Material:** örülen kesiğin iç yüzlerinin malzemesi (boşsa parçanınki).
-- Inspector, kesicinin hangi parçayı nasıl kestiğini listeler (woven / boolean / değmiyor). Izgaranın alamadığı
-  örülü kesik (köşe, başka açıklıkla çakışma) otomatik olarak boolean'a düşer.
-- Bake kesikleri korur, bake edilen objelerin altındaki kesicileri siler.
-
-## Kolon ve sütun
-
-- **Oluşturma:** `GameObject > Basic Builder > Column (Square)` ya da `Column (Round, Classical)`. Art arda
-  yerleştirmek için `Tools > Basic Builder > Place Columns` kullanılır: aktif katın zeminine tıkladıkça kolon
-  eklenir. Kolonlar ızgaraya oturur; Ctrl basılıyken serbestçe yerleşir. Araç açılırken seçili olan kolon
-  şablon olarak kullanılır ve tüm ayarları ile halkaları kopyalanır.
-- **Kesit:**
-  - Dikdörtgen (kolon): genişlik, derinlik ve köşe yarıçapı. Yarıçap genişliğin yarısı olunca uçlar yuvarlanır.
-  - Yuvarlak (sütun): çap ve çevredeki segment sayısı.
-  - Çokgen: sekizgen gibi düzgün çokgenler.
-- **Halkalar (profil):** kaide ve başlık, profil halkalarından oluşur.
-  - Scene view'da turuncu halkaları sürükleyin: yukarı/aşağı yüksekliği, içeri/dışarı taşmayı değiştirir.
-  - İki halka arasındaki noktaya tıklamak yeni halka ekler (nokta üzerine gelince beyazlaşır). Delete seçili halkayı siler.
-  - Seçili halkanın yüksekliği, taşması, yuvarlatma yarıçapı ve segment sayısı inspector'da da düzenlenir.
-    Yan yana iki halka, aralarındaki mesafenin yarısı kadar yuvarlatılırsa yarım yuvarlak bir silme (torus) oluşur.
-  - Her işlem Ctrl+Z ile geri alınır.
-- **Modüler esneme (9-slice):**
-  - Alta bağlı (Bottom) halkalar kaideyi oluşturur ve tabandan yüksekliklerini korur.
-  - Üste bağlı (Top) halkalar başlığı oluşturur ve tepeye olan mesafelerini korur.
-  - Kolon uzayıp kısaldıkça yalnızca gövde esner. Kesit büyüyüp küçüldüğünde silmelerin derinliği aynı kalır,
-    çünkü halka taşmaları ölçekle değil gerçek ofsetle uygulanır.
-  - Kolon kaide ve başlıktan kısaysa ikisi orantılı olarak sıkıştırılır ve inspector'da uyarı çıkar.
-- **Gövde:**
-  - Taper, gövdeyi yukarı doğru inceltir; başlık da incelen gövdeyi takip eder.
-  - Entasis, gövdeye hafif bir şişkinlik verir. Bunun için Bands değerinin 1'den büyük olması gerekir.
-- **Hazır profiller:** Plain, Pillar (pahlı kaide ve başlık bloğu) ve Classical (plinth, torus, apophyge,
-  astragal, echinus, abacus). Profiller kolonun genişliğine göre ölçeklenir.
-- **Yükseklik:** varsayılan olarak kattan gelir, bir üst katın döşemesinin altına kadar uzanır. Yeşil ok
-  yüksekliği, yan oklar genişliği ve derinliği değiştirir.
-- **UV:**
-  - U çevre boyunca döner. Dikiş köşededir; yuvarlak sütunlarda arkada (+Z) durur.
-  - V profil boyunca yukarı çıkar, böylece doku silmelerin üzerinden kesintisiz geçer.
-  - Keskin köşelerin iki yanındaki yüzler gerçek ölçüsünü korur.
-- **Malzemeler:** gövde, kaide/başlık ve üst/alt yüzler için ayrı ayrı.
-- Collider: Simple (yuvarlak/çokgen kolona capsule, kareye box), Mesh ya da None. Bake, duvar ve zeminde olduğu gibi çalışır.
-
-## Merdiven
-
-- **Oluşturma:** `GameObject > Basic Builder > Stairs (Straight)`, `Stairs (L)` ya da `Stairs (U)`. Merdivenin
-  orijini ilk basamağın ön kenarının ortasıdır ve merdiven +Z yönünde çıkar.
-- **Modüller:** merdiven, sırayla dizilen kol (Flight) ve sahanlık (Landing) modüllerinden oluşur. Böylece düz,
-  L, U ya da daha uzun dizilimler kurulur.
-  - Sahanlık düz devam edebilir, sola ya da sağa 90° dönebilir veya U dönüşü yapabilir.
-  - Inspector'daki "+ Flight" ve "+ Landing" düğmeleri modül ekler; ▲ ▼ sırayı değiştirir, ✕ siler.
-    Merdivende en az bir kol kalır.
-- **Yükseklik ve basamaklar:**
-  - Toplam yükseklik varsayılan olarak kattan gelir: bir sonraki katın döşeme üstüne kadar uzanır.
-  - Auto Steps açıkken basamak sayısı, toplam yükseklik ve tercih edilen rıht yüksekliğinden hesaplanır
-    (3 m için 17 basamak). Kollar bu basamakları "Share" oranlarına göre paylaşır.
-  - Tüm rıhtlar eşit yüksekliktedir. Rıht 21 cm'den yüksekse ya da 2 rıht + 1 basamak 60–66 cm aralığının
-    dışında kalıyorsa inspector'da uyarı çıkar.
-- **Stil:** Solid merdiven tabana kadar doludur. Slab merdivenin altında, eğime dik ölçülen eşit kalınlıkta bir
-  plak bulunur. Nosing, basamağın alttaki rıhtın üzerine taşmasıdır.
-- **Scene view:** yeşil ok toplam yüksekliği, küp genişliği değiştirir. Kolun sonundaki nokta basamak
-  derinliğini, düz sahanlığın sonundaki nokta sahanlık derinliğini ayarlar.
-- **UV:**
-  - V profili takip eder: doku rıhttan yukarı çıkar, nosing'in üzerinden dönüp basamak boyunca dikişsiz ilerler.
-  - U merdivenin genişliği boyunca uzanır.
-  - Yan yüzler ilk rıhttan açılarak devam eder.
-- **Malzemeler:** basamak/rıht, yanlar ve alt yüz için ayrı ayrı.
-- **Collider:** Mesh basamakları birebir izler. Ramp, kolların üzerinde düz bir eğim oluşturur; karakter
-  kontrolcüsü için daha uygundur. Bake, ramp collider'ı da korur.
-- **Korkuluk:** inspector'daki "Add Railing: Left / Right / Both" düğmeleri merdivenin kenarını izleyen
-  korkuluk ekler (bkz. Korkuluk).
-
-## Spiral merdiven
-
-- `GameObject > Basic Builder > Spiral Stairs` ya da araç çubuğundaki Stairs > Spiral. Orta direk etrafında kama
-  basamaklar ve dış tarafta helis korkuluk (balüsterli) oluşur.
-- Yarıçap, direk yarıçapı, dönüş (derece), yön (saat yönü), basamak kalınlığı ayarlanır. Yükseklik kattan gelir,
-  basamak sayısı tercih edilen rıht yüksekliğinden hesaplanır. Yürüme çizgisindeki basamak derinliği ve konfor
-  uyarısı inspector'da görünür.
-
-## Korkuluk
-
-- **Oluşturma:**
-  - `Tools > Basic Builder > Draw Railing`: aktif katta köşelere tıklayarak çizilir (duvar çizimiyle aynı
-    kısayollar). İlk köşeye tıklamak kapalı korkuluk yapar.
-  - `GameObject > Basic Builder > Railing` 3 m'lik düz bir korkuluk ekler.
-  - Merdiven inspector'ındaki "Add Railing" düğmeleri ve döşeme inspector'ındaki "Add Railing Along The Edge".
-- **Düzenleme:** köşeler duvardaki gibi sürüklenir, eklenir, silinir ve yuvarlatılır. Yeşil ok yüksekliği
-  değiştirir. Yuvarlatılmış köşelerde küpeşte ve barlar yayı izler; dikmeler yalnızca keskin köşelerde ve
-  aralarda durur.
-- **Merdiveni izleme:** Follow Stairs dolu olan korkuluk çizgisini merdivenden alır. Merdiven değişince
-  (genişlik, basamak, modül) korkuluk da güncellenir.
-  - Kollarda küpeşte nosing hattını izler, yani yükseklik her basamağın ucundan ölçülür.
-  - Dönen sahanlıklarda dış taraf sahanlığın kenarlarını dolaşır. Sonraki kola bir basamak önce yükselmeye
-    başlar, böylece eğim bozulmaz. İç tarafta küpeşte köşeyi çaprazlama keser.
-  - Dikmeler ve (alt ray yoksa) balüsterler basamakların üzerine oturur.
-- **Parçalar:**
-  - Küpeşte: kare ya da yuvarlak. Alt ray isteğe bağlıdır.
-  - Dikmeler: her keskin köşede ve en fazla "Max Post Spacing" aralıkla.
-  - Dolgu: Balusters (aralık hiçbir yerde "Max Gap" değerini geçmez; varsayılan 11 cm), Panel (cam, ahşap
-    ya da sac), Bars (yatay çubuklar) ya da None.
-- **Malzemeler:** küpeşte/raylar, dikmeler ve dolgu için ayrı ayrı. Collider: Simple (her kenar için bir box), Mesh ya da None.
-
-## Döşeme boşlukları ve odalar
-
-- **Merdiven boşluğu:** bir katın döşemesine ulaşan merdiven (düz, L, U ya da spiral), döşemede kendi boşluğunu
-  açar. Boşluk, basamakların üstünde baş yüksekliği (Headroom, varsayılan 2.1 m) kalacak kadar büyüktür ve
-  merdivenin vardığı kenar döşemenin kenarı olarak kalır. Döşeme inspector'ında Stairwells ile kapatılabilir.
-- **Elle delik:** döşeme inspector'ındaki **Add Hole** düğmesi, döşemenin altına taşınıp döndürülebilen bir delik
-  ekler (şaft, çatı penceresi). Boyutu Scene view'daki küplerle ya da inspector'dan değişir; köşeleri
-  yuvarlatılabilir. Döşemenin dışına taşan ya da başka bir delikle çakışan delik eklenmez ve uyarı çıkar.
-- **Odalar:** `Tools > Basic Builder > Add Floors To Rooms` (ya da araç çubuğundaki kat menüsü), aktif kattaki
-  duvarların çevrelediği her odaya döşeme ekler. Ayrı duvarlar birbirine değiyor ya da kesişiyorsa da oda
-  bulunur. Zaten döşemesi olan odalar atlanır.
-
-## Duvar birleşimleri ve silmeler
-
-- **Birleşimler:** uçları buluşan iki ayrı duvar köşede gönyeyle birleşir (L). Ucu başka bir duvarın ortasına
-  gelen duvar, o duvarın yüzünde biter (T). Duvarın kendi köşe noktaları değişmez. Duvar inspector'ında
-  Join Other Walls ile kapatılabilir.
-- **Silmeler:** duvar inspector'ındaki **Add Moulding...** ile süpürgelik, sandalye bandı, korniş ya da kuşak
-  silmesi ön, arka ya da iki yüze eklenir. Silme duvar boyunca uzanır: keskin köşelerde gönyelenir, yuvarlak
-  köşelerde döner, açıklıklarda (söve ve denizlik dahil) kesilir. Profil inspector'da nokta nokta düzenlenebilir
-  (x duvardan dışarı, y yukarı; noktalar yuvarlatılabilir).
-
-## Çatı
-
-- Kapalı bir duvarın inspector'ındaki **Add Roof**, araç çubuğundaki Roof ya da `GameObject > Basic Builder > Roof`.
-- Türler: **Flat** (her plan şekli), **Shed** (tek eğim), **Gable** (beşik, uçlarda beşik duvarları),
-  **Hip** (kırma). Eğimli çatılar dikdörtgen plan ister; başka şekillerde düz çatı yapılır ve uyarı çıkar.
-- Eğim (derece), saçak taşması, kalınlık ve "Ridge Across" (mahyayı kısa kenara çevirir) ayarlanır. Çatı,
-  duvarların üstüne oturur. İçeride eğimli çatının alt yüzü duvarın iç üst kenarından başlar (**Wall Thickness**).
-- Eğimli çatının tutamaçları dikdörtgeni korur: köşe sürüklenince karşı köşe sabit kalır, kenar ortası o kenarı
-  dik olarak taşır. Plan dikdörtgen olmaktan çıkmışsa inspector'daki **Make The Outline A Rectangle** düzeltir.
-  Düz çatının köşeleri serbestçe sürüklenir ve yuvarlatılabilir.
-- Malzemeler: çatı yüzü, alt yüz, saçak/kenar ve beşik duvarları.
-
-## Bake
-
-- **Hızlı bake:** `Tools > Basic Builder > Bake Selection` / `Bake Building` ya da inspector'daki Bake düğmesi.
-  Mesh olduğu gibi kalır, Basic Builder ayarları silinir. Pencere ve kapı modelleri yerinde kalır.
-- **Bake kalıcıdır:** Ctrl+Z bake'i geri almaz. Bake edilen objelerin geri alma geçmişi de silinir, yani bake'ten
-  önceki düzenlemelere de dönülemez. Basic Builder'daki diğer her işlem (çizim, tutamaç, inspector, kat,
-  hazır ayar) Ctrl+Z ile geri alınır ve mesh'ler anında eski haline döner.
-- **Bake penceresi:** `Tools > Basic Builder > Bake...` Her parça kendi objesi ve mesh'iyle kalır; birleştirme yapılmaz.
-  - **Mark Static:** batching, lightmap, occlusion ve reflection probe bayraklarını işaretler.
-  - **Save Mesh Assets:** mesh'leri seçilen klasöre `.asset` olarak kaydeder. Prefab yapmak ya da mesh'i başka
-    sahnede kullanmak için gereklidir.
-
-## Texel density ve doku ölçeği
-
-`Project Settings > Basic Builder`:
-
-- **Texel Density (px/m):** varsayılan 512. Bir doku karosunun dünyada kapladığı alan şöyle hesaplanır:
-  doku çözünürlüğü / texel density. Örneğin 1024 px'lik bir doku 2 m'yi kaplar.
-- **Material Rules:** malzeme başına ayar. *Texel Density* modunda isteğe bağlı olarak o malzemeye özel bir
-  density verilebilir. *Real World Size* modunda doku, belirtilen gerçek ölçüyü (ör. 2 × 2 m tuğla) kaplar.
-  Dönüş değeri dokuyu çevirir, örneğin plank'leri dikey yapmak için 90 girin. Offset dokuyu kaydırır.
-
-UV kuralları:
-
-- Duvarlarda U duvar boyunca, V profil boyunca ilerler. V aşağıdan yukarı ön yüzden başlar, üst yüzden
-  geçerek arka yüze devam eder. Böylece plank'ler kenarı kesintisiz döner.
-- U, her yüzün kendi uzunluğuyla ölçülür. Bu yüzden keskin ve yuvarlatılmış köşelerde doku kopmaz ve hiçbir
-  yüzde sünmez.
-- Duvar uçlarındaki kapaklar ön yüzden açılır; doku köşeden kapağa devam eder.
-- Döşeme üstleri X/Z düzleminde planar eşlenir. Böylece komşu döşemeler aynı hizada birleşir.
-- Kolon ve merdivenlerde V profil boyunca ilerler: doku silmelerin, nosing'in ve basamakların üzerinden
-  kesintisiz geçer. Korkuluk küpeştesi ve barları yol boyunca, dikmeler ve balüsterler yukarı doğru eşlenir.
-- Hiçbir yüzde doku aynalanmaz.
-
-## Sınırlamalar
-
-- Bake edilmemiş parçalar mesh'lerini sahnede tutar. Prefab asset'in içinde mesh saklanmaz; prefab sahneye
-  konunca yeniden üretilir. Kalıcı bir prefab için Bake penceresinde "Save Mesh Assets" kullanın.
-- Bir açıklık keskin bir duvar köşesinin üzerinden geçemez. Üst üste binen iki açıklıktan ikincisi yok sayılır.
-- Slab merdivenin yan yüzlerinde her basamakta bir üçgen kalır (eğik plak ile basamak dişi). Solid
-  merdivenler tamamen quad'dır.
-- Merdiven korkuluğunda alt ray kapalıysa balüsterler basamağa oturur, ama küpeşte ile aralarındaki
-  mesafe basamak boyunca değişir.
-- Eğimli çatılar yalnızca dikdörtgen planda yapılır.
-- Boolean Cutter: örülen kesiğin silueti merkezinden yıldız biçimli olmalıdır (kutu, silindir, çokgen). Boolean
-  kesikte kesilen düz yüz yeniden quad'larla dolar ama eğri kenarlara yakın uzun üçgenler kalabilir. Zemin
-  delikleri dışbükey (convex) planlı zeminlerde halka + ızgara quad'larıyla, diğerlerinde üçgenleme ile dolar.
-- Silmelerin profili bir duvar boyunca sabittir; birleşen iki duvarın silmeleri kendi duvarlarının uç kesimine göre
-  biter.
-
-## Kurulum
+## Install
 
 `Window > Package Manager > + > Install package from git URL...`
 
@@ -438,4 +34,236 @@ UV kuralları:
 https://github.com/klardac/BasicBuilder.git?path=/Assets/BasicBuilder
 ```
 
-Unity 6 gerektirir (6000.3 ile test edildi). Built-in, URP ve HDRP ile çalışır; yalnızca mesh üretir.
+Needs Unity 6 (tested with 6000.3). It only produces meshes, so it is made to work with the Built-in pipeline, URP and HDRP.
+
+## Quick start
+
+1. `Tools > Basic Builder > Create Building`. Set up the levels in the Building inspector.
+2. `Draw Walls`: click corners. When the walls close a room, a floor is added.
+3. `Place Openings`: click on walls to add doors and windows.
+4. Add columns with `Place Columns`, stairs from `GameObject > Basic Builder`, railings with `Draw Railing`.
+5. Select a closed wall and press **Add Roof**.
+6. Drag materials onto faces. Set the texture scale in `Project Settings > Basic Builder`.
+7. When you are done, `Tools > Basic Builder > Bake...`.
+
+**To see a finished building,** run `Tools > Basic Builder > Create Sample Scene`. It makes a two-storey house with an L plan,
+a tiled roof, stairs, a porch and a balcony, all of it editable. Beside it stands a test building with one of every part,
+textured with an "F" so mirrored or turned UVs are easy to spot. The house uses the [library](#library-styles-and-presets),
+which is installed first if it is not there yet.
+
+## Toolbar, shortcuts and workflow
+
+- **Toolbar:** in the Scene view (Overlays menu > Basic Builder). It has the active level, every tool, Library, Styles, Bake
+  and the quick start (?).
+- **Shortcuts** (`Edit > Shortcuts > Basic Builder`): Alt+Shift+W walls, F floor, R railing, O openings, C columns, S styles.
+- **Right click in the Scene view:** on a wall, add a window, door or niche there, add or delete a corner, split the wall;
+  on a floor, add a hole or a railing along its edge; on a roof, add a window or a chimney; select the level or bake.
+- **Typed lengths:** while drawing, type a length (`3.5`) and press Enter: the next corner goes exactly that far towards
+  the mouse. Click the length label beside a selected corner to type that side's length.
+  `Project Settings > Basic Builder > Lengths In Centimetres` shows centimetres.
+- **Snapping:** while drawing, the mouse snaps to the corners, middles and lines of walls and lines up with other corners
+  (dashed guides). Shift: 45° steps. Ctrl: free.
+- **Materials:** drag a material from the Project window or the library onto a face. It goes to that face only (a wall's front,
+  back, top or reveal, a stair's sides, ...); the field that will change is shown at the mouse.
+- **Plan image:** `Tools > Basic Builder > Add Plan Image` lays a floor plan on the level to trace. **Set Scale From Two
+  Points:** click two points and type the real length. It is never baked or exported.
+- **Measure:** click two points; or hover in a room for the clear width between two wall faces (Shift: along the wall).
+- **Lengths** and **Rooms** on the toolbar show the length of every wall, and every room's name and net area.
+- **Align:** `Tools > Basic Builder > Align` lines up or spreads out the selected objects along X or Z.
+- **Problems:** `Tools > Basic Builder > Problems` lists every warning in the scene; click one to go to its part. Openings a
+  wall had to leave out are outlined in red with the reason.
+
+## Buildings and levels
+
+- **Theme:** one asset with the materials of a whole building (`Create > Basic Builder > Building Theme`; the library has Brick, Modern and
+  Rustic). Choose it in the Building inspector: parts use it wherever they have no material of their own. **Use The Theme Everywhere**
+  takes the materials you gave by hand off, so everything follows the theme.
+- The Building inspector lists the levels: name, height, slab thickness and the active level, on which new parts are made.
+  Levels stack by themselves: changing a level's height moves everything above it.
+- **Add Level Above**, **Add Basement**, **Remove Active Level**; on each level **+** (copy it above) and **▲ ▼** (move it).
+- The eye hides a level, **G** ghosts it (hidden, drawn as lines) and **L** locks it. The Scene view can show all levels,
+  the active one, or the active one and those below. None of this affects the game.
+- `Move Selection To Active Level` moves objects to the active level and keeps their height above the floor.
+
+## Walls and floors
+
+- **Draw:** `Draw Walls` / `Draw Floor`. Clicking the first corner or pressing Enter finishes; Backspace removes the last corner,
+  Esc cancels, a right click finishes and leaves the tool.
+- **Room:** click two opposite corners: walls, a floor and, if you like, a roof.
+- **Edit in the Scene view:** drag corners and side middles. Shift+click a side's middle adds a corner, Delete removes the selected one.
+  Pull a selected corner's blue handle to round it (one segment: a chamfer; half the width: a half circle). The green
+  arrow sets a wall's height.
+- **Pull new sides:** the green **+** at a selected corner extends the wall from an end, or starts a new joined wall from
+  a middle corner. The orange button on a side's middle adds a corner there (for a T).
+- **Walls:** thickness; the drawn line is the wall's centre, front or back; the height comes from the level unless you set
+  it; separate materials for the front, back, top and ends, and reveals. **Reverse Direction** swaps front and back. **Add Floor Under Loop**
+  adds a floor out to a closed wall's outer face.
+- **Lower part:** drop a material on **Lower Part** for bathroom tiles, panelling or a stone base up to a height, on one face or both.
+- **Material zones:** `Advanced > Material Zones` gives a stretch of a face another material, up to a height or all the way.
+- **Floors:** the thickness comes from the level unless you set it; separate materials for the top, bottom and edge.
+  **Add Railing Along The Edge** adds a closed railing 5 cm inside the edge. **Paint The Room's Walls** paints every
+  wall face of the room at once, all the way or up to a height.
+- **Texture Tiling (UV):** add this component to any part to scale, turn or shift its textures.
+
+## Doors, windows and niches
+
+- `Place Openings`: pick a kind, a shape (rectangle, arch, circle), a style or a prefab, and click on walls. A prefab's
+  hole is sized to its model.
+- An opening is a child of its wall and stays on it: it slides along, sits in the middle of the thickness, and a door
+  stays on the floor.
+- Holes are woven into the wall's quads: rectangles leave quads only, arches and circles get a ring of quads.
+- With several selected: align them, give them one sill height, distribute or space them.
+- **Reveal, trim and sill:** a reveal material of its own; a trim (frame) on the outside, inside or both, which follows arches and
+  circles; a sill under a window. They are part of the wall's mesh.
+- **Generated model:** **Add Generated Model** (or Model in the Place Openings panel) makes a frame with glass panes and bars,
+  or a door leaf, that fits the hole and follows its size.
+- **Windows** can have louvred **Shutters**, a **Flower Box** and an **Open Sash**. **Door leaves** can be plain, with 1 to 6 raised panels, or
+  glazed above, with a **Handle**.
+- **Doors that open:** with **Openable** on, the leaf turns on its hinges. Choose left, right or double leaves, the side it
+  swings to and the angle. In Play mode the **Door** component has `Open()`, `Close()`, `Toggle()` and the events
+  `opened` / `closed`, or **Open When Near** opens it when the player comes close. Works after a bake too.
+- **Your own models:** add **Opening Frame** to a model (at the bottom middle of its frame, with its outer size). Fit To Model sizes
+  the hole to it; with Scale To Hole the model follows the hole instead. Scripts on it keep working.
+
+## Roofs
+
+- Select a closed wall and press **Add Roof**, use Roof on the toolbar, or tick *Add a roof* in the Room tool.
+- **The roof follows its wall:** move, reshape or thicken the wall, or change the level's height, and the roof goes along.
+  **Follows Wall** in the roof's inspector shows the wall: clear it to move and reshape the roof by hand, or tie an older roof
+  to its wall with **Follow The Wall Under It**.
+- **Types:**
+
+  | Type | Outline |
+  |---|---|
+  | **Flat**: a slab | any |
+  | **Gable**: ridges along the wings, triangular gable walls at their ends | square corners (rectangle, L, T, U, ...) |
+  | **Hip**: slopes on every side | square corners (rectangle, L, T, U, ...) |
+  | **Shed**: one slope | a rectangle |
+
+  An outline that does not suit the type gets a flat roof and a warning.
+- Pitch, overhang, thickness and materials for the roof, underside, eaves and gables. On a rectangle **Ridge Across** turns a gable roof's
+  ridge to the short side.
+- Inside, the underside starts at the walls' inner top edge, so no ledge shows. **Ceiling** closes the room with a flat ceiling on
+  top of the walls instead.
+- **Roof windows:** **Add Roof Window** in the roof's inspector, or right click the roof where you want it. Move it over the roof
+  and it settles on the slope there. It cuts its own hole and must fit on one slope.
+- **Details:** **Gutters** with downpipes, **Ridge Tiles**, and a **Parapet** round a flat roof.
+- **Chimneys:** **Add Chimney**, or right click the roof. It stands on the slope and always rises over the ridge; **Down Into The
+  House** takes it down to a fireplace.
+
+## Columns
+
+- `GameObject > Basic Builder > Column (Square)` / `Column (Round, Classical)`, or `Place Columns` to click them onto the grid.
+  A column that is selected when the tool opens is copied.
+- **Section:** rectangle (with rounded corners), round or polygon.
+- **Rings:** the base and capital are profile rings. Drag the orange rings in the Scene view; click between two for a new one;
+  Delete removes one. Two neighbouring rings rounded by half their distance make a torus.
+- **They stretch like a 9-slice:** base and capital keep their size and depth, only the shaft grows.
+- **Taper** and **Entasis** (needs Bands above 1), and the presets Plain, Pillar and Classical.
+
+## Stairs
+
+- `GameObject > Basic Builder > Stairs (Straight)`, `(L)` or `(U)`. The origin is the middle of the first step's front edge; stairs climb along +Z.
+- **Modules:** flights and landings in any order; a landing goes straight on, turns left or right, or makes a U-turn.
+- **Rise:** from the level, up to the next level's floor. **Auto Steps** picks the number of steps (17 for 3 m) and the flights share
+  them. All risers are equal; a warning shows when they are uncomfortable.
+- **Style:** Solid, Slab or Ramp (**Make It 1:12** for an accessible one); nosing; separate materials for steps, sides and underside.
+- **Collider:** the steps, or a smooth ramp for character controllers.
+- **Spiral:** `GameObject > Basic Builder > Spiral Stairs`: wedge steps round a pole with a helical railing.
+
+## Railings
+
+- `Draw Railing`, `GameObject > Basic Builder > Railing`, **Add Railing** in the stairs' inspector, or along a floor's edge.
+- **Following stairs:** the railing keeps to its side of the stairs: up the nosings, round the landings, and along when they change.
+- Square or round handrail, optional bottom rail, posts at sharp corners and at most **Max Post Spacing** apart, and an infill:
+  balusters (never a gap wider than **Max Gap**), a panel, bars or none.
+- **Post Caps:** flat, pyramid or ball. **Turned** balusters look lathe-made (about 200 triangles each).
+
+## Wall joins and mouldings
+
+- Two walls whose ends meet are mitred (L); a wall that ends on another stops at its face (T); three or more ends meet
+  cleanly (Y, X). Thicknesses may differ. Switch it off with **Join Other Walls**.
+- **Add Moulding...** on a wall: skirting, chair rail, cornice or string course on either face or both. It mitres at corners and stops
+  at openings. The profile can be edited point by point.
+
+## Rooms and floor holes
+
+- `Add Floors To Rooms` gives every room on the active level that has none a floor. Rooms are found from any walls that touch or cross.
+- **Stairwells:** a floor opens by itself where stairs come up, with **Headroom** (2.1 m) above the steps.
+- **Add Hole** on a floor: a hole you can move, turn, resize and round.
+
+## Boolean cutters and imported meshes
+
+- `GameObject > Basic Builder > Boolean Cutter (Box / Cylinder / Sphere)` cuts the parts it touches and follows when you move it. Any
+  closed, readable mesh will do.
+- **Mode:** *Auto* weaves prisms that go square through a wall or floor into the quads, and cuts the rest as a boolean; *Woven*
+  and *Boolean* force one. The inspector lists how each part was cut.
+- **Cuts** picks the kinds of part, **Reveal Material** the cut's inner faces. A bake keeps the cuts and removes the cutters.
+- `Cut Opening Into Selected Mesh` puts a window in an imported mesh (closed and Read/Write enabled). The original mesh is kept
+  and comes back when the openings go.
+
+## Library, styles and presets
+
+- **Library:** `Tools > Basic Builder > Library > Open Library`. **Install Library** makes everything in
+  `Assets/Basic Builder Library`, for the project's render pipeline:
+  - 36 materials with 2K textures and normal maps: tiles, parquet, marble, concrete, brick, plaster, wood, adobe, paint, roof
+    tiles, metal, slate, frames, glass;
+  - 26 windows, doors and niches to drag onto a wall;
+  - 3 building themes.
+
+  **Mine** holds your own materials: drop in a material or a texture (a `_Normal` texture beside it becomes its normal map). When a
+  newer Basic Builder has a better library, the window offers to update it. **An update replaces your changes to the library's
+  own files.**
+- **Styles:** `Tools > Basic Builder > Styles`. An *Opening Style* keeps an opening's size, shape, trim, sill, materials and model; a *Wall
+  Style* keeps thickness, height, materials and mouldings. Place, draw or apply them, or make one from the selected part.
+- **Presets:** Library > My Presets saves any part's settings (not its corners) for other parts, and exports them as a `.unitypackage`.
+
+## Colliders
+
+Each wall, floor, column and railing has its own **Collider**:
+
+- **Simple** (new parts): the fewest boxes that leave a wall's openings free; boxes or a few convex pieces for a floor; a capsule or box
+  for a column; a box per side for a railing. A part with a free-form cut uses its mesh instead.
+- **Mesh:** exactly what is seen.
+- **None.**
+
+## Bake and export
+
+- **Bake Selection**, **Bake Building** or the Bake button of a part: the mesh stays, the settings go. **A bake cannot be undone**, so the
+  question before it offers to save the scene first.
+- `Bake...` has options:
+  - **Mark Static:** batching, lightmaps, occlusion and reflection probes. Glass, railings and models never hide what is behind them.
+  - **Combine:** none (each part stays its own object), or by material, level or room. Parts keep their own colliders.
+  - **Remove Hidden Faces:** drops faces pressed against another part.
+  - **Save Mesh Assets:** needed for prefabs and other scenes.
+- Before a bake, overlapping faces, open edges and broken triangles are listed.
+- **Export:** `Export Selection As OBJ...` (with its `.mtl` and a folder of textures, quads kept as quads) and `As FBX...` (with Unity's FBX
+  Exporter package).
+- **Small Parts Cast Shadows** in the settings: off makes the shadow pass cheaper.
+
+## Texel density and UVs
+
+`Project Settings > Basic Builder`:
+
+- **Texel Density (px/m)**, 512 by default: a texture covers its size in pixels divided by this, so 1024 px covers 2 m.
+- **Material Rules:** a density, a real-world size, a turn or an offset for one material.
+
+How the UVs run:
+
+- On walls U runs along the wall and V up the front, over the top and down the back, so textures turn the edge without a break.
+  Corners, rounded ones too, neither tear nor stretch the texture.
+- Floor tops are mapped in X/Z, so neighbouring floors line up.
+- On columns and stairs V follows the profile over mouldings, nosings and steps.
+- No face is ever mirrored.
+
+**Texel Density Checker:** `Tools > Basic Builder > Texel Density Checker` shows a checker of 64 px squares and the density of the selected object.
+
+## Limits
+
+- Parts that are not baked keep their mesh in the scene: a prefab of them makes it again when placed. For a lasting prefab, bake with
+  **Save Mesh Assets**.
+- An opening cannot cross a sharp corner of a wall. Of two that overlap, the second is left out with a warning.
+- Gable and hip roofs need square corners, shed roofs a rectangle.
+- A woven cutter's outline must be star-shaped from its middle (boxes, cylinders, polygons). Booleans may leave thin triangles near curves.
+- A slab stair's sides have one triangle per step; solid stairs are all quads.
+- Mouldings have one profile along the wall and end with its joint.

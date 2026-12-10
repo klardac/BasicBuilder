@@ -38,7 +38,7 @@ namespace BasicBuilder.EditorTools
             var lay0 = StairMesher.Plan(spec0);
             int steps = lay0.modules.Sum(m => m.steps);
             InspectorUI.Header(st0.style == StairStyle.Ramp ? "Ramp" : "Stairs", targets.Length > 1 ? $"{targets.Length} stairs selected"
-                : $"{steps} steps · riser {Units.Length(lay0.riser)} · rise {Units.Length(spec0.rise)} · {StairOps.Comfort(lay0.riser, spec0.going)}", null, "Stairs");
+                : $"{steps} steps · riser {Units.Length(lay0.riser)} · rise {Units.Length(spec0.rise)}" + (StairOps.Comfort(lay0.riser, spec0.going) is string comfort ? " · " + comfort : ""), null, "Stairs");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             var style = serializedObject.FindProperty("style");

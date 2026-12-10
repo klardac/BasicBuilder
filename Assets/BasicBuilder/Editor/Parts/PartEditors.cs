@@ -30,7 +30,14 @@ namespace BasicBuilder.EditorTools
                 Prop("closed", "Closed Loop");
             }
             using (InspectorUI.Section("Surfaces", "Drop a material on a swatch or on the wall's face in the Scene view. Material Zones (Advanced) put other materials on parts of a face."))
-                InspectorUI.Swatches(serializedObject, ("frontMaterial", "Front"), ("backMaterial", "Back"), ("edgeMaterial", "Top / Ends"), ("jambMaterial", "Openings"));
+            {
+                InspectorUI.Swatches(serializedObject, ("frontMaterial", "Front"), ("backMaterial", "Back"), ("edgeMaterial", "Top / Ends"), ("jambMaterial", "Openings"), ("wainscotMaterial", "Lower Part"));
+                if (serializedObject.FindProperty("wainscotMaterial").objectReferenceValue != null)
+                {
+                    InspectorUI.Length(serializedObject.FindProperty("wainscotHeight"), "Lower Part Height", 0.1f, 2.5f);
+                    Prop("wainscotSides", "Lower Part On");
+                }
+            }
             if (InspectorUI.Advanced("Wall"))
                 using (new EditorGUI.IndentLevelScope())
                 {
@@ -129,6 +136,7 @@ namespace BasicBuilder.EditorTools
         }
 
         static Material roomPaint;
+        static float roomPaintHeight;
 
         static readonly Color HandleColor = new Color(0.3f, 0.75f, 1f, 1f);
 
@@ -178,13 +186,15 @@ namespace BasicBuilder.EditorTools
             using (new EditorGUILayout.HorizontalScope())
             {
                 roomPaint = (Material)EditorGUILayout.ObjectField(roomPaint, typeof(Material), false);
+                roomPaintHeight = Mathf.Max(0f, EditorGUILayout.FloatField(roomPaintHeight, GUILayout.Width(44f)));
+                GUILayout.Label(new GUIContent("m", "Up to this height (m). 0: the whole wall."), GUILayout.Width(14f));
                 using (new EditorGUI.DisabledScope(roomPaint == null))
                     if (GUILayout.Button(new GUIContent("Paint The Room's Walls", "Every wall face around this floor's room gets the material (zones on the walls).")))
                         foreach (var t in targets)
                         {
                             var f = (BuilderFloor)t;
                             var level = f.GetComponentInParent<BuildingLevel>();
-                            if (level == null || RoomOps.PaintRoom(level, RoomOps.PointIn(f), roomPaint) == 0)
+                            if (level == null || RoomOps.PaintRoom(level, RoomOps.PointIn(f), roomPaint, roomPaintHeight) == 0)
                                 Debug.LogWarning($"[Basic Builder] '{f.name}' is not inside a room closed by walls on its level.", f);
                         }
             }
@@ -474,45 +484,80 @@ namespace BasicBuilder.EditorTools
             EditorGUI.BeginChangeCheck();
             var type = serializedObject.FindProperty("type");
             var kind = type.hasMultipleDifferentValues ? (RoofType)(-1) : (RoofType)type.enumValueIndex;
-            using (InspectorUI.Section("Shape", "Drag the corners and side middles in the Scene view: a sloped roof keeps its rectangle."))
+            var wall = serializedObject.FindProperty("wall");
+            bool follows = wall.objectReferenceValue != null && !wall.hasMultipleDifferentValues;
+            using (InspectorUI.Section("Shape", "A roof that follows a wall takes its outline, top and thickness. Without one, drag the corners and side middles in the Scene view."))
             {
+                EditorGUILayout.PropertyField(wall, InspectorUI.Tip(wall, "Follows Wall"));
                 InspectorUI.IconEnum(type, "Type", InspectorUI.RoofTypes);
                 if (kind != RoofType.Flat) InspectorUI.Angle(serializedObject.FindProperty("pitch"), "Pitch", 5f, 70f);
                 InspectorUI.Length(serializedObject.FindProperty("overhang"), "Overhang", 0f, 1.5f);
                 InspectorUI.Length(serializedObject.FindProperty("thickness"), "Thickness", 0.03f, 0.6f);
                 if (kind == RoofType.Gable || kind == RoofType.Shed || (int)kind < 0)
                 {
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("turn"), new GUIContent(kind == RoofType.Shed ? "Slope The Other Way" : "Ridge Across"));
+                    if (kind == RoofType.Shed || targets.Length > 1 || RoofOps.IsRectangle(r0)) // an L or T has its ridges along its wings
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("turn"), new GUIContent(kind == RoofType.Shed ? "Slope The Other Way" : "Ridge Across"));
                     var fill = serializedObject.FindProperty("fillGables");
                     EditorGUILayout.PropertyField(fill, InspectorUI.Tip(fill, "Gable Walls"));
                 }
-                if (kind != RoofType.Flat) InspectorUI.Length(serializedObject.FindProperty("gableThickness"), "Wall Thickness", 0.05f, 1f);
+                if (kind != RoofType.Flat && !follows) InspectorUI.Length(serializedObject.FindProperty("gableThickness"), "Wall Thickness", 0.05f, 1f);
+                if (kind != RoofType.Flat)
+                {
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("ceiling"));
+                    var gutters = serializedObject.FindProperty("gutters");
+                    EditorGUILayout.PropertyField(gutters);
+                    if (gutters.boolValue)
+                        using (new EditorGUI.IndentLevelScope()) EditorGUILayout.PropertyField(serializedObject.FindProperty("downpipes"));
+                    if (kind != RoofType.Shed) EditorGUILayout.PropertyField(serializedObject.FindProperty("ridgeTiles"));
+                }
+                if (kind == RoofType.Flat || (int)kind < 0) InspectorUI.Length(serializedObject.FindProperty("parapet"), "Parapet", 0f, 1.5f);
                 if (targets.Length == 1 && (int)kind >= 0) InspectorUI.Preview(90f, Section(r0), "cross-section");
             }
             using (InspectorUI.Section("Surfaces"))
-                InspectorUI.Swatches(serializedObject, ("roofMaterial", "Roof"), ("undersideMaterial", "Underside"), ("edgeMaterial", "Eaves"), ("gableMaterial", "Gables"));
+                InspectorUI.Swatches(serializedObject, ("roofMaterial", "Roof"), ("undersideMaterial", "Underside"), ("edgeMaterial", "Eaves"), ("gableMaterial", "Gables"), ("gutterMaterial", "Gutters"));
             if (InspectorUI.Advanced("Roof"))
                 using (new EditorGUI.IndentLevelScope())
                 {
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), InspectorUI.Tip(serializedObject.FindProperty("generateCollider"), "Collider"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("points"), InspectorUI.Tip(serializedObject.FindProperty("points"), "Corners"), true);
+                    using (new EditorGUI.DisabledScope(follows))
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("points"), InspectorUI.Tip(serializedObject.FindProperty("points"), "Corners"), true);
                 }
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
                 foreach (var t in targets) BuilderSystem.Refresh((BuilderRoof)t);
             }
-            if (targets.Cast<BuilderRoof>().Any(r => r.type != RoofType.Flat && !RoofOps.IsRectangle(r)) &&
-                GUILayout.Button(new GUIContent("Make The Outline A Rectangle", "Sloped roofs need a rectangle: moves the corners onto the outline's bounding rectangle.")))
+            if (targets.Length == 1)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(new GUIContent("Add Roof Window", "A window in the largest slope: move it where you want it. Or right click the roof in the Scene view.")))
+                        Selection.activeGameObject = RoofOps.AddWindow(r0).gameObject;
+                    if (GUILayout.Button(new GUIContent("Add Chimney", "A chimney on the largest slope: move it where you want it. Or right click the roof in the Scene view.")))
+                        Selection.activeGameObject = RoofOps.AddChimney(r0).gameObject;
+                }
+            if (targets.Cast<BuilderRoof>().Any(r => r.wall == null) &&
+                GUILayout.Button(new GUIContent("Follow The Wall Under It", "Ties the roof to the closed wall it sits on: move, reshape or thicken the wall and the roof goes along.")))
+                foreach (BuilderRoof r in targets)
+                {
+                    var under = r.wall == null ? RoofOps.WallUnder(r) : null;
+                    if (under == null) { if (r.wall == null) Debug.LogWarning("[Basic Builder] No closed wall under this roof.", r); continue; }
+                    Undo.RecordObjects(new Object[] { r, r.transform }, "Follow Wall");
+                    r.wall = under;
+                    BuilderSystem.Refresh(r);
+                }
+            if (targets.Cast<BuilderRoof>().Any(r => r.wall == null && !RoofOps.CanSlope(r)) &&
+                GUILayout.Button(new GUIContent("Make The Outline A Rectangle", "Sloped roofs need square corners: moves the corners onto the outline's bounding rectangle.")))
                 foreach (var t in targets) RoofOps.MakeRectangle((BuilderRoof)t);
-            EditorGUILayout.HelpBox("The origin is on top of the walls. Sloped roofs keep a rectangle: drag a corner (the opposite one stays) or a side's middle. " +
-                                    "Flat roofs take any outline.", MessageType.None);
+            EditorGUILayout.HelpBox(follows ? "The roof is on its wall: change the wall, or clear Follows Wall to move and reshape the roof by hand."
+                : "The origin is on top of the walls. A sloped roof over a rectangle keeps it: drag a corner (the opposite one stays) or a side's middle. " +
+                  "Gable and hip roofs take any outline with square corners (L, T...), flat roofs any outline.", MessageType.None);
             if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
         void OnSceneGUI()
         {
             var r = (BuilderRoof)target;
+            if (r.wall != null) return; // its outline is the wall's
             // a sloped roof keeps its rectangle: corners and sides resize it instead of bending it
             if (r.type != RoofType.Flat && RoofOps.IsRectangle(r))
             {
@@ -548,7 +593,20 @@ namespace BasicBuilder.EditorTools
                     InspectorUI.Length(serializedObject.FindProperty("glassThickness"), "Glass", 0.002f, 0.04f);
                 }
                 if (style.enumValueIndex == (int)OpeningModelStyle.Door || style.hasMultipleDifferentValues)
+                {
                     InspectorUI.Length(serializedObject.FindProperty("leafThickness"), "Leaf Thickness", 0.02f, 0.1f);
+                    var design = serializedObject.FindProperty("leafDesign");
+                    EditorGUILayout.PropertyField(design, InspectorUI.Tip(design, "Leaf Design"));
+                    if (design.enumValueIndex == (int)LeafDesign.Panels || design.hasMultipleDifferentValues)
+                        EditorGUILayout.PropertyField(serializedObject.FindProperty("leafPanels"), InspectorUI.Tip(serializedObject.FindProperty("leafPanels"), "Panels"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("handle"));
+                }
+                if (style.enumValueIndex == (int)OpeningModelStyle.Window || style.hasMultipleDifferentValues)
+                {
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("sashAngle"), InspectorUI.Tip(serializedObject.FindProperty("sashAngle"), "Open Sash"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("shutters"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("flowerBox"));
+                }
             }
             if (style.enumValueIndex == (int)OpeningModelStyle.Door && !style.hasMultipleDifferentValues)
                 using (InspectorUI.Section("Door", "Openable: the leaf swings on its hinges in Play mode. The Door component below opens it: " +
@@ -564,7 +622,7 @@ namespace BasicBuilder.EditorTools
                     }
                 }
             using (InspectorUI.Section("Surfaces"))
-                InspectorUI.Swatches(serializedObject, ("frameMaterial", "Frame"), ("glassMaterial", "Glass"), ("leafMaterial", "Leaf"));
+                InspectorUI.Swatches(serializedObject, ("frameMaterial", "Frame"), ("glassMaterial", "Glass"), ("leafMaterial", "Leaf"), ("handleMaterial", "Handle"), ("shutterMaterial", "Shutters"));
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();

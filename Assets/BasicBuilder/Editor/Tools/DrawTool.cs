@@ -262,7 +262,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 200, 320, 168);
+            panel = new Rect(10, view.position.height - 32 - panelHeight, 320, panelHeight);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
             CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room" });
@@ -277,7 +277,7 @@ namespace BasicBuilder.EditorTools
             {
                 Style = (WallStyle)EditorGUILayout.ObjectField(new GUIContent("Style", "A saved wall (Tools > Basic Builder > Styles)."), Style, typeof(WallStyle), false);
                 using (new EditorGUI.DisabledScope(Style != null))
-                    Thickness = EditorGUILayout.FloatField(new GUIContent("Thickness (m)", "Thickness of the floors you draw."), Thickness);
+                    Thickness = EditorGUILayout.FloatField(new GUIContent("Thickness (m)", "Thickness of the walls you draw."), Thickness);
                 FloorUnderRoom = EditorGUILayout.ToggleLeft("Add a floor when the walls form a room", FloorUnderRoom);
             }
             if (CurrentMode != Mode.Walls || Style == null)
@@ -289,9 +289,17 @@ namespace BasicBuilder.EditorTools
             string where = b != null && b.ActiveLevel != null ? $"On {b.name} / {b.ActiveLevel.name}" : "No building selected: drawing at height 0";
             GUILayout.Label(where, EditorStyles.miniLabel);
             GUILayout.Label("Click: corner   Type a length + Enter: exact corner   First corner / Enter: finish   Backspace: undo   Esc / right click: leave   Shift: 45°   Ctrl: free (no grid, no snapping to walls)", EditorStyles.wordWrappedMiniLabel);
+            // as high as what is in it
+            if (Event.current.type == EventType.Repaint)
+            {
+                float used = GUILayoutUtility.GetLastRect().yMax + 6f;
+                if (Mathf.Abs(used - panelHeight) > 1f) { panelHeight = used; view.Repaint(); }
+            }
             GUILayout.EndArea();
             Handles.EndGUI();
         }
+
+        float panelHeight = 168f;
 
         /// <summary>The axis-aligned rectangle (in the active level's plan) with these opposite corners, closed.</summary>
         internal static List<Vector3> Rectangle(Vector3 a, Vector3 b)

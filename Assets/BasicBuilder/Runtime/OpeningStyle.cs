@@ -48,8 +48,15 @@ namespace BasicBuilder
         [Tooltip("Panes up.")] [Min(1)] public int rows = 1;
         [Tooltip("Width of the model's frame (m).")] [Min(0.01f)] public float frameWidth = 0.06f;
         [Tooltip("Depth of the model's frame (m).")] [Min(0.01f)] public float frameDepth = 0.07f;
+        [Tooltip("What a door's leaf looks like.")] public LeafDesign leafDesign;
+        [Tooltip("Panels on a door's leaf.")] [Range(1, 6)] public int leafPanels = 2;
+        [Tooltip("A handle on a door's leaf.")] public bool handle;
+        [Tooltip("Shutters beside a window.")] public bool shutters;
+        [Tooltip("A flower box under a window.")] public bool flowerBox;
         [Tooltip("Material of the model's frame and bars.")] public Material frameMaterial;
         [Tooltip("Material of the glass.")] public Material glassMaterial;
         [Tooltip("Material of a door's leaf.")] public Material leafMaterial;
+        [Tooltip("Material of a door's handle.")] public Material handleMaterial;
+        [Tooltip("Material of the shutters and the flower box.")] public Material shutterMaterial;
     }
 }

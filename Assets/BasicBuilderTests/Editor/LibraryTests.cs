@@ -105,6 +105,33 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void Themes_HaveEveryMaterial()
+        {
+            foreach (var d in Library.Themes)
+            {
+                var t = Library.Theme(d.name, Folder);
+                Assert.IsNotNull(t, d.name);
+                foreach (var f in typeof(BuildingTheme).GetFields()) Assert.IsNotNull(f.GetValue(t) as Material, $"{d.name}: {f.Name}");
+            }
+        }
+
+        [Test]
+        public void SampleHouse_IsBuiltWithoutAWarning()
+        {
+            var b = SampleHouse.Build(Folder);
+            created.Add(b.gameObject);
+            foreach (var t in BuilderSystem.PartTypes)
+                foreach (Component p in b.GetComponentsInChildren(t))
+                    Assert.IsEmpty(BuilderSystem.Warnings(p), p.name);
+            foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
+                Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string why), $"{o.name}: {why}");
+            var roof = b.GetComponentInChildren<BuilderRoof>();
+            Assert.AreEqual(RoofType.Gable, RoofMesher.Build(new MeshBuilder(), BuilderSystem.Describe(roof)).built);
+            foreach (var level in b.GetLevels()) Assert.AreEqual(3, RoomOps.FindRooms(level).Count, level.name + "'s rooms");
+            Assert.IsEmpty(b.GetComponentsInChildren<MeshRenderer>().Where(r => r.sharedMaterials.Any(m => m == null)).Select(r => r.name), "every part has its materials");
+        }
+
+        [Test]
         public void Glass_IsSeeThrough()
         {
             var g = Mat("Glass");

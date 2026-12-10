@@ -14,6 +14,16 @@ namespace BasicBuilder.EditorTools
         public int columns = 2, rows = 1;
         /// <summary>Doors: leave the leaf out of the mesh (it is built on its own, see <see cref="OpeningModelMesher.Leaves"/>).</summary>
         public bool separateLeaves;
+        public DoorLeaves leaves;
+        public LeafDesign design;
+        public int panels = 2;
+        public bool handle;
+        /// <summary>How far a window's sash is turned open (degrees), to the front or the back.</summary>
+        public float sash;
+        public bool sashOut;
+        public bool shutters, flowerBox;
+        /// <summary>The wall's front face (z), and how much a trim or sill takes beside and under the hole.</summary>
+        public float face = 0.1f, beside, below;
     }
 
     /// <summary>
@@ -22,7 +32,7 @@ namespace BasicBuilder.EditorTools
     /// </summary>
     internal static class OpeningModelMesher
     {
-        public const int FrameSlot = 0, GlassSlot = 1, LeafSlot = 2, SlotCount = 3;
+        public const int FrameSlot = 0, GlassSlot = 1, LeafSlot = 2, HandleSlot = 3, ShutterSlot = 4, SlotCount = 5;
 
         public static void Build(MeshBuilder mb, OpeningModelSpec s)
         {
@@ -37,9 +47,14 @@ namespace BasicBuilder.EditorTools
             var poly = Inner(s, fw);
             if (s.style == OpeningModelStyle.Door)
             {
-                if (!s.separateLeaves) ExtrudeZ(mb, poly, s.z - s.leaf * 0.5f, s.z + s.leaf * 0.5f, LeafSlot);
+                if (s.separateLeaves) return;
+                float z0 = s.z - s.leaf * 0.5f, z1 = s.z + s.leaf * 0.5f;
+                if (s.design == LeafDesign.Plain && !s.handle) ExtrudeZ(mb, poly, z0, z1, LeafSlot);
+                else foreach (var (outline, _, hingeLeft) in Leaves(s, s.leaves)) Leaf(mb, outline, z0, z1, s, hingeLeft);
                 return;
             }
+            if (s.style == OpeningModelStyle.Window) Extras(mb, s);
+            if (s.sash > 0f && s.shape == OpeningShape.Rectangle) { Sashes(mb, s, fw, fd); return; }
             ExtrudeZ(mb, poly, s.z - s.glass * 0.5f, s.z + s.glass * 0.5f, GlassSlot);
             // glazing bars on rectangular openings (arched ones get the vertical bars below the spring line)
             float ix0 = s.x0 + fw, ix1 = s.x1 - fw, iy0 = openBottom ? s.y0 : s.y0 + fw, iy1 = s.y1 - fw;
@@ -89,11 +104,163 @@ namespace BasicBuilder.EditorTools
             return l;
         }
 
-        /// <summary>The leaf's solid, from z0 to z1 (one submesh).</summary>
-        public static void Leaf(MeshBuilder mb, List<Vector2> outline, float z0, float z1)
+        /// <summary>A door's leaf between z0 and z1: a board with the spec's panels, glass and handle.</summary>
+        public static void Leaf(MeshBuilder mb, List<Vector2> outline, float z0, float z1, OpeningModelSpec s, bool hingeLeft)
         {
-            mb.EnsureSubmeshes(1);
-            ExtrudeZ(mb, outline, z0, z1, 0);
+            mb.EnsureSubmeshes(SlotCount);
+            float x0 = float.MaxValue, x1 = float.MinValue, y0 = float.MaxValue;
+            foreach (var p in outline) { x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x); y0 = Mathf.Min(y0, p.y); }
+            // as high as it is full width (an arch's panels end under its curve)
+            float left = y0, right = y0;
+            foreach (var p in outline)
+            {
+                if (p.x < x0 + 1e-3f) left = Mathf.Max(left, p.y);
+                if (p.x > x1 - 1e-3f) right = Mathf.Max(right, p.y);
+            }
+            float top = Mathf.Min(left, right), stile = Mathf.Clamp((x1 - x0) * 0.14f, 0.05f, 0.12f);
+            var field = Rect.MinMaxRect(x0 + stile, y0 + stile * 1.4f, x1 - stile, top - stile);
+            var design = field.width > 0.1f && field.height > 0.3f ? s.design : LeafDesign.Plain;
+            if (design == LeafDesign.Glazed)
+            {
+                float rail = field.y + field.height * 0.42f;
+                var pane = Rect.MinMaxRect(field.xMin, rail + stile * 0.5f, field.xMax, field.yMax);
+                ExtrudeZ(mb, outline, z0, z1, LeafSlot, pane);
+                float z = (z0 + z1) * 0.5f, g = Mathf.Min(s.glass, z1 - z0) * 0.5f;
+                Box(mb, pane.xMin, pane.xMax, pane.yMin, pane.yMax, z - g, z + g, GlassSlot);
+                Panel(mb, Rect.MinMaxRect(field.xMin, field.yMin, field.xMax, rail - stile * 0.5f), z0, z1);
+            }
+            else ExtrudeZ(mb, outline, z0, z1, LeafSlot);
+            if (design == LeafDesign.Panels)
+            {
+                int n = Mathf.Clamp(s.panels, 1, 6), columns = n == 4 || n == 6 ? 2 : 1, rows = n / columns;
+                float gap = stile * 0.8f, cw = (field.width - gap * (columns - 1)) / columns, ch = (field.height - gap * (rows - 1)) / rows;
+                if (cw > 0.06f && ch > 0.06f)
+                    for (int c = 0; c < columns; c++)
+                        for (int r = 0; r < rows; r++)
+                            Panel(mb, new Rect(field.x + c * (cw + gap), field.y + r * (ch + gap), cw, ch), z0, z1);
+            }
+            if (!s.handle || top - y0 < 1.2f) return;
+            // on both faces, beside the free edge; the lever points to the hinge
+            float x = hingeLeft ? x1 - 0.06f : x0 + 0.06f, y = y0 + 1.02f, d = hingeLeft ? -1f : 1f;
+            foreach (bool front in new[] { true, false })
+            {
+                void Piece(float ax, float bx, float half, float near, float far) =>
+                    Box(mb, Mathf.Min(ax, bx), Mathf.Max(ax, bx), y - half, y + half, front ? z1 + near : z0 - far, front ? z1 + far : z0 - near, HandleSlot);
+                Piece(x - 0.025f, x + 0.025f, 0.025f, 0f, 0.008f);       // the plate
+                Piece(x - 0.009f, x + 0.009f, 0.009f, 0.008f, 0.045f);   // the neck
+                Piece(x - d * 0.009f, x + d * 0.12f, 0.009f, 0.045f, 0.061f); // the lever
+            }
+        }
+
+        /// <summary>A raised panel with bevelled edges on both faces of a board.</summary>
+        static void Panel(MeshBuilder mb, Rect r, float z0, float z1)
+        {
+            float bevel = Mathf.Min(0.03f, Mathf.Min(r.width, r.height) * 0.25f);
+            foreach (float f in new[] { 1f, -1f })
+            {
+                float z = f > 0f ? z1 : z0;
+                var foot = Corners(r, 0f, z);
+                var head = Corners(r, bevel, z + f * 0.01f);
+                var outward = new Vector3(0f, 0f, f);
+                PlanarFill.Add(mb, head, outward, UvFrame.Planar(outward), LeafSlot);
+                PlanarFill.Add(mb, foot, -outward, UvFrame.Planar(-outward), LeafSlot);
+                for (int i = 0; i < 4; i++)
+                {
+                    int j = (i + 1) % 4;
+                    var n = Vector3.Cross(foot[j] - foot[i], head[i] - foot[i]).normalized;
+                    if (n.z * f < 0f) n = -n;
+                    PlanarFill.Add(mb, new List<Vector3> { foot[i], foot[j], head[j], head[i] }, n, UvFrame.Planar(n), LeafSlot);
+                }
+            }
+        }
+
+        static List<Vector3> Corners(Rect r, float inset, float z) => new List<Vector3>
+        {
+            new Vector3(r.xMin + inset, r.yMin + inset, z), new Vector3(r.xMax - inset, r.yMin + inset, z),
+            new Vector3(r.xMax - inset, r.yMax - inset, z), new Vector3(r.xMin + inset, r.yMax - inset, z),
+        };
+
+        /// <summary>A window's sashes turned open on their hinges: two wings, or one with a single pane across.</summary>
+        static void Sashes(MeshBuilder mb, OpeningModelSpec s, float fw, float fd)
+        {
+            float x0 = s.x0 + fw, x1 = s.x1 - fw, y0 = s.door ? s.y0 + 0.01f : s.y0 + fw, y1 = s.y1 - fw;
+            float bw = Mathf.Max(0.02f, s.barWidth), half = fd * 0.35f, z0 = s.z - half, z1 = s.z + half;
+            int wings = s.columns >= 2 ? 2 : 1;
+            for (int k = 0; k < wings; k++)
+            {
+                float a = Mathf.Lerp(x0, x1, (float)k / wings), b = Mathf.Lerp(x0, x1, (k + 1f) / wings);
+                int columns = wings == 1 ? 1 : k == 0 ? s.columns / 2 : s.columns - s.columns / 2;
+                int from = mb.VertexCount;
+                Box(mb, a, a + bw, y0, y1, z0, z1, FrameSlot);
+                Box(mb, b - bw, b, y0, y1, z0, z1, FrameSlot);
+                Box(mb, a + bw, b - bw, y0, y0 + bw, z0, z1, FrameSlot);
+                Box(mb, a + bw, b - bw, y1 - bw, y1, z0, z1, FrameSlot);
+                Box(mb, a + bw, b - bw, y0 + bw, y1 - bw, s.z - s.glass * 0.5f, s.z + s.glass * 0.5f, GlassSlot);
+                for (int c = 1; c < columns; c++)
+                {
+                    float x = Mathf.Lerp(a + bw, b - bw, (float)c / columns);
+                    Box(mb, x - bw * 0.35f, x + bw * 0.35f, y0 + bw, y1 - bw, s.z - half * 0.8f, s.z + half * 0.8f, FrameSlot);
+                }
+                for (int r = 1; r < s.rows; r++)
+                {
+                    float y = Mathf.Lerp(y0 + bw, y1 - bw, (float)r / s.rows);
+                    Box(mb, a + bw, b - bw, y - bw * 0.35f, y + bw * 0.35f, s.z - half * 0.8f, s.z + half * 0.8f, FrameSlot);
+                }
+                // the first wing turns about its left edge, the second about its right one
+                float turn = s.sashOut ? -s.sash : s.sash;
+                mb.Move(from, new Vector3(k == 0 ? a : b, 0f, s.sashOut ? z1 : z0), Quaternion.Euler(0f, k == 0 ? turn : -turn, 0f), Vector3.zero);
+            }
+        }
+
+        /// <summary>What hangs on the wall outside a window: shutters and a flower box.</summary>
+        static void Extras(MeshBuilder mb, OpeningModelSpec s)
+        {
+            float w = (s.x1 - s.x0) * 0.5f, z0 = s.face + 0.005f, z1 = z0 + 0.035f;
+            if (s.shutters && s.shape != OpeningShape.Circle)
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float near = (side < 0f ? s.x0 : s.x1) + side * (s.beside + 0.02f), far = near + side * w;
+                    float a = Mathf.Min(near, far), b = Mathf.Max(near, far), rim = Mathf.Min(0.06f, w * 0.2f);
+                    Box(mb, a, a + rim, s.y0, s.y1, z0, z1, ShutterSlot);
+                    Box(mb, b - rim, b, s.y0, s.y1, z0, z1, ShutterSlot);
+                    Box(mb, a + rim, b - rim, s.y0, s.y0 + rim, z0, z1, ShutterSlot);
+                    Box(mb, a + rim, b - rim, s.y1 - rim, s.y1, z0, z1, ShutterSlot);
+                    Louvres(mb, a + rim, b - rim, s.y0 + rim, s.y1 - rim, z0, z1 - 0.005f);
+                }
+            if (!s.flowerBox || s.x1 - s.x0 < 0.2f) return;
+            // an open box with its filling, under the sill
+            float top = s.y0 - s.below - 0.02f, bottom = top - 0.18f;
+            List<Node2> Plan(float inset) => new List<Node2>
+            {
+                Node2.Hard(s.x0 + inset, s.face + inset), Node2.Hard(s.x1 - inset, s.face + inset),
+                Node2.Hard(s.x1 - inset, s.face + 0.2f - inset), Node2.Hard(s.x0 + inset, s.face + 0.2f - inset),
+            };
+            Shapes.Slab(mb, Plan(0f), new List<List<Node2>> { Plan(0.02f) }, bottom, top, ShutterSlot, ShutterSlot, ShutterSlot);
+            Shapes.Prism(mb, Plan(0.02f), bottom, top - 0.03f, ShutterSlot, ShutterSlot, ShutterSlot);
+        }
+
+        /// <summary>Slanted slats, as one board with a saw-tooth front.</summary>
+        static void Louvres(MeshBuilder mb, float x0, float x1, float y0, float y1, float z0, float z1)
+        {
+            if (x1 - x0 < 0.02f || y1 - y0 < 0.05f) return;
+            int n = Mathf.Max(1, Mathf.RoundToInt((y1 - y0) / 0.07f));
+            // the board's outline seen along x, as (z, y): up its front and down its back
+            var profile = new List<Vector2> { new Vector2(z0, y0) };
+            for (int i = 0; i < n; i++)
+            {
+                profile.Add(new Vector2(z1, Mathf.Lerp(y0, y1, (float)i / n)));
+                profile.Add(new Vector2(z0 + 0.008f, Mathf.Lerp(y0, y1, (i + 1f) / n)));
+            }
+            profile.Add(new Vector2(z0, y1));
+            Vector3 At(float x, Vector2 p) => new Vector3(x, p.y, p.x);
+            PlanarFill.Add(mb, profile.ConvertAll(p => At(x1, p)), Vector3.right, UvFrame.Planar(Vector3.right), ShutterSlot);
+            PlanarFill.Add(mb, profile.ConvertAll(p => At(x0, p)), Vector3.left, UvFrame.Planar(Vector3.left), ShutterSlot);
+            for (int i = 0; i < profile.Count; i++)
+            {
+                Vector2 p = profile[i], q = profile[(i + 1) % profile.Count], d = q - p;
+                var normal = new Vector3(0f, -d.x, d.y).normalized; // outward: counter-clockwise in (z, y)
+                PlanarFill.Add(mb, new List<Vector3> { At(x0, p), At(x1, p), At(x1, q), At(x0, q) }, normal, UvFrame.Planar(normal), ShutterSlot);
+            }
         }
 
         /// <summary>The part of a convex outline left (keepLeft) or right of x.</summary>
@@ -212,16 +379,24 @@ namespace BasicBuilder.EditorTools
             Sweep.Build(mb, frames, closed, profile, opt);
         }
 
-        /// <summary>A closed prism: a polygon in (x, y) between z0 and z1.</summary>
-        internal static void ExtrudeZ(MeshBuilder mb, List<Vector2> poly, float z0, float z1, int slot)
+        /// <summary>A closed prism: a polygon in (x, y) between z0 and z1, with a rectangular hole through it or none.</summary>
+        internal static void ExtrudeZ(MeshBuilder mb, List<Vector2> poly, float z0, float z1, int slot, Rect? hole = null)
         {
             if (poly.Count < 3 || z1 - z0 < 1e-5f) return;
             var nodes = poly.ConvertAll(p => new Node2(p));
             nodes = Polyline.EnsureCounterClockwise(nodes);
             var front = nodes.ConvertAll(n => new Vector3(n.p.x, n.p.y, z1));
             var back = nodes.ConvertAll(n => new Vector3(n.p.x, n.p.y, z0));
-            PlanarFill.Add(mb, front, Vector3.forward, UvFrame.Planar(Vector3.forward), slot);
-            PlanarFill.Add(mb, back, Vector3.back, UvFrame.Planar(Vector3.back), slot);
+            var near = hole is Rect h ? Corners(h, 0f, z0) : null;
+            var far = hole is Rect k ? Corners(k, 0f, z1) : null;
+            PlanarFill.Add(mb, front, Vector3.forward, UvFrame.Planar(Vector3.forward), slot, far != null ? new[] { far } : null);
+            PlanarFill.Add(mb, back, Vector3.back, UvFrame.Planar(Vector3.back), slot, near != null ? new[] { near } : null);
+            for (int i = 0; near != null && i < 4; i++)
+            {
+                int j = (i + 1) % 4;
+                var inward = Vector3.Cross(Vector3.forward, near[j] - near[i]).normalized;
+                PlanarFill.Add(mb, new List<Vector3> { near[i], near[j], far[j], far[i] }, inward, UvFrame.Planar(inward), slot);
+            }
             for (int i = 0; i < nodes.Count; i++)
             {
                 Vector3 a = back[i], b = back[(i + 1) % nodes.Count], c = front[(i + 1) % nodes.Count], d = front[i];

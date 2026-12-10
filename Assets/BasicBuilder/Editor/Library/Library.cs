@@ -91,6 +91,7 @@ namespace BasicBuilder.EditorTools
         {
             // windows
             W("Casement Window", s => { Size(s, 1.2f, 1.4f, 0.9f); Trim(s, 0.07f, "Frame White"); Sill(s); Model(s, 2, 1, "Frame White"); }),
+            W("Shuttered Window", s => { Size(s, 1.2f, 1.4f, 0.9f); Trim(s, 0.07f, "Frame White"); Sill(s); Model(s, 2, 2, "Frame White"); s.shutters = s.flowerBox = true; s.shutterMaterial = Mat("Frame Oak"); }),
             W("Georgian Window", s => { Size(s, 1.0f, 1.6f, 0.85f); Trim(s, 0.12f, "Frame White"); Sill(s, 0.04f, 0.06f); Model(s, 2, 3, "Frame White", 0.05f); }),
             W("Picture Window", s => { Size(s, 2.0f, 1.5f, 0.8f); Trim(s, 0.06f, "Frame White"); Sill(s); Model(s, 1, 1, "Frame White"); }),
             W("Modern Slim Window", s => { Size(s, 1.4f, 2.0f, 0.5f); Model(s, 1, 1, "Frame Anthracite", 0.04f); }),
@@ -104,9 +105,10 @@ namespace BasicBuilder.EditorTools
             W("Round Window", s => { Size(s, 0.8f, 0.8f, 1.4f); s.shape = OpeningShape.Circle; Trim(s, 0.1f, "Frame White"); Model(s, 1, 1, "Frame White"); }, 1.4f),
             W("Small Bathroom Window", s => { Size(s, 0.6f, 0.6f, 1.6f); Trim(s, 0.05f, "Frame White"); Sill(s, 0.02f, 0.02f); Model(s, 1, 1, "Frame White"); }, 1.6f),
             // doors
-            D("Oak Front Door", s => { Size(s, 1.0f, 2.1f, 0f); Trim(s, 0.1f, "Frame White"); Door(s, OpeningModelStyle.Door, "Frame Oak", "Door Walnut"); }),
-            D("Arched Front Door", s => { Size(s, 1.1f, 2.4f, 0f); s.shape = OpeningShape.Arch; Trim(s, 0.16f, "Stone Trim", TrimSides.Outside, 0.05f); Door(s, OpeningModelStyle.Door, "Frame Oak", "Door Walnut"); }),
-            D("Interior Door", s => { Size(s, 0.8f, 2.0f, 0f); Trim(s, 0.07f, "Frame White", TrimSides.Both); Door(s, OpeningModelStyle.Door, "Frame White", "Door White"); }),
+            D("Oak Front Door", s => { Size(s, 1.0f, 2.1f, 0f); Trim(s, 0.1f, "Frame White"); Door(s, OpeningModelStyle.Door, "Frame Oak", "Door Walnut"); Leaf(s, LeafDesign.Panels, 6); }),
+            D("Glazed Door", s => { Size(s, 1.0f, 2.1f, 0f); Trim(s, 0.1f, "Frame White"); Door(s, OpeningModelStyle.Door, "Frame White", "Door White"); Leaf(s, LeafDesign.Glazed); }),
+            D("Arched Front Door", s => { Size(s, 1.1f, 2.4f, 0f); s.shape = OpeningShape.Arch; Trim(s, 0.16f, "Stone Trim", TrimSides.Outside, 0.05f); Door(s, OpeningModelStyle.Door, "Frame Oak", "Door Walnut"); Leaf(s, LeafDesign.Panels); }),
+            D("Interior Door", s => { Size(s, 0.8f, 2.0f, 0f); Trim(s, 0.07f, "Frame White", TrimSides.Both); Door(s, OpeningModelStyle.Door, "Frame White", "Door White"); Leaf(s, LeafDesign.Panels); }),
             D("Glass Door", s => { Size(s, 0.9f, 2.2f, 0f); Door(s, OpeningModelStyle.GlassDoor, "Frame Anthracite", null, 1, 1, 0.05f); }),
             D("French Doors", s => { Size(s, 1.4f, 2.2f, 0f); Trim(s, 0.08f, "Frame White", TrimSides.Both); Door(s, OpeningModelStyle.GlassDoor, "Frame White", null, 2, 3); }),
             D("Patio Doors", s => { Size(s, 2.0f, 2.2f, 0f); Door(s, OpeningModelStyle.GlassDoor, "Frame Anthracite", null, 2, 1, 0.05f); }),
@@ -116,6 +118,29 @@ namespace BasicBuilder.EditorTools
             // niches
             new OpeningDef { name = "Arched Niche", category = "Niches", placeHeight = 1.0f, set = s => { s.kind = OpeningKind.Niche; s.shape = OpeningShape.Arch; Size(s, 0.6f, 1.0f, 1.0f); s.nicheDepth = 0.15f; s.model = StyleModel.None; } },
             new OpeningDef { name = "Display Niche", category = "Niches", placeHeight = 1.2f, set = s => { s.kind = OpeningKind.Niche; Size(s, 0.8f, 0.5f, 1.2f); s.nicheDepth = 0.2f; Trim(s, 0.05f, "Stone Trim"); s.model = StyleModel.None; } },
+        };
+
+        /// <summary>Ready themes for a whole building.</summary>
+        public static readonly (string name, Action<BuildingTheme> set)[] Themes =
+        {
+            ("Brick", t =>
+            {
+                t.wallOutside = Mat("Red Brick"); t.wallInside = Mat("Drywall"); t.wallEdge = t.trim = t.floorEdge = t.column = Mat("Stone Trim");
+                t.reveal = t.ceiling = Mat("Painted Wall"); t.floor = t.stairs = Mat("Oak Planks"); t.roof = Mat("Clay Roof Tiles");
+                t.eaves = t.frame = Mat("Frame White"); t.glass = Mat("Glass"); t.door = Mat("Door Walnut"); t.railing = Mat("Frame Anthracite");
+            }),
+            ("Modern", t =>
+            {
+                t.wallOutside = t.wallInside = t.reveal = t.ceiling = Mat("Painted Wall"); t.wallEdge = t.column = t.floorEdge = Mat("Concrete Wall");
+                t.floor = t.stairs = Mat("Concrete Floor"); t.roof = Mat("Standing Seam"); t.glass = Mat("Glass");
+                t.trim = t.eaves = t.frame = t.door = t.railing = Mat("Frame Anthracite");
+            }),
+            ("Rustic", t =>
+            {
+                t.wallOutside = Mat("Adobe"); t.wallInside = t.reveal = t.ceiling = Mat("Painted Cream"); t.floor = t.stairs = Mat("Walnut Planks");
+                t.roof = Mat("Slate Roof"); t.glass = Mat("Glass"); t.door = Mat("Door Walnut");
+                t.wallEdge = t.trim = t.floorEdge = t.eaves = t.frame = t.railing = t.column = Mat("Frame Oak");
+            }),
         };
 
         static OpeningDef W(string name, Action<OpeningStyle> set, float placeHeight = 0.9f) =>
@@ -149,6 +174,12 @@ namespace BasicBuilder.EditorTools
             s.frameMaterial = Mat(frame); s.glassMaterial = Mat("Glass"); s.leafMaterial = leaf != null ? Mat(leaf) : null;
         }
 
+        /// <summary>A door's leaf: its design, with a handle.</summary>
+        static void Leaf(OpeningStyle s, LeafDesign design, int panels = 2)
+        {
+            s.leafDesign = design; s.leafPanels = panels; s.handle = true; s.handleMaterial = Mat("Frame Anthracite");
+        }
+
         // ------------------------------------------------------------------ finding
 
         static string root = Folder;
@@ -156,7 +187,7 @@ namespace BasicBuilder.EditorTools
         public static bool Installed => AssetDatabase.LoadAssetAtPath<Material>($"{Folder}/Materials/Glass.mat") != null;
 
         /// <summary>Raise it when the library's textures, materials or prefabs change: installed ones are offered an update.</summary>
-        const string Version = "2";
+        const string Version = "3";
 
         /// <summary>What the installed library was made with, kept with one of its materials (so in version control too).</summary>
         static AssetImporter Stamp(string folder) => AssetImporter.GetAtPath($"{folder}/Materials/Glass.mat");
@@ -191,7 +222,7 @@ namespace BasicBuilder.EditorTools
             root = folder;
             try
             {
-                foreach (var sub in new[] { "Textures", "Materials", "Styles", "Openings", "Icons" }) UvTestScene.EnsureFolder($"{folder}/{sub}");
+                foreach (var sub in new[] { "Textures", "Materials", "Styles", "Openings", "Icons", "Themes" }) UvTestScene.EnsureFolder($"{folder}/{sub}");
                 var made = new List<MatDef>();
                 int i = 0;
                 foreach (var d in Materials)
@@ -200,6 +231,7 @@ namespace BasicBuilder.EditorTools
                     if (d.surface != null) BakeTextures(folder, d, i);
                 }
                 foreach (var d in Materials) MakeMaterial(folder, d);
+                foreach (var d in Themes) MakeTheme(folder, d);
                 AssetDatabase.SaveAssets();
                 i = 0;
                 foreach (var d in Openings)
@@ -304,6 +336,19 @@ namespace BasicBuilder.EditorTools
             else EditorUtility.SetDirty(m);
         }
 
+        static void MakeTheme(string folder, (string name, Action<BuildingTheme> set) d)
+        {
+            string path = $"{folder}/Themes/{d.name}.asset";
+            var t = AssetDatabase.LoadAssetAtPath<BuildingTheme>(path);
+            bool created = t == null;
+            if (created) t = ScriptableObject.CreateInstance<BuildingTheme>();
+            d.set(t);
+            if (created) AssetDatabase.CreateAsset(t, path);
+            else EditorUtility.SetDirty(t);
+        }
+
+        public static BuildingTheme Theme(string name, string folder = Folder) => AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{folder}/Themes/{name}.asset");
+
         /// <summary>Your own materials, shown in the Library under Mine.</summary>
         public const string MyFolder = Folder + "/My Materials";
 
@@ -407,8 +452,7 @@ namespace BasicBuilder.EditorTools
                 if (s.model == StyleModel.Generated)
                 {
                     var m = go.AddComponent<BuilderOpeningModel>();
-                    m.style = s.modelStyle; m.columns = s.columns; m.rows = s.rows; m.frameWidth = s.frameWidth; m.frameDepth = s.frameDepth;
-                    m.frameMaterial = s.frameMaterial; m.glassMaterial = s.glassMaterial; m.leafMaterial = s.leafMaterial;
+                    StyleOps.CopyModel(s, m);
                     go.GetComponent<MeshRenderer>().sharedMaterials = new[] { s.frameMaterial, s.glassMaterial, s.leafMaterial != null ? s.leafMaterial : s.frameMaterial };
                 }
                 PrefabUtility.SaveAsPrefabAsset(go, $"{folder}/Openings/{d.name}.prefab");

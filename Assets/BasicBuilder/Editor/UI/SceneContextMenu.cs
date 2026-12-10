@@ -7,8 +7,8 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Right click a wall or a floor in the Scene view: add a window, door or niche where you clicked, add or delete a
-    /// corner, split or open the wall there, add a floor hole, select the level, bake. (Not while a Basic Builder tool
+    /// Right click a wall, a floor or a roof in the Scene view: add a window, door or niche where you clicked, add or delete a
+    /// corner, split or open the wall there, add a floor hole, a roof window or a chimney, select the level, bake. (Not while a Basic Builder tool
     /// is active: there a right click leaves the tool.)
     /// </summary>
     [InitializeOnLoad]
@@ -31,6 +31,7 @@ namespace BasicBuilder.EditorTools
             var menu = new GenericMenu();
             var wall = go.GetComponentInParent<BuilderWall>();
             var floor = go.GetComponent<BuilderFloor>();
+            var roof = go.GetComponent<BuilderRoof>();
             if (wall != null && PlaceOpeningsTool.PickWall(ray, out var hv) && hv.wall == wall)
             {
                 Vector3 l = hv.info.path.Position(hv.s, 0f, hv.info.Bottom);
@@ -60,6 +61,14 @@ namespace BasicBuilder.EditorTools
                 });
                 menu.AddItem(new GUIContent("Add Railing Along The Edge"), false, () => Selection.activeGameObject = RailingOps.AlongFloor(floor).gameObject);
                 Common(menu, floor);
+            }
+            else if (roof != null && MaterialDrop.Raycast(roof.GetComponent<MeshFilter>(), ray, out _, out _, out float far))
+            {
+                Vector3 l = roof.transform.InverseTransformPoint(ray.GetPoint(far));
+                var at = new Vector2(l.x, l.z);
+                menu.AddItem(new GUIContent("Add Roof Window Here"), false, () => Selection.activeGameObject = RoofOps.AddWindow(roof, at).gameObject);
+                menu.AddItem(new GUIContent("Add Chimney Here"), false, () => Selection.activeGameObject = RoofOps.AddChimney(roof, at).gameObject);
+                Common(menu, roof);
             }
             else return;
             menu.ShowAsContext();

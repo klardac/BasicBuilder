@@ -43,6 +43,8 @@ namespace BasicBuilder.EditorTools
                 if (go.TryGetComponent<BuilderWall>(out var w)) part = w;
                 else if (go.TryGetComponent<BuilderFloor>(out var f)) part = f;
                 else if (go.TryGetComponent<BuilderRoof>(out var rf)) part = rf;
+                else if (go.TryGetComponent<BuilderRoofWindow>(out var rw)) part = rw;
+                else if (go.TryGetComponent<BuilderChimney>(out var ch)) part = ch;
                 else if (go.TryGetComponent<BuilderCutTarget>(out var ct)) part = ct;
                 if (part == null) continue;
                 var list = BuilderSystem.Warnings(part);

@@ -32,6 +32,8 @@ namespace BasicBuilder.EditorTools
         public RailingShape balusterShape;
         public float balusterSize = 0.025f, balusterGap = 0.11f, panelThickness = 0.02f;
         public int barCount = 4;
+        public PostCap postCap;
+        public bool turned;
         /// <summary>Tread depth of the stairs the railing follows (for the ground under pitched segments).</summary>
         public float going;
 
@@ -300,7 +302,9 @@ namespace BasicBuilder.EditorTools
             foreach (float st in posts)
             {
                 Vector3 p = line.Point(st);
-                Upright(mb, p, line.Direction(st), ps, s.railShape, line.Ground(st), p.y + H - rh * 0.5f, PostSlot);
+                float end = s.postCap == PostCap.None ? p.y + H - rh * 0.5f : p.y + H + 0.04f;
+                Upright(mb, p, line.Direction(st), ps, s.railShape, line.Ground(st), end, PostSlot);
+                if (s.postCap != PostCap.None) Cap(mb, p, line.Direction(st), ps, s.railShape, s.postCap, end);
             }
             res.posts = posts.Count;
 
@@ -327,7 +331,8 @@ namespace BasicBuilder.EditorTools
                             if (closed) st %= line.Length;
                             Vector3 p = line.Point(st);
                             float bottom = s.bottomRail ? p.y + infillBottom : line.Ground(st);
-                            Upright(mb, p, line.Direction(st), bs, s.balusterShape, bottom, p.y + infillTop, InfillSlot);
+                            if (s.turned) Turned(mb, p, bs, bottom, p.y + infillTop);
+                            else Upright(mb, p, line.Direction(st), bs, s.balusterShape, bottom, p.y + infillTop, InfillSlot);
                             res.balusters++;
                         }
                     }
@@ -413,6 +418,55 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A vertical post or baluster, square ones turned to the line.</summary>
+        /// <summary>A post's cap: a plate, and a pyramid or a ball on it.</summary>
+        static void Cap(MeshBuilder mb, Vector3 p, Vector3 dir, float size, RailingShape shape, PostCap cap, float y)
+        {
+            const float plate = 0.02f;
+            Upright(mb, p, dir, size * 1.3f, shape, y, y + plate, PostSlot);
+            y += plate;
+            int from = mb.VertexCount;
+            var profile = new List<Node2>();
+            float r = size * 0.5f;
+            if (cap == PostCap.Pyramid)
+            {
+                // four-sided for a square post: its corners are 45 degrees off the lathe's first one
+                float k = shape == RailingShape.Square ? Mathf.Sqrt(2f) : 1f;
+                profile.Add(Node2.Hard(r * 1.15f * k, 0f));
+                profile.Add(Node2.Hard(0.001f, size * 0.7f));
+                Shapes.Lathe(mb, profile, shape == RailingShape.Square ? 4 : 12, PostSlot);
+                var d = new Vector3(dir.x, 0f, dir.z);
+                mb.Move(from, Vector3.zero, Quaternion.LookRotation(d.sqrMagnitude > 1e-8f ? d : Vector3.forward) * Quaternion.Euler(0f, 45f, 0f), new Vector3(p.x, y, p.z));
+            }
+            else if (cap == PostCap.Ball)
+            {
+                r *= 1.1f;
+                for (int i = 0; i <= 8; i++)
+                {
+                    float a = Mathf.Lerp(-60f, 88f, i / 8f) * Mathf.Deg2Rad;
+                    profile.Add(new Node2(new Vector2(r * Mathf.Cos(a), r * (Mathf.Sin(a) + 0.866f)), new Vector2(-Mathf.Sin(a), Mathf.Cos(a)), i == 0 || i == 8));
+                }
+                Shapes.Lathe(mb, profile, 12, PostSlot);
+                mb.Move(from, Vector3.zero, Quaternion.identity, new Vector3(p.x, y, p.z));
+            }
+        }
+
+        // a turned baluster: how high (0 to 1) and how thick (1: as wide as it is)
+        static readonly Vector2[] TurnedProfile =
+        {
+            new Vector2(0f, 1f), new Vector2(0.07f, 1f), new Vector2(0.09f, 0.6f), new Vector2(0.12f, 0.95f), new Vector2(0.15f, 0.6f), new Vector2(0.28f, 1.15f),
+            new Vector2(0.42f, 0.95f), new Vector2(0.75f, 0.55f), new Vector2(0.84f, 0.55f), new Vector2(0.87f, 0.95f), new Vector2(0.9f, 0.6f), new Vector2(0.92f, 1f), new Vector2(1f, 1f),
+        };
+
+        static void Turned(MeshBuilder mb, Vector3 p, float size, float bottom, float top)
+        {
+            if (top - bottom < 0.05f) return;
+            int from = mb.VertexCount;
+            var profile = new List<Node2>();
+            foreach (var v in TurnedProfile) profile.Add(Node2.Hard(v.y * size * 0.5f, v.x * (top - bottom)));
+            Shapes.Lathe(mb, profile, 8, InfillSlot);
+            mb.Move(from, Vector3.zero, Quaternion.identity, new Vector3(p.x, bottom, p.z));
+        }
+
         static void Upright(MeshBuilder mb, Vector3 p, Vector3 dir, float size, RailingShape shape, float bottom, float top, int slot)
         {
             if (top - bottom < 1e-3f) return;

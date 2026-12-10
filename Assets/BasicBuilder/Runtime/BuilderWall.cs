@@ -14,13 +14,14 @@ namespace BasicBuilder
         Back = 2,
     }
 
-    /// <summary>A material on part of one face of a wall, from one distance along it to another (metres).</summary>
+    /// <summary>A material on part of one face of a wall, from one distance along it to another, up to a height (metres).</summary>
     [System.Serializable]
     public struct MaterialZone
     {
         [Tooltip("On the back face (else the front).")] public bool back;
         [Min(0f)] public float from;
         [Min(0f)] public float to;
+        [Min(0f), Tooltip("Up to this height above the wall's bottom (m). 0: the whole height.")] public float height;
         public Material material;
     }
 
@@ -62,6 +63,15 @@ namespace BasicBuilder
 
         [SerializeField, Tooltip("Inner faces of the openings (reveals). Empty = front material.")]
         internal Material jambMaterial;
+
+        [SerializeField, Tooltip("Lower part of the wall: tiles, panelling, a stone base. Empty: none.")]
+        internal Material wainscotMaterial;
+
+        [SerializeField, Min(0.05f), Tooltip("Height of the lower part (m).")]
+        internal float wainscotHeight = 1f;
+
+        [SerializeField, Tooltip("Which faces have the lower part.")]
+        internal MouldingSides wainscotSides = MouldingSides.Both;
 
         [SerializeField, Tooltip("Join the wall's open ends to other walls they touch: mitred where two ends meet, cut at the other wall's face where an end meets its side.")]
         internal bool autoJoin = true;
