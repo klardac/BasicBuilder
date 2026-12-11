@@ -43,8 +43,8 @@ namespace BasicBuilder.EditorTools
                 if (r == null) continue;
                 var go = r.gameObject;
                 foreach (var c in new Component[] { r, go.GetComponent<MeshFilter>() })
-                    if (c != null) Object.DestroyImmediate(c);
-                if (go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Object.DestroyImmediate(go);
+                    if (c != null) Undo.DestroyObjectImmediate(c);
+                if (go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Undo.DestroyObjectImmediate(go);
                 else result.Add(go);
             }
             return result;
@@ -119,6 +119,7 @@ namespace BasicBuilder.EditorTools
             mesh.RecalculateBounds();
             if (BuilderSettings.instance.lightmapUvs) Unwrapping.GenerateSecondaryUVSet(mesh);
             var go = new GameObject(name);
+            Undo.RegisterCreatedObjectUndo(go, "Bake");
             go.transform.SetParent(parent, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterials = materials.ToArray();

@@ -36,6 +36,7 @@ namespace BasicBuilder.EditorTools
             var chosen = objects.Where(o => o != null).ToList();
             var roots = chosen.Where(o => !chosen.Any(p => p != o && o.transform.IsChildOf(p.transform))).ToList();
             var done = new List<GameObject>();
+            if (roots.Count > 1) HistoryOps.Record(copy ? "Mirror Copy" : "Mirror", roots, true);
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             foreach (var root in roots)

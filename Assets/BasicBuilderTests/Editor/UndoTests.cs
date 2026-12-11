@@ -88,7 +88,7 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void Bake_CannotBeUndone()
+        public void Bake_IsOneUndoStep()
         {
             var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(4, 0) }, false, root.transform, 0.2f);
             Step("Create");
@@ -104,14 +104,13 @@ namespace BasicBuilder.Tests
             Step("Window");
 
             Assert.AreEqual(1, BakeOps.Bake(new[] { go }));
+            Assert.IsNull(go.GetComponent<BuilderWall>());
             Step("After Bake");
-            for (int i = 0; i < 5; i++) Undo.PerformUndo();
+            Undo.PerformUndo();
 
-            Assert.IsTrue(go != null, "undo does not remove the baked object");
-            Assert.IsNull(go.GetComponent<BuilderWall>(), "nor bring its settings back");
-            Assert.IsTrue(window == null, "the empty window object is not brought back either");
-            StringAssert.StartsWith("Baked", go.GetComponent<MeshFilter>().sharedMesh.name);
-            Assert.AreEqual(0.3f, go.GetComponent<MeshFilter>().sharedMesh.bounds.size.z, 1e-4f, "the baked shape stays");
+            Assert.IsNotNull(go.GetComponent<BuilderWall>(), "undo brings the settings back");
+            Assert.AreEqual(0.3f, go.GetComponent<BuilderWall>().thickness, 1e-4f, "as they were before the bake");
+            Assert.IsTrue(window != null && window.GetComponent<BuilderOpening>() != null, "and the window");
         }
     }
 }

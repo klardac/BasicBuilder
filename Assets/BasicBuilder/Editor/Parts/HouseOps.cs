@@ -409,6 +409,7 @@ namespace BasicBuilder.EditorTools
                 serializedObject.Update();
                 GUIUtility.ExitGUI();
             }
+            HistoryOps.Record("Build House", new[] { h.gameObject }, true);
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             serializedObject.ApplyModifiedProperties();

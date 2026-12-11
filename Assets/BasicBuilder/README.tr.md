@@ -1,4 +1,4 @@
-# Basic Builder 2.14.0
+# Basic Builder 2.15.0
 
 *English: [README.md](README.md)*
 
@@ -200,6 +200,10 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   görünüşü, çatının kesiti, kolonun profili, merdivenin yandan görünüşü küçük çizimlerle. Katlar tablo halinde.
 - **Sağ tık menüsü (Scene view):** duvarda buraya pencere/kapı/niş ekle, köşe ekle/sil, duvarı burada böl (ya da
   döngüyü aç); zeminde buraya delik ekle, kenar boyunca korkuluk; katı seç, bake.
+- **History** (`Tools > Basic Builder > History`): bake, ev yeniden kurma, kat silme, Array Apply ve çok objeli Mirror
+  sahneyle birlikte listelenir; her birinden önce binanın yedeği alınır (`Assets/Basic Builder Backups`, bina başına son 10;
+  Settings > Backups To Keep). **Undo To Here** o işlemi ve sonrasını geri alır; **Restore** yedeği binanın yerine koyar (önce
+  şimdiki hali yedeklenir). **Save Checkpoint** kalıcı bir kayıt noktası alır. Bake artık Ctrl+Z ile de geri alınır.
 - **Mirror / Array** (araç çubuğu): seçimi binanın X, Y ya da Z'sinde, ortasından ya da sürüklenen bir düzlemden (ızgara ve
   duvarlara yapışır; Ctrl: serbest) yerinde ya da kopya olarak aynalar; sağ tık menüsünde de var. Basic Builder parçaları
   ayarlarıyla (köşeler, merdiven dönüşleri, kapı menteşesi) aynalanır, eksi ölçek olmaz; diğer objeler eksi ölçek alır. Bina

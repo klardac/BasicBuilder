@@ -1,10 +1,10 @@
-# Basic Builder 2.14.0
+# Basic Builder 2.15.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
 A building tool for the Unity 6 editor. It makes walls, floors, doors, windows, niches, columns, stairs, railings,
 roofs and mouldings from clean quad meshes whose UVs have the right texel density. Everything sits on the levels of a
-building, every edit can be undone with Ctrl+Z, and a bake turns the result into plain objects (a bake cannot be undone).
+building, every edit can be undone with Ctrl+Z, and a bake turns the result into plain objects (Ctrl+Z undoes it too, and a backup is kept).
 It does not need Basic Cutter.
 
 - [Install](#install)
@@ -96,6 +96,10 @@ which is installed first if it is not there yet.
 
 - **Draw:** `Draw Walls` / `Draw Floor`. Clicking the first corner or pressing Enter finishes; Backspace removes the last corner,
   Esc cancels, a right click finishes and leaves the tool.
+- **History** (`Tools > Basic Builder > History`): bakes, house rebuilds, removed levels, applied arrays and mirrors of
+  several objects are listed with the scene, each with a backup of its building (a prefab in `Assets/Basic Builder Backups`,
+  the newest 10 per building kept; Settings > Backups To Keep). **Undo To Here** undoes an operation and everything after it;
+  **Restore** puts a backup in the building's place (the building as it is is backed up first). **Save Checkpoint** keeps one for good.
 - **Mirror / Array** (toolbar): mirror the selection across the building's X, Y or Z, through its middle or a plane you
   drag (on the grid and walls; Ctrl: freely), in place or as a copy; also on the right-click menu. Basic Builder parts are
   mirrored by their settings (corners, stair turns, door hinges), never by a negative scale; other objects get one. Building
@@ -255,7 +259,7 @@ Each wall, floor, column and railing has its own **Collider**:
 
 ## Bake and export
 
-- **Bake Selection**, **Bake Building** or the Bake button of a part: the mesh stays, the settings go. **A bake cannot be undone**, so the
+- **Bake Selection**, **Bake Building** or the Bake button of a part: the mesh stays, the settings go. Ctrl+Z undoes a bake, and a backup of the building is saved before it; the
   question before it offers to save the scene first.
 - `Bake...` has options:
   - **Mark Static:** batching, lightmaps, occlusion and reflection probes. Glass, railings and models never hide what is behind them.

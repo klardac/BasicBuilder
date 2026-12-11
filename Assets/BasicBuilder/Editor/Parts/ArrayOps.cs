@@ -34,6 +34,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Frees an array's copies (they stay as they are) and removes the array. One undo step.</summary>
         public static void Apply(BuilderArray a)
         {
+            HistoryOps.Record("Apply Array", new[] { a.gameObject }, true);
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             foreach (var c in Copies(a)) Undo.DestroyObjectImmediate(c);

@@ -93,6 +93,9 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Check every mesh as it is made: open or badly shared edges, faces turned inside out, degenerate triangles, broken UVs, missing materials. Problems show in the Scene view, the inspector and the Problems list.")]
         public bool checkMeshes = true;
 
+        [Tooltip("Automatic backups kept per building (Assets/Basic Builder Backups); checkpoints are never thrown away."), Min(1)]
+        public int backupsToKeep = 10;
+
         // no longer shown: each wall, floor, column and railing has its own Collider choice; read once to carry
         // older parts over
         [Tooltip("Colliders of parts made before each part had its own Collider choice.")]
@@ -153,6 +156,7 @@ namespace BasicBuilder.EditorTools
                     Field("lightmapUvs", "Lightmap UVs");
                     Field("detailShadows", "Small Parts Cast Shadows");
                     Field("checkMeshes", "Check Meshes");
+                    Field("backupsToKeep", "Backups To Keep");
                     Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();

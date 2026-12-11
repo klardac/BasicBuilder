@@ -114,7 +114,7 @@ namespace BasicBuilder.EditorTools
                 if (pr.squeeze < 0.999f)
                     EditorGUILayout.HelpBox($"The base and capital are taller than the column: they are squeezed to {pr.squeeze:P0}.", MessageType.Warning);
             }
-            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. A bake cannot be undone."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+            if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. Ctrl+Z undoes it; a backup of the building is kept (History)."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
         }
 
         void Prop(string name, string label) => EditorGUILayout.PropertyField(serializedObject.FindProperty(name), InspectorUI.Tip(serializedObject.FindProperty(name), label), true);

@@ -2,6 +2,15 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.15.0] - 2026-12-12
+
+### Added
+- **History** window: large operations listed with the scene, a backup of the building before each (bake, house rebuild,
+  level removal, Array Apply, mirroring several objects), Undo To Here, Restore and Save Checkpoint.
+
+### Changed
+- A bake is one undo step now: Ctrl+Z brings the settings back.
+
 ## [2.14.0] - 2026-12-12
 
 ### Added

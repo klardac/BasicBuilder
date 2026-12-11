@@ -117,6 +117,7 @@ namespace BasicBuilder.EditorTools
         public static void RemoveLevel(BuildingLevel l)
         {
             var b = l.Building;
+            HistoryOps.Record("Remove Level " + l.name, new[] { l.gameObject }, true);
             Undo.DestroyObjectImmediate(l.gameObject);
             if (b == null) return;
             Reindex(b);
