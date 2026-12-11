@@ -1,4 +1,4 @@
-# Basic Builder 2.13.0
+# Basic Builder 2.14.0
 
 *English: [README.md](README.md)*
 
@@ -200,6 +200,13 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   görünüşü, çatının kesiti, kolonun profili, merdivenin yandan görünüşü küçük çizimlerle. Katlar tablo halinde.
 - **Sağ tık menüsü (Scene view):** duvarda buraya pencere/kapı/niş ekle, köşe ekle/sil, duvarı burada böl (ya da
   döngüyü aç); zeminde buraya delik ekle, kenar boyunca korkuluk; katı seç, bake.
+- **Mirror / Array** (araç çubuğu): seçimi binanın X, Y ya da Z'sinde, ortasından ya da sürüklenen bir düzlemden (ızgara ve
+  duvarlara yapışır; Ctrl: serbest) yerinde ya da kopya olarak aynalar; sağ tık menüsünde de var. Basic Builder parçaları
+  ayarlarıyla (köşeler, merdiven dönüşleri, kapı menteşesi) aynalanır, eksi ölçek olmaz; diğer objeler eksi ölçek alır. Bina
+  parçaları baş aşağı aynalanmaz; başka duvara düşen pencere o duvara geçer. **Add Array** seçime canlı bir dizi ekler: çizgi
+  (sayı + aralık), iki uç arasına yayma, kendi yolu boyunca ya da ızgara; eksenler seçilir, aralık pivottan pivota ya da boşluk.
+  Kopyalar aslını izler (prefab prefab kalır); pencere/kapı duvarı boyunca ve köşeden dönerek kopyalanır, sığmayanlar konmaz.
+  **Apply** kopyaları bırakıp diziyi kaldırır.
 - **House:** iki karşı köşeye tıkla: içinde (dış duvarlar alanın içinde) 1-3 katlı, odalara bölünmüş, iç kapıları,
   pencereleri, ön kapısı, korkuluklu merdiveni ve tek çatısı olan hazır bir ev; Brick, Modern ya da Rustic temada. Ön cephe
   kameraya bakar; **House** bileşeninde ön cepheyi, boyutu, kat sayısını, duvar kalınlığını ya da temayı değiştirince ev

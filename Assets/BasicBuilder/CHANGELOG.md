@@ -2,6 +2,14 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.14.0] - 2026-12-12
+
+### Added
+- **Mirror / Array** tool. Mirror the selection across X, Y or Z (its middle or a dragged plane), in place or as a copy, also
+  from the right-click menu; parts are mirrored by their settings, not a negative scale; a window moves to the wall it lands on.
+  **Array**: live copies in a line, between two ends, along a path or in a grid; windows and doors along their walls and round
+  corners; Apply frees them.
+
 ## [2.13.0] - 2026-12-12
 
 ### Added

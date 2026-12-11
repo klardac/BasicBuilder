@@ -80,6 +80,7 @@ namespace BasicBuilder.EditorTools
         {
             var stage = StageUtility.GetCurrentStageHandle();
             RoomLayout.UpdateAll(); // rooms set their walls', floors' and roofs' shapes first
+            ArrayOps.UpdateAll(); // and arrays lay out their copies
             bool any = false;
             foreach (var t in PartTypes)
                 foreach (Component p in Resources.FindObjectsOfTypeAll(t))

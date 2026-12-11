@@ -24,7 +24,7 @@ namespace BasicBuilder.EditorTools
             var e = Event.current;
             if (e.type != EventType.ContextClick) return;
             var tool = ToolManager.activeToolType;
-            if (tool == typeof(DrawTool) || tool == typeof(PlaceOpeningsTool) || tool == typeof(PlaceColumnsTool)) return;
+            if (tool == typeof(DrawTool) || tool == typeof(PlaceOpeningsTool) || tool == typeof(PlaceColumnsTool) || tool == typeof(MirrorArrayTool)) return;
             var go = HandleUtility.PickGameObject(e.mousePosition, false);
             if (go == null) return;
             var ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
@@ -84,6 +84,15 @@ namespace BasicBuilder.EditorTools
             var level = part.GetComponentInParent<BuildingLevel>();
             if (level != null) menu.AddItem(new GUIContent($"Select Level ({level.name})"), false, () => Selection.activeGameObject = level.gameObject);
             menu.AddItem(new GUIContent("Bake..."), false, () => BakeOps.BakeWithConfirm(new[] { part.gameObject }));
+            // the selection (or this part) across the building's X or Z, through its middle
+            menu.AddSeparator("");
+            foreach (var (name, along) in new[] { ("X", 0), ("Z", 2) })
+                foreach (bool copy in new[] { false, true })
+                    menu.AddItem(new GUIContent($"{(copy ? "Mirror Copy" : "Mirror")}/Across {name}"), false, () =>
+                    {
+                        if (Selection.gameObjects.Length == 0) Selection.activeGameObject = part.gameObject;
+                        MirrorArrayTool.Mirror(along, copy, MirrorOps.Centre(Selection.gameObjects));
+                    });
         }
 
         static void AddOpening(PlaceOpeningsTool.Hover hv, OpeningKind kind)

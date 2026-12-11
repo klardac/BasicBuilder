@@ -1,4 +1,4 @@
-# Basic Builder 2.13.0
+# Basic Builder 2.14.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -96,6 +96,13 @@ which is installed first if it is not there yet.
 
 - **Draw:** `Draw Walls` / `Draw Floor`. Clicking the first corner or pressing Enter finishes; Backspace removes the last corner,
   Esc cancels, a right click finishes and leaves the tool.
+- **Mirror / Array** (toolbar): mirror the selection across the building's X, Y or Z, through its middle or a plane you
+  drag (on the grid and walls; Ctrl: freely), in place or as a copy; also on the right-click menu. Basic Builder parts are
+  mirrored by their settings (corners, stair turns, door hinges), never by a negative scale; other objects get one. Building
+  parts are not mirrored upside down; a window mirrored onto another wall moves to it. **Add Array** gives the selection a
+  live array: a line (count and spacing), spread between two ends, along a path of its own or a grid, on the axes you choose,
+  spacing pivot to pivot or as a gap. Copies follow the original (prefabs stay prefabs); a window or door is copied along its
+  wall and round corners, leaving out copies that do not fit. **Apply** keeps the copies and removes the array.
 - **House:** click two opposite corners: a finished house inside them (its outer walls stay inside), one to three storeys,
   split into rooms with inside doors, windows, a front door, stairs with railings and one roof, in the Brick, Modern or Rustic
   theme. Its front faces the camera; change the front, size, storeys, wall thickness or theme on the **House** component and it

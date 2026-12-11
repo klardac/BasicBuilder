@@ -18,7 +18,7 @@ namespace BasicBuilder.EditorTools
 
         BuilderOverlay() : base(
             LevelDropdown.Id, DrawHouse.Id, DrawRoom.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
-            AddCutter.Id, LibraryButton.Id, ShowLengths.Id, ShowRooms.Id, MeasureButton.Id, Styles.Id, Bake.Id, Help.Id)
+            AddCutter.Id, MirrorArray.Id, LibraryButton.Id, ShowLengths.Id, ShowRooms.Id, MeasureButton.Id, Styles.Id, Bake.Id, Help.Id)
         { }
     }
 
@@ -33,6 +33,14 @@ namespace BasicBuilder.EditorTools
         }
 
         protected abstract void Run();
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class MirrorArray : BuilderButton
+    {
+        public const string Id = BuilderOverlay.Id + "/mirror";
+        public MirrorArray() : base("Mirror / Array", null, "Mirror the selection across a plane (in place or as a copy), or give it an array of copies.") { }
+        protected override void Run() => MirrorArrayTool.Activate();
     }
 
     [EditorToolbarElement(Id, typeof(SceneView))]

@@ -341,17 +341,20 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>What the house's parts look like now (their settings and places, not their meshes).</summary>
-        static string Fingerprint(BuilderHouse h)
+        static string Fingerprint(BuilderHouse h) => Print(h.transform, false, c => c is BuilderHouse || c is Building);
+
+        /// <summary>What a hierarchy looks like now (its settings and places, not its meshes), the root's own place left out or not.</summary>
+        internal static string Print(Transform root, bool withRoot, System.Func<Component, bool> skip)
         {
             var sb = new StringBuilder();
-            foreach (var t in h.GetComponentsInChildren<Transform>(true))
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
             {
-                if (t == h.transform) continue;
-                sb.Append(t.name).Append(t.gameObject.activeSelf).Append(t.parent.GetSiblingIndex())
-                  .Append(F(t.localPosition)).Append(F(t.localEulerAngles)).Append(F(t.localScale)).Append('|');
+                if (t != root || withRoot)
+                    sb.Append(t.name).Append(t.gameObject.activeSelf).Append(t.GetSiblingIndex())
+                      .Append(F(t.localPosition)).Append(F(t.localEulerAngles)).Append(F(t.localScale)).Append('|');
                 foreach (var c in t.GetComponents<MonoBehaviour>())
                 {
-                    if (c == null || c is BuilderHouse) continue;
+                    if (c == null || skip(c)) continue;
                     var p = new SerializedObject(c).GetIterator();
                     for (bool more = p.NextVisible(true); more; more = p.NextVisible(true))
                     {
