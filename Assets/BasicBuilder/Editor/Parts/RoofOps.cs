@@ -107,6 +107,19 @@ namespace BasicBuilder.EditorTools
             return c;
         }
 
+        /// <summary>Solar panels or a water heater on the roof, over a point of its plan (the middle of its largest slope when there is none).</summary>
+        public static BuilderSolar AddSolar(BuilderRoof r, SolarKind kind, Vector2? at = null)
+        {
+            var s = On<BuilderSolar>(r, kind == SolarKind.Panels ? "Solar Panels" : "Solar Water Heater", at);
+            s.kind = kind;
+            if (kind == SolarKind.WaterHeater) { s.columns = 2; s.panelWidth = 1f; s.panelLength = 2f; }
+            s.panelMaterial = Library.Mat("Solar Cells");
+            s.frameMaterial = Library.Mat("Frame Anthracite");
+            s.tankMaterial = Library.Mat("Frame White");
+            BuilderSystem.Refresh(s, true);
+            return s;
+        }
+
         static T On<T>(BuilderRoof r, string name, Vector2? at) where T : Component
         {
             var p = at ?? new RoofMesher.Surface(BuilderSystem.Describe(r)).Middle();
@@ -157,7 +170,7 @@ namespace BasicBuilder.EditorTools
             float lu = (p1 - p0).magnitude, lv = (p3 - p0).magnitude;
             // the rectangle in its own frame: corner k is origin + u * U[k] + v * V[k]
             float[] U = { 0f, lu, lu, 0f }, V = { 0f, 0f, lv, lv };
-            bool snap = !Event.current.control;
+            bool both = Event.current.control; // Ctrl: the opposite side (or corner) moves too
             float g = BuilderSettings.instance.SafeGrid;
             bool changed = false;
             Vector3 P(Vector2 q) => new Vector3(q.x, 0f, q.y);
@@ -175,10 +188,11 @@ namespace BasicBuilder.EditorTools
                     if (!EditorGUI.EndChangeCheck()) continue;
                     Vector2 q = new Vector2(nc.x, nc.z) - p0;
                     float a = Vector2.Dot(q, u), b = Vector2.Dot(q, v);
-                    if (snap) { a = Mathf.Round(a / g) * g; b = Mathf.Round(b / g) * g; }
-                    // the opposite corner stays; this corner's sides follow
+                    a = Mathf.Round(a / g) * g; b = Mathf.Round(b / g) * g;
+                    // the opposite corner stays (Ctrl: it moves the other way, the middle stays); this corner's sides follow
                     int o = (k + 2) % 4;
-                    float ua = Mathf.Min(a, U[o]), ub = Mathf.Max(a, U[o]), va = Mathf.Min(b, V[o]), vb = Mathf.Max(b, V[o]);
+                    float ou = both ? lu - a : U[o], ov = both ? lv - b : V[o];
+                    float ua = Mathf.Min(a, ou), ub = Mathf.Max(a, ou), va = Mathf.Min(b, ov), vb = Mathf.Max(b, ov);
                     if (ub - ua < 0.2f || vb - va < 0.2f) continue;
                     SetRect(r, At(ua, va), u, v, ub - ua, vb - va, "Resize Roof");
                     changed = true;
@@ -193,9 +207,12 @@ namespace BasicBuilder.EditorTools
                     Vector3 nm = Handles.Slider(mid, dir, HandleUtility.GetHandleSize(mid) * 0.06f, Handles.DotHandleCap, 0f);
                     if (!EditorGUI.EndChangeCheck()) continue;
                     float d = Vector3.Dot(nm - mid, dir);
-                    if (snap) d = Mathf.Round(d / g) * g;
+                    d = Mathf.Round(d / g) * g;
                     float u0 = 0f, u1 = lu, v0 = 0f, v1 = lv;
-                    if (k == 0) v0 -= d; else if (k == 1) u1 += d; else if (k == 2) v1 += d; else u0 -= d;
+                    if (k == 0 || k == 2 && both) v0 -= d;
+                    if (k == 1 || k == 3 && both) u1 += d;
+                    if (k == 2 || k == 0 && both) v1 += d;
+                    if (k == 3 || k == 1 && both) u0 -= d;
                     if (u1 - u0 < 0.2f || v1 - v0 < 0.2f) continue;
                     SetRect(r, At(u0, v0), u, v, u1 - u0, v1 - v0, "Resize Roof");
                     changed = true;

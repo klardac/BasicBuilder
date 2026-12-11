@@ -176,6 +176,24 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>
+        /// A slab's edges. Straight ones are mapped like the slab's top (in plan, from the same origin), from the top down, so
+        /// tiles run on over the edge; an outline with rounded corners is mapped round it.
+        /// </summary>
+        static void Edges(MeshBuilder mb, List<Node2> loop, float bottom, float top, int submesh)
+        {
+            if (loop.Exists(n => !n.hard)) { Sides(mb, loop, bottom, top, submesh); return; }
+            for (int i = 0; i < loop.Count; i++)
+            {
+                Vector2 a = loop[i].p, b = loop[(i + 1) % loop.Count].p, d = b - a;
+                if (d.sqrMagnitude < 1e-10f) continue;
+                // right of travel: out of the slab round its outline, into the void round a hole (run clockwise)
+                var n = new Vector3(d.y, 0f, -d.x).normalized;
+                PlanarFill.Add(mb, new List<Vector3> { new Vector3(a.x, bottom, a.y), new Vector3(b.x, bottom, b.y), new Vector3(b.x, top, b.y), new Vector3(a.x, top, a.y) },
+                    n, UvFrame.Planar(n, new Vector3(0f, top, 0f)), submesh);
+            }
+        }
+
+        /// <summary>
         /// A slab from a plan outline with holes (floors with stairwells and shafts). Holes that leave the outline or
         /// overlap an earlier hole are skipped; their indices are returned in <paramref name="refused"/>.
         /// </summary>
@@ -194,7 +212,7 @@ namespace BasicBuilder.EditorTools
             }
             // holes laid out like a wall's openings (rings of quads, rectangles around them) where they can be
             bool grid = SlabGrid.TryBuild(loop, kept, out var gridLoop, out var faces) && Sealed(faces, gridLoop, kept);
-            Sides(mb, grid ? gridLoop : loop, bottom, top, sideSubmesh);
+            Edges(mb, grid ? gridLoop : loop, bottom, top, sideSubmesh);
             var holeTop = new List<IReadOnlyList<Vector3>>();
             var holeBottom = new List<IReadOnlyList<Vector3>>();
             foreach (var h in kept)
@@ -203,7 +221,7 @@ namespace BasicBuilder.EditorTools
                 var cw = new List<Node2>(h);
                 cw.Reverse();
                 for (int i = 0; i < cw.Count; i++) { var n = cw[i]; n.tangent = -n.tangent; cw[i] = n; }
-                Sides(mb, StartAtHardNode(cw), bottom, top, sideSubmesh);
+                Edges(mb, StartAtHardNode(cw), bottom, top, sideSubmesh);
                 holeTop.Add(h.ConvertAll(n => new Vector3(n.p.x, top, n.p.y)));
                 holeBottom.Add(h.ConvertAll(n => new Vector3(n.p.x, bottom, n.p.y)));
             }

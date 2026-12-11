@@ -52,7 +52,7 @@ namespace BasicBuilder.EditorTools
         internal static readonly System.Type[] PartTypes =
         {
             typeof(BuilderWall), typeof(BuilderFloor), typeof(BuilderColumn), typeof(BuilderStairs), typeof(BuilderRailing), typeof(BuilderRoof),
-            typeof(BuilderRoofWindow), typeof(BuilderChimney),
+            typeof(BuilderRoofWindow), typeof(BuilderChimney), typeof(BuilderSolar), typeof(BuilderRug),
             typeof(BuilderMoulding), typeof(BuilderOpeningModel), typeof(BuilderSpiralStairs), typeof(BuilderCutTarget),
         };
 
@@ -66,6 +66,8 @@ namespace BasicBuilder.EditorTools
             BuilderRoof rf => Refresh(rf, force),
             BuilderRoofWindow rw => Refresh(rw, force),
             BuilderChimney ch => Refresh(ch, force),
+            BuilderSolar so => Refresh(so, force),
+            BuilderRug ru => Refresh(ru, force),
             BuilderMoulding md => Refresh(md, force),
             BuilderOpeningModel om => Refresh(om, force),
             BuilderSpiralStairs sp => Refresh(sp, force),
@@ -77,6 +79,7 @@ namespace BasicBuilder.EditorTools
         public static void RefreshAll(bool force = false)
         {
             var stage = StageUtility.GetCurrentStageHandle();
+            RoomLayout.UpdateAll(); // rooms set their walls', floors' and roofs' shapes first
             bool any = false;
             foreach (var t in PartTypes)
                 foreach (Component p in Resources.FindObjectsOfTypeAll(t))
@@ -90,8 +93,21 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static bool Off(Component part) => part != null && !part.gameObject.activeInHierarchy;
 
-        public static IReadOnlyList<string> Warnings(Object part) =>
-            part != null && warnings.TryGetValue(part.GetInstanceID(), out var l) ? l : (IReadOnlyList<string>)System.Array.Empty<string>();
+        public static IReadOnlyList<string> Warnings(Object part)
+        {
+            if (part == null) return System.Array.Empty<string>();
+            warnings.TryGetValue(part.GetInstanceID(), out var own);
+            if (!geometry.TryGetValue(part.GetInstanceID(), out var mesh) || mesh.Count == 0) return own ?? (IReadOnlyList<string>)System.Array.Empty<string>();
+            var all = new List<string>(own ?? new List<string>());
+            foreach (var issue in mesh) all.Add("Mesh: " + issue.Message);
+            return all;
+        }
+
+        /// <summary>What the mesh checks found in a part's mesh when it was last built (Settings > Check Meshes).</summary>
+        internal static IReadOnlyList<BakeChecks.Issue> MeshIssues(Object part) =>
+            part != null && geometry.TryGetValue(part.GetInstanceID(), out var l) ? l : (IReadOnlyList<BakeChecks.Issue>)System.Array.Empty<BakeChecks.Issue>();
+
+        static readonly Dictionary<int, List<BakeChecks.Issue>> geometry = new Dictionary<int, List<BakeChecks.Issue>>();
 
         // ------------------------------------------------------------------ walls
 
@@ -213,6 +229,8 @@ namespace BasicBuilder.EditorTools
                 if (i < 0) { mats.Add(m); wallFields.Add((owner, field)); i = mats.Count - 1; }
                 return i;
             }
+            // where its room's wall faces into another room, the front takes the back's material
+            foreach (var sp in w.insideSpans) if (sp.y > sp.x) info.spec.zones.Add((1, sp.x, sp.y, float.MaxValue, 1));
             for (int zi = 0; zi < w.zones.Count; zi++)
             {
                 var z = w.zones[zi];
@@ -295,7 +313,7 @@ namespace BasicBuilder.EditorTools
         public const string CollidersName = SimpleColliders.Name;
 
         /// <summary>Bumped when the meshes change for the same settings (a UV fix): parts made before rebuild once.</summary>
-        const string GeometryVersion = "g5";
+        const string GeometryVersion = "g6";
 
         /// <summary>Boxes know nothing of a free-form cut: a part with one gets its mesh as the collider instead.</summary>
         static PartCollider WithCuts(PartCollider collider, List<BuilderBooleanCutter> booleans) =>
@@ -849,6 +867,82 @@ namespace BasicBuilder.EditorTools
             return true;
         }
 
+        public static bool Refresh(BuilderSolar so, bool force = false)
+        {
+            if (Off(so)) return false;
+            if (so == null) return false;
+            var roof = so.Roof;
+            if (roof == null) { warnings[so.GetInstanceID()] = new List<string> { "Solar panels belong under a Basic Builder roof (make them a child of one)." }; return false; }
+            var panel = so.panelMaterial != null ? so.panelMaterial : DefaultMaterial(null);
+            var mount = so.frameMaterial != null ? so.frameMaterial : panel;
+            var mats = new[] { panel, mount, so.tankMaterial != null ? so.tankMaterial : mount };
+            var booleans = new List<BuilderBooleanCutter>();
+            string Sign() => OnRoof(so, roof, mats, booleans, (int)so.kind, so.columns, so.rows, so.panelWidth, so.panelLength, so.tilt);
+            var mf = so.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, so, Sign(), so.signature)) return false;
+
+            // on the slope: y up it, z out of it; on a flat roof turned the way it was
+            var rt = roof.transform;
+            Vector3 l = rt.InverseTransformPoint(so.transform.position);
+            bool flat = false;
+            if (new RoofMesher.Surface(Describe(roof)).At(new Vector2(l.x, l.z), out float y, out var normal, out var up))
+            {
+                flat = normal.y > 0.999f;
+                if (flat)
+                {
+                    Vector3 was = rt.InverseTransformDirection(so.transform.up);
+                    was.y = 0f;
+                    if (was.sqrMagnitude > 1e-6f) up = was.normalized;
+                }
+                so.transform.SetPositionAndRotation(rt.TransformPoint(new Vector3(l.x, y, l.z)), rt.rotation * Quaternion.LookRotation(normal, up));
+            }
+            warnings[so.GetInstanceID()] = new List<string>();
+            string sig = Sign();
+            var mb = new MeshBuilder();
+            RoofPartMesher.Solar(mb, so.kind, so.columns, so.rows, so.panelWidth, so.panelLength, flat ? so.tilt : 0f);
+            Apply(so, mb, mats, RoofPartMesher.SolarSlots, true, "Solar", Fields(so, "panelMaterial", "frameMaterial", "tankMaterial"), booleans, 0);
+            so.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(so);
+            return true;
+        }
+
+        public static bool Refresh(BuilderRug ru, bool force = false)
+        {
+            if (Off(ru)) return false;
+            if (ru == null) return false;
+            var floor = ru.Floor;
+            if (floor == null) { warnings[ru.GetInstanceID()] = new List<string> { "A rug lies on the Basic Builder floor it is placed under (make it a child of one)." }; return false; }
+            warnings.Remove(ru.GetInstanceID());
+            // on the floor's top, upright, turned as it was
+            var ft = floor.transform;
+            Vector3 l = ft.InverseTransformPoint(ru.transform.position);
+            Vector3 ahead = ft.InverseTransformDirection(ru.transform.forward);
+            ahead.y = 0f;
+            ru.transform.SetPositionAndRotation(ft.TransformPoint(new Vector3(l.x, floor.topOffset, l.z)),
+                ft.rotation * Quaternion.LookRotation(ahead.sqrMagnitude > 1e-6f ? ahead.normalized : Vector3.forward, Vector3.up));
+            var rug = ru.material != null ? ru.material : DefaultMaterial(null);
+            var mats = new[] { rug, ru.borderMaterial != null ? ru.borderMaterial : rug };
+            float w = ru.width * 0.5f, d = ru.depth * 0.5f, radius = Mathf.Min(ru.cornerRadius, Mathf.Min(w, d));
+            var sb = new StringBuilder("C");
+            Add(sb, ru.width, ru.depth, ru.thickness, radius, ru.border);
+            AddCommon(sb, mats, ru);
+            var booleans = Booleans(ru, CutterTargets.OtherParts, sb);
+            string sig = Hash128.Compute(sb.ToString()).ToString();
+            var mf = ru.GetComponent<MeshFilter>();
+            if (!force && UpToDate(mf.sharedMesh, ru, sig, ru.signature)) return false;
+            var mb = new MeshBuilder();
+            RoofPartMesher.Rug(mb, new List<PlanPoint>
+            {
+                new PlanPoint(-w, -d, radius, 8), new PlanPoint(w, -d, radius, 8), new PlanPoint(w, d, radius, 8), new PlanPoint(-w, d, radius, 8),
+            }, ru.thickness, Mathf.Min(ru.border, Mathf.Min(w, d) - 0.05f));
+            Apply(ru, mb, mats, RoofPartMesher.SlotCount, false, "Rug", Fields(ru, "material", "borderMaterial"), booleans, 0);
+            ru.signature = sig;
+            built[mf.sharedMesh] = sig;
+            EditorUtility.SetDirty(ru);
+            return true;
+        }
+
         // ------------------------------------------------------------------ mouldings
 
         public static bool Refresh(BuilderMoulding md, bool force = false)
@@ -875,7 +969,15 @@ namespace BasicBuilder.EditorTools
                     var os = OpeningSpecOf(o, w, info);
                     float tw = o.trim ? o.trimWidth : 0f;
                     float v0 = o.kind == OpeningKind.Door ? info.Bottom : os.v0 - tw - (o.sill ? o.sillThickness : 0f);
-                    if (v0 < yMax && os.v1 + tw > yMin) cuts.Add((os.s0 - tw - (o.sill ? o.sillOverhang : 0f), os.s1 + tw + (o.sill ? o.sillOverhang : 0f)));
+                    float beside = tw + (o.sill ? o.sillOverhang : 0f);
+                    // what a window's model hangs on the wall: shutters beside it, a flower box under it
+                    var model = o.GetComponent<BuilderOpeningModel>();
+                    if (model != null && model.style == OpeningModelStyle.Window && model.isActiveAndEnabled)
+                    {
+                        if (model.shutters && o.shape != OpeningShape.Circle) beside = Mathf.Max(beside, tw + 0.02f + o.width * 0.5f);
+                        if (model.flowerBox) v0 = Mathf.Min(v0, os.v0 - (o.sill ? o.sillThickness : tw) - 0.2f);
+                    }
+                    if (v0 < yMax && os.v1 + tw > yMin) cuts.Add((os.s0 - beside, os.s1 + beside));
                 }
             var mat = ThemeOps.Pick(md, "material", md.material, DefaultMaterial(BuilderSettings.instance.wallMaterial));
             var mats = new[] { mat };
@@ -1304,6 +1406,8 @@ namespace BasicBuilder.EditorTools
             else if (go.TryGetComponent<BuilderRoof>(out var rf)) Refresh(rf, true);
             else if (go.TryGetComponent<BuilderRoofWindow>(out var rw)) Refresh(rw, true);
             else if (go.TryGetComponent<BuilderChimney>(out var ch)) Refresh(ch, true);
+            else if (go.TryGetComponent<BuilderSolar>(out var so)) Refresh(so, true);
+            else if (go.TryGetComponent<BuilderRug>(out var ru)) Refresh(ru, true);
             else if (go.TryGetComponent<BuilderMoulding>(out var md)) Refresh(md, true);
             else if (go.TryGetComponent<BuilderOpeningModel>(out var om)) Refresh(om, true);
         }
@@ -1390,6 +1494,9 @@ namespace BasicBuilder.EditorTools
             }
             else if (mc != null && mc.sharedMesh == mesh) Object.DestroyImmediate(mc); // our collider, no longer wanted
             if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
+            // every mesh made (and cut) is checked at once, so a problem shows where it happens
+            if (BuilderSettings.instance.checkMeshes) geometry[part.GetInstanceID()] = BakeChecks.Part(part);
+            else geometry.Remove(part.GetInstanceID());
             Revision++;
         }
 

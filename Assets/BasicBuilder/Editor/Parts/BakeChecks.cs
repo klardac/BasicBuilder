@@ -4,12 +4,13 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Checks before a bake: faces of two parts lying in one plane over each other (they flicker, z-fighting), open
-    /// edges (a hole in what should be closed) and degenerate triangles. Reported per part with a point to look at.
+    /// Mesh checks: what is wrong inside one part's mesh (open or badly shared edges, faces turned inside out, degenerate
+    /// triangles, broken or mirrored UVs, missing materials), and, before a bake, faces of two parts lying in one plane
+    /// over each other (they flicker). Each issue has a point to look at and the edges or triangles to mark.
     /// </summary>
     internal static class BakeChecks
     {
-        public enum Kind { OverlappingFaces, OpenEdges, DegenerateTriangles }
+        public enum Kind { OverlappingFaces, OpenEdges, DegenerateTriangles, NonManifold, FlippedNormals, UvErrors, MissingMaterials }
 
         public struct Issue
         {
@@ -17,13 +18,21 @@ namespace BasicBuilder.EditorTools
             public Component part, other;
             public Vector3 at;
             public int count;
+            /// <summary>World-space segments that show where it is.</summary>
+            public List<(Vector3 a, Vector3 b)> marks;
 
-            public override string ToString() => kind switch
+            public string Message => kind switch
             {
-                Kind.OverlappingFaces => $"{part.name} and {other.name}: faces over each other (they will flicker)",
-                Kind.OpenEdges => $"{part.name}: {count} open edge(s)",
-                _ => $"{part.name}: {count} degenerate triangle(s)",
+                Kind.OverlappingFaces => $"faces over {(other != null ? other.name : "another part")}'s (they will flicker)",
+                Kind.OpenEdges => $"{count} open edge(s): a hole in the surface",
+                Kind.NonManifold => $"{count} edge(s) shared by more than two faces, or by two turned opposite ways",
+                Kind.FlippedNormals => $"{count} face(s) turned inside out",
+                Kind.UvErrors => $"{count} face(s) with broken or mirrored UVs",
+                Kind.MissingMaterials => $"{count} submesh(es) without a material",
+                _ => $"{count} degenerate triangle(s)",
             };
+
+            public override string ToString() => $"{part.name}: {Message}";
         }
 
         struct Tri
@@ -34,47 +43,17 @@ namespace BasicBuilder.EditorTools
             public int part;
         }
 
+        const int MaxMarks = 300;
+
+        /// <summary>The checks of one part's own mesh.</summary>
+        public static List<Issue> Part(Component part) => Check(part, null, 0);
+
+        /// <summary>Every part's own checks, and faces of different parts over each other.</summary>
         public static List<Issue> Run(IList<Component> parts)
         {
             var issues = new List<Issue>();
             var all = new List<Tri>();
-            for (int pi = 0; pi < parts.Count; pi++)
-            {
-                var mf = parts[pi].GetComponent<MeshFilter>();
-                if (mf == null || mf.sharedMesh == null) continue;
-                var m = mf.sharedMesh;
-                var t = mf.transform;
-                var v = m.vertices;
-                var tris = m.triangles;
-                int degenerate = 0;
-                Vector3 firstBad = default;
-                var directed = new Dictionary<(Vector3Int, Vector3Int), int>();
-                for (int i = 0; i < tris.Length; i += 3)
-                {
-                    Vector3 a = t.TransformPoint(v[tris[i]]), b = t.TransformPoint(v[tris[i + 1]]), c = t.TransformPoint(v[tris[i + 2]]);
-                    var cr = Vector3.Cross(b - a, c - a);
-                    if (cr.magnitude < 2e-8f) { if (degenerate++ == 0) firstBad = a; continue; }
-                    var n = cr.normalized;
-                    var bo = new Bounds(a, Vector3.zero); bo.Encapsulate(b); bo.Encapsulate(c);
-                    all.Add(new Tri { a = a, b = b, c = c, n = n, d = Vector3.Dot(n, a), bounds = bo, part = pi });
-                    for (int j = 0; j < 3; j++)
-                    {
-                        var k = (Q(t.TransformPoint(v[tris[i + j]])), Q(t.TransformPoint(v[tris[i + (j + 1) % 3]])));
-                        if (k.Item1 == k.Item2) continue;
-                        directed[k] = directed.TryGetValue(k, out int cnt) ? cnt + 1 : 1;
-                    }
-                }
-                if (degenerate > 0) issues.Add(new Issue { kind = Kind.DegenerateTriangles, part = parts[pi], at = firstBad, count = degenerate });
-                int open = 0;
-                Vector3 firstOpen = default;
-                foreach (var kv in directed)
-                {
-                    directed.TryGetValue((kv.Key.Item2, kv.Key.Item1), out int back);
-                    if (kv.Value != back) { if (open++ == 0) firstOpen = (Vector3)kv.Key.Item1 / 1000f; }
-                }
-                // an imported mesh may be open by design, and Basic Builder cannot change it
-                if (open > 0 && !(parts[pi] is BuilderCutTarget)) issues.Add(new Issue { kind = Kind.OpenEdges, part = parts[pi], at = firstOpen, count = open });
-            }
+            for (int pi = 0; pi < parts.Count; pi++) issues.AddRange(Check(parts[pi], all, pi));
 
             // faces of different parts in one plane, facing the same way, over each other
             var buckets = new Dictionary<(int, int, int, int), List<int>>();
@@ -96,8 +75,96 @@ namespace BasicBuilder.EditorTools
                         if (Vector3.Dot(p.n, q.n) < 0.9995f || Mathf.Abs(p.d - q.d) > 1e-3f) continue;
                         if (!Overlap(p, q)) continue;
                         reported.Add(key);
-                        issues.Add(new Issue { kind = Kind.OverlappingFaces, part = parts[p.part], other = parts[q.part], at = (p.a + p.b + p.c) / 3f });
+                        issues.Add(new Issue
+                        {
+                            kind = Kind.OverlappingFaces, part = parts[p.part], other = parts[q.part], at = (p.a + p.b + p.c) / 3f, count = 1,
+                            marks = new List<(Vector3, Vector3)> { (p.a, p.b), (p.b, p.c), (p.c, p.a) },
+                        });
                     }
+            return issues;
+        }
+
+        static List<Issue> Check(Component part, List<Tri> all, int index)
+        {
+            var issues = new List<Issue>();
+            var mf = part != null ? part.GetComponent<MeshFilter>() : null;
+            if (mf == null || mf.sharedMesh == null) return issues;
+            var m = mf.sharedMesh;
+            var t = mf.transform;
+            var v = m.vertices;
+            var normals = m.normals;
+            var uv = m.uv;
+            bool imported = part is BuilderCutTarget; // a model of yours: open or mirrored by design, and not Basic Builder's to fix
+            var found = new Dictionary<Kind, Issue>();
+            void Note(Kind kind, Vector3 a, Vector3 b, Vector3? c)
+            {
+                if (!found.TryGetValue(kind, out var issue)) issue = new Issue { kind = kind, part = part, at = c is Vector3 cc ? (a + b + cc) / 3f : (a + b) * 0.5f, marks = new List<(Vector3, Vector3)>() };
+                issue.count++;
+                if (issue.marks.Count < MaxMarks)
+                {
+                    issue.marks.Add((a, b));
+                    if (c is Vector3 k) { issue.marks.Add((b, k)); issue.marks.Add((k, a)); }
+                }
+                found[kind] = issue;
+            }
+            var directed = new Dictionary<(Vector3Int, Vector3Int), int>();
+            var where = new Dictionary<(Vector3Int, Vector3Int), (Vector3, Vector3)>();
+            for (int s = 0; s < m.subMeshCount; s++)
+            {
+                var tris = m.GetTriangles(s);
+                for (int i = 0; i < tris.Length; i += 3)
+                {
+                    int ia = tris[i], ib = tris[i + 1], ic = tris[i + 2];
+                    Vector3 a = t.TransformPoint(v[ia]), b = t.TransformPoint(v[ib]), c = t.TransformPoint(v[ic]);
+                    var cr = Vector3.Cross(b - a, c - a);
+                    if (cr.magnitude < 2e-8f) { Note(Kind.DegenerateTriangles, a, b, c); continue; }
+                    var n = cr.normalized;
+                    // its corners' normals face the other way
+                    if (normals.Length == v.Length && Vector3.Dot(n, t.TransformDirection(normals[ia] + normals[ib] + normals[ic])) < 0f) Note(Kind.FlippedNormals, a, b, c);
+                    // UVs that are not numbers, squashed flat, or mirrored (Basic Builder never mirrors a texture)
+                    if (uv.Length == v.Length)
+                    {
+                        Vector2 p = uv[ia], q = uv[ib], r = uv[ic];
+                        float signed = (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+                        bool broken = float.IsNaN(signed) || float.IsInfinity(signed) || Mathf.Abs(signed) < 1e-12f;
+                        if (broken || !imported && signed > 1e-6f) Note(Kind.UvErrors, a, b, c);
+                    }
+                    if (all != null)
+                    {
+                        var bo = new Bounds(a, Vector3.zero); bo.Encapsulate(b); bo.Encapsulate(c);
+                        all.Add(new Tri { a = a, b = b, c = c, n = n, d = Vector3.Dot(n, a), bounds = bo, part = index });
+                    }
+                    foreach (var (x, y) in new[] { (a, b), (b, c), (c, a) })
+                    {
+                        var k = (Q(x), Q(y));
+                        if (k.Item1 == k.Item2) continue;
+                        directed[k] = directed.TryGetValue(k, out int cnt) ? cnt + 1 : 1;
+                        where[k] = (x, y);
+                    }
+                }
+            }
+            // every edge once: one face on it (open), or not one face each way (three or more, or two turned opposite ways)
+            var seen = new HashSet<(Vector3Int, Vector3Int)>();
+            foreach (var kv in directed)
+            {
+                if (seen.Contains(kv.Key)) continue;
+                var back = (kv.Key.Item2, kv.Key.Item1);
+                seen.Add(kv.Key);
+                seen.Add(back);
+                directed.TryGetValue(back, out int against);
+                var (x, y) = where[kv.Key];
+                if (kv.Value + against == 1) { if (!imported) Note(Kind.OpenEdges, x, y, null); }
+                else if (kv.Value != against) Note(Kind.NonManifold, x, y, null);
+            }
+            var renderer = part.GetComponent<MeshRenderer>();
+            if (renderer != null)
+            {
+                var mats = renderer.sharedMaterials;
+                int missing = 0;
+                for (int s = 0; s < m.subMeshCount; s++) if (s >= mats.Length || mats[s] == null) missing++;
+                if (missing > 0) issues.Add(new Issue { kind = Kind.MissingMaterials, part = part, at = renderer.bounds.center, count = missing, marks = new List<(Vector3, Vector3)>() });
+            }
+            issues.AddRange(found.Values);
             return issues;
         }
 

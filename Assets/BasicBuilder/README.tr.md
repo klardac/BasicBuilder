@@ -1,4 +1,4 @@
-# Basic Builder 2.12.0
+# Basic Builder 2.13.0
 
 *English: [README.md](README.md)*
 
@@ -76,6 +76,10 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 
 ## Duvar ve zemin
 
+- **Halı:** zeminde **Add Rug** ya da sağ tık. Zeminin üstüne yatar; kenar şeridi ve yuvarlak köşe verilebilir.
+- **Taşıma ve boyutlandırma:** kolon, merdiven, zemin deliği, halı ve çatının üstündekilerin turuncu karesi onları ızgarada
+  taşır; kolon ve merdiven duvarların köşe ve çizgilerine de yapışır (Ctrl: serbest). Boyut küplerinden biri çekilince yalnızca
+  o taraf esner, karşı taraf yerinde kalır; Ctrl ile iki taraf birlikte esner. Eğimli çatının köşe ve kenarları da öyle.
 - **Lower Part:** duvarın alt kısmına ayrı malzeme ve yükseklik (fayans, lambri, taş subasman), tek yüze ya da iki yüze.
 - **Çizim:** `Tools > Basic Builder > Draw Walls` / `Draw Floor`. Seçili binanın aktif katına tıklayarak
   köşe koyarsınız. İlk köşeye tıklamak ya da Enter çizimi bitirir; Backspace son köşeyi siler, Esc iptal eder. Sağ tık (görüntüyü sürüklemeden) çizimi bitirip araçtan çıkar; Place Openings ve Place Columns'tan da sağ tıkla çıkılır.
@@ -181,6 +185,10 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 - **Rooms:** araç çubuğundan aç: her odanın adı (içindeki zeminin adı) ve net alanı (m²) Scene view'da.
 - **Measure:** araç çubuğunda: iki noktaya tıkla, aradaki mesafe; bir odada gezin, iki duvar yüzü arası net genişlik
   (Shift: duvar boyunca).
+- **Mesh kontrolü:** her mesh üretildiği anda (Boolean Cutter kesikleri dahil) kontrol edilir: açık kenarlar, ikiden fazla
+  yüzün paylaştığı kenarlar (non-manifold), ters yüzler, bozuk üçgenler, bozuk ya da aynalanmış UV'ler, eksik materyaller.
+  Seçili parçanın sorunları Scene view'da kırmızıyla işaretlenir; Problems listesinde tıklanınca oraya gidilir. **Check All**
+  farklı parçaların üst üste binen yüzlerini de bulur. Ayarlardaki **Check Meshes** ile kapatılır.
 - **Problems:** `Tools > Basic Builder > Problems` (ya da kat menüsü): sahnedeki bütün uyarılar tek listede;
   satıra tıkla, parça seçilsin ve görünsün.
 
@@ -192,7 +200,16 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   görünüşü, çatının kesiti, kolonun profili, merdivenin yandan görünüşü küçük çizimlerle. Katlar tablo halinde.
 - **Sağ tık menüsü (Scene view):** duvarda buraya pencere/kapı/niş ekle, köşe ekle/sil, duvarı burada böl (ya da
   döngüyü aç); zeminde buraya delik ekle, kenar boyunca korkuluk; katı seç, bake.
-- **Room:** çizim aracında ve araç çubuğunda: iki karşı köşeye tıkla, duvarlar + zemin (+ istersen çatı).
+- **House:** iki karşı köşeye tıkla: içinde (dış duvarlar alanın içinde) 1-3 katlı, odalara bölünmüş, iç kapıları,
+  pencereleri, ön kapısı, korkuluklu merdiveni ve tek çatısı olan hazır bir ev; Brick, Modern ya da Rustic temada. Ön cephe
+  kameraya bakar; **House** bileşeninde ön cepheyi, boyutu, kat sayısını, duvar kalınlığını ya da temayı değiştirince ev
+  yeniden kurulur (elle değiştirdiysen önce sorar).
+- **Room:** iki karşı köşeye tıkla: duvarları (köşelerin içinde), zemini ve istersen çatısı alt nesnesi olan bir **Room**.
+  Boyutu inspector'da ya da küplerle, taşıma zeminin ortasındaki mavi kareyle (başka odaların duvarına ve ızgaraya yapışır;
+  Ctrl: serbest). Önce taşınmış ya da yapılmış bir odaya değince ikisi tek duvarı paylaşır; üst üste gelince yeninin eskinin
+  içinde kalan kısmı (zemini de) kesilir. Kesilen duvardaki açıklıklar saklanır, oda çıkınca geri gelir. Ortak duvarın iki
+  yüzü de iç malzemeyi alır. Çatılı ve birbirine değen odalar tek çatıyı paylaşır (L, T...). Odalar yalnız kenarları
+  paralelse birleşir.
 - **Library:** arama kutusu ve **Recent** (son kullanılan materyaller).
 - **Lengths:** araç çubuğundan aç: bütün duvarların kenar uzunlukları Scene view'da.
 
@@ -394,6 +411,8 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 - **Çatı penceresi:** çatının inspector'ındaki **Add Roof Window** ya da çatıya sağ tık. Pencere taşındığı yerde eğime
   oturur, deliğini kendisi açar; tek bir eğime sığmalıdır.
 - **Ayrıntılar:** **Gutters** (oluk ve iniş boruları), **Ridge Tiles** (mahya kiremidi), düz çatıda **Parapet**.
+- **Güneş:** **Add Solar Panels** (güneş paneli) ya da **Add Water Heater** (kollektör ve sıcak su tankı). Eğimin üstüne
+  yatar; düz çatıda eğik bir ayağın üstünde durur.
 - **Baca:** **Add Chimney** ya da çatıya sağ tık. Eğimin üstünde durur ve mahyayı her zaman aşar. **Down Into The House**
   bacayı evin içine indirir.
 - Duvar takip etmeyen eğimli çatının tutamaçları dikdörtgeni korur: köşe sürüklenince karşı köşe sabit kalır, kenar ortası o kenarı
@@ -430,7 +449,7 @@ UV kuralları:
 - U, her yüzün kendi uzunluğuyla ölçülür. Bu yüzden keskin ve yuvarlatılmış köşelerde doku kopmaz ve hiçbir
   yüzde sünmez.
 - Duvar uçlarındaki kapaklar ön yüzden açılır; doku köşeden kapağa devam eder.
-- Döşeme üstleri X/Z düzleminde planar eşlenir. Böylece komşu döşemeler aynı hizada birleşir.
+- Döşeme üstleri X/Z düzleminde planar eşlenir. Böylece komşu döşemeler aynı hizada birleşir; kenarlar da üstten devam eder.
 - Kolon ve merdivenlerde V profil boyunca ilerler: doku silmelerin, nosing'in ve basamakların üzerinden
   kesintisiz geçer. Korkuluk küpeştesi ve barları yol boyunca, dikmeler ve balüsterler yukarı doğru eşlenir.
 - Hiçbir yüzde doku aynalanmaz.

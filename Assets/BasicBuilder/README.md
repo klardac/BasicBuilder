@@ -1,4 +1,4 @@
-# Basic Builder 2.12.0
+# Basic Builder 2.13.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -72,12 +72,19 @@ which is installed first if it is not there yet.
 - **Align:** `Tools > Basic Builder > Align` lines up or spreads out the selected objects along X or Z.
 - **Problems:** `Tools > Basic Builder > Problems` lists every warning in the scene; click one to go to its part. Openings a
   wall had to leave out are outlined in red with the reason.
+- **Mesh checks:** every mesh is checked as it is made, cuts of Boolean Cutters too: open edges, edges shared by more than two faces
+  (non-manifold), faces turned inside out, degenerate triangles, broken or mirrored UVs and missing materials. A selected part's
+  problems are marked in red in the Scene view; in the Problems list click one to go to it. **Check All** there also finds faces of
+  different parts lying over each other. Turn it off with **Check Meshes** in the settings.
 
 ## Buildings and levels
 
 - **Theme:** one asset with the materials of a whole building (`Create > Basic Builder > Building Theme`; the library has Brick, Modern and
   Rustic). Choose it in the Building inspector: parts use it wherever they have no material of their own. **Use The Theme Everywhere**
   takes the materials you gave by hand off, so everything follows the theme.
+- **Moving and sizing:** columns, stairs, floor holes, rugs and what is on a roof have an orange square to move them on the grid, and columns
+  and stairs onto the walls' corners and lines (Ctrl: freely). Dragging a size cube stretches that side and the other side stays; with
+  Ctrl both sides stretch. A sloped roof's corners and sides work the same way.
 - The Building inspector lists the levels: name, height, slab thickness and the active level, on which new parts are made.
   Levels stack by themselves: changing a level's height moves everything above it.
 - **Add Level Above**, **Add Basement**, **Remove Active Level**; on each level **+** (copy it above) and **▲ ▼** (move it).
@@ -89,7 +96,16 @@ which is installed first if it is not there yet.
 
 - **Draw:** `Draw Walls` / `Draw Floor`. Clicking the first corner or pressing Enter finishes; Backspace removes the last corner,
   Esc cancels, a right click finishes and leaves the tool.
-- **Room:** click two opposite corners: walls, a floor and, if you like, a roof.
+- **House:** click two opposite corners: a finished house inside them (its outer walls stay inside), one to three storeys,
+  split into rooms with inside doors, windows, a front door, stairs with railings and one roof, in the Brick, Modern or Rustic
+  theme. Its front faces the camera; change the front, size, storeys, wall thickness or theme on the **House** component and it
+  is built again (it asks first if you changed it by hand).
+- **Room:** click two opposite corners: a **Room** object whose walls (inside the corners), floor and, if you like, roof are
+  its children. Size it in its inspector or with its cubes, move it with the blue square in the middle of its floor (it lands
+  on other rooms' walls and the grid; Ctrl: freely). Where a room meets one moved or made before it, the two share one wall;
+  where they overlap, the part of the newer one inside the older is cut away, its floor too. Openings on a cut-away wall are
+  kept hidden and come back when the room moves out. Shared walls take the inside material on both faces. Touching rooms with
+  a roof share one roof (an L, a T...). Rooms join only when their sides are parallel.
 - **Edit in the Scene view:** drag corners and side middles. Shift+click a side's middle adds a corner, Delete removes the selected one.
   Pull a selected corner's blue handle to round it (one segment: a chamfer; half the width: a half circle). The green
   arrow sets a wall's height.
@@ -98,6 +114,7 @@ which is installed first if it is not there yet.
 - **Walls:** thickness; the drawn line is the wall's centre, front or back; the height comes from the level unless you set
   it; separate materials for the front, back, top and ends, and reveals. **Reverse Direction** swaps front and back. **Add Floor Under Loop**
   adds a floor out to a closed wall's outer face.
+- **Rugs:** **Add Rug** on a floor (or right click it): it lies on the floor, with a border and rounded corners if you like.
 - **Lower part:** drop a material on **Lower Part** for bathroom tiles, panelling or a stone base up to a height, on one face or both.
 - **Material zones:** `Advanced > Material Zones` gives a stretch of a face another material, up to a height or all the way.
 - **Floors:** the thickness comes from the level unless you set it; separate materials for the top, bottom and edge.
@@ -148,6 +165,8 @@ which is installed first if it is not there yet.
 - **Roof windows:** **Add Roof Window** in the roof's inspector, or right click the roof where you want it. Move it over the roof
   and it settles on the slope there. It cuts its own hole and must fit on one slope.
 - **Details:** **Gutters** with downpipes, **Ridge Tiles**, and a **Parapet** round a flat roof.
+- **Solar:** **Add Solar Panels** (rows and columns of panels) or **Add Water Heater** (collectors with a tank along their top). They lie
+  on the slope; on a flat roof they stand tilted.
 - **Chimneys:** **Add Chimney**, or right click the roof. It stands on the slope and always rises over the ridge; **Down Into The
   House** takes it down to a fireplace.
 
@@ -206,8 +225,8 @@ which is installed first if it is not there yet.
 
 - **Library:** `Tools > Basic Builder > Library > Open Library`. **Install Library** makes everything in
   `Assets/Basic Builder Library`, for the project's render pipeline:
-  - 36 materials with 2K textures and normal maps: tiles, parquet, marble, concrete, brick, plaster, wood, adobe, paint, roof
-    tiles, metal, slate, frames, glass;
+  - 39 materials with 2K textures and normal maps: tiles, parquet, marble, concrete, brick, plaster, wood, adobe, paint, roof
+    tiles, metal, slate, solar cells, rugs, frames, glass;
   - 26 windows, doors and niches to drag onto a wall;
   - 3 building themes.
 
@@ -236,7 +255,7 @@ Each wall, floor, column and railing has its own **Collider**:
   - **Combine:** none (each part stays its own object), or by material, level or room. Parts keep their own colliders.
   - **Remove Hidden Faces:** drops faces pressed against another part.
   - **Save Mesh Assets:** needed for prefabs and other scenes.
-- Before a bake, overlapping faces, open edges and broken triangles are listed.
+- Before a bake, every mesh check runs, faces of parts over each other too.
 - **Export:** `Export Selection As OBJ...` (with its `.mtl` and a folder of textures, quads kept as quads) and `As FBX...` (with Unity's FBX
   Exporter package).
 - **Small Parts Cast Shadows** in the settings: off makes the shadow pass cheaper.
@@ -252,7 +271,7 @@ How the UVs run:
 
 - On walls U runs along the wall and V up the front, over the top and down the back, so textures turn the edge without a break.
   Corners, rounded ones too, neither tear nor stretch the texture.
-- Floor tops are mapped in X/Z, so neighbouring floors line up.
+- Floor tops are mapped in X/Z, so neighbouring floors line up, and their edges carry on from the top: tiles run over the edge.
 - On columns and stairs V follows the profile over mouldings, nosings and steps.
 - No face is ever mirrored.
 

@@ -90,6 +90,8 @@ namespace BasicBuilder
         void Reset() => colliderType = PartCollider.Simple;
 
         [SerializeField, HideInInspector] internal string signature = "";
+        // set by its room: stretches of the front (from, to along the wall) that face into another room and take the back's material
+        [SerializeField, HideInInspector] internal List<Vector2> insideSpans = new List<Vector2>();
 
         public IReadOnlyList<PlanPoint> Points => points;
         public bool Closed => closed;

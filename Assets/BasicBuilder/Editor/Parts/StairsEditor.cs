@@ -196,6 +196,7 @@ namespace BasicBuilder.EditorTools
             var spec = BuilderSystem.Describe(st);
             var lay = StairMesher.Plan(spec);
             bool snap = !Event.current.control;
+            PartHandles.Move(st.transform, true);
 
             using (new Handles.DrawingScope(OutlineColor, st.transform.localToWorldMatrix))
             {
@@ -231,14 +232,13 @@ namespace BasicBuilder.EditorTools
 
                 // width, on the first flight's right side
                 var first = lay.modules.First(m => m.kind == StairModuleKind.Flight);
-                Vector3 side = first.Point(first.length * 0.5f, first.acrossMax, first.y0 + 0.02f);
-                EditorGUI.BeginChangeCheck();
-                Vector3 ns = Handles.Slider(side, first.Right, HandleUtility.GetHandleSize(side) * 0.07f, Handles.CubeHandleCap, 0f);
-                if (EditorGUI.EndChangeCheck())
+                // a side stretches, the other stays (Ctrl: both)
+                if (PartHandles.Size(first.Point(first.length * 0.5f, (first.acrossMin + first.acrossMax) * 0.5f, first.y0 + 0.02f), first.Right, spec.width, 0.3f, out float w, out var shift))
                 {
-                    float w = Mathf.Max(0.3f, 2f * Vector3.Dot(ns - first.Point(first.length * 0.5f, 0f, first.y0 + 0.02f), first.Right));
-                    Undo.RecordObject(st, "Stairs Width");
-                    st.width = snap ? Mathf.Max(0.3f, Mathf.Round(w / 0.05f) * 0.05f) : w;
+                    var t = st.transform;
+                    Undo.RecordObjects(new Object[] { st, t }, "Stairs Width");
+                    st.width = w;
+                    t.position += t.TransformVector(shift);
                     BuilderSystem.Refresh(st);
                 }
 

@@ -543,6 +543,50 @@ namespace BasicBuilder.EditorTools
             };
         }
 
+        /// <summary>Woven wool: a fine weave, and a pattern of diamonds when <paramref name="pattern"/>.</summary>
+        public static Surface Rug(string name, Color a, Color b, bool pattern)
+        {
+            return new Surface
+            {
+                name = name, width = 2f, height = 2f, bump = 0.6f,
+                at = (c, x, y) =>
+                {
+                    // a whole number of threads to a repeat, so it tiles
+                    float weave = 0.5f + 0.25f * Mathf.Sin(x / c.W * 500f * Mathf.PI) * Mathf.Sin(y / c.H * 500f * Mathf.PI);
+                    float fibre = c.Fbm(x, y, 0.02f, 3, 4);
+                    float t = 0.15f * fibre;
+                    if (pattern)
+                    {
+                        // diamonds 0.5 m across, a smaller one in each
+                        float u = Mathf.Abs(x % 0.5f - 0.25f) + Mathf.Abs(y % 0.5f - 0.25f);
+                        if (u < 0.22f && u > 0.18f || u < 0.08f) t = 1f - 0.15f * fibre;
+                    }
+                    else t += 0.25f * c.Fbm(x, y, 0.4f, 3, 9);
+                    var col = Mul(Color.Lerp(a, b, t), 0.9f + 0.15f * weave);
+                    return new Sample(col, 0.0015f * weave + 0.001f * fibre);
+                },
+            };
+        }
+
+        /// <summary>Photovoltaic cells: dark blue squares with thin silver lines between them and across them.</summary>
+        public static Surface SolarCells(string name)
+        {
+            const float cell = 0.16f;
+            return new Surface
+            {
+                name = name, width = 1.6f, height = 1.6f, bump = 0.5f,
+                at = (c, x, y) =>
+                {
+                    var k = Grid(c, x, y, cell, cell, 0f);
+                    var col = Mul(new Color(0.06f, 0.1f, 0.22f), 0.9f + 0.2f * c.Noise(x, y, 0.01f, 3));
+                    float hv = 0f;
+                    if (k.edge < 0.003f) { col = new Color(0.55f, 0.57f, 0.6f); hv = 0.0005f; }
+                    else if (Mathf.Abs(k.lx - cell / 3f) < 0.001f || Mathf.Abs(k.lx - 2f * cell / 3f) < 0.001f) col = new Color(0.45f, 0.47f, 0.5f);
+                    return new Sample(col, hv);
+                },
+            };
+        }
+
         /// <summary>Wood with the grain running up (door leaves and frames).</summary>
         public static Surface WoodUp(string name, Color light, Color dark)
         {

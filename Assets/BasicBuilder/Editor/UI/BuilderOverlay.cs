@@ -17,7 +17,7 @@ namespace BasicBuilder.EditorTools
         public const string Id = "basic-builder-toolbar";
 
         BuilderOverlay() : base(
-            LevelDropdown.Id, DrawRoom.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
+            LevelDropdown.Id, DrawHouse.Id, DrawRoom.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
             AddCutter.Id, LibraryButton.Id, ShowLengths.Id, ShowRooms.Id, MeasureButton.Id, Styles.Id, Bake.Id, Help.Id)
         { }
     }
@@ -33,6 +33,14 @@ namespace BasicBuilder.EditorTools
         }
 
         protected abstract void Run();
+    }
+
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class DrawHouse : BuilderButton
+    {
+        public const string Id = BuilderOverlay.Id + "/house";
+        public DrawHouse() : base("House", null, "Click two opposite corners: a finished house inside them, with rooms, doors, windows, stairs and a roof.") { }
+        protected override void Run() => DrawTool.Activate(DrawTool.Mode.House);
     }
 
     [EditorToolbarElement(Id, typeof(SceneView))]

@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -86,9 +87,26 @@ namespace BasicBuilder.EditorTools
                 w.frameMaterial = M("Frame Anthracite");
                 w.glassMaterial = M("Glass");
             }
+            foreach (var (kind, x) in new[] { (SolarKind.Panels, 2.6f), (SolarKind.WaterHeater, 7.6f) })
+            {
+                var solar = RoofOps.AddSolar(roof, kind, new Vector2(x, 1.2f));
+                solar.panelMaterial = M("Solar Cells");
+                solar.frameMaterial = M("Frame Anthracite");
+                solar.tankMaterial = M("Frame White");
+            }
             var chimney = RoofOps.AddChimney(roof, new Vector2(8.2f, 3.6f));
             chimney.material = M("Red Brick");
             chimney.capMaterial = M("Stone Trim");
+
+            // a rug in the living room
+            var living = b.GetComponentsInChildren<BuilderFloor>().First(f => f.transform.IsChildOf(ground.transform) && RoomOps.PointIn(f).x < 6.2f && RoomOps.PointIn(f).y < 6.5f);
+            var rug = PartOps.AddRug(living);
+            Undo.RecordObject(rug.transform, "Rug");
+            rug.transform.position = ground.transform.TransformPoint(new Vector3(3.7f, 0f, 3.4f));
+            rug.width = 2.4f;
+            rug.depth = 1.7f;
+            rug.material = M("Wool Rug");
+            rug.borderMaterial = M("Red Rug");
 
             // stairs, their railing and one around the stairwell they cut
             var stairs = StairOps.Create(StairPreset.Straight, ground.transform, new Vector3(0.75f, 0f, 1f));

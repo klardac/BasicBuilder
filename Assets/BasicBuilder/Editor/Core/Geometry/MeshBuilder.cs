@@ -63,6 +63,13 @@ namespace BasicBuilder.EditorTools
             return positions.Count - 1;
         }
 
+        /// <summary>Forgets everything added.</summary>
+        public void Clear()
+        {
+            positions.Clear(); normals.Clear(); uvs.Clear(); triangles.Clear(); primitives.Clear();
+            QuadCount = TriangleCount = 0;
+        }
+
         /// <summary>Turns the vertices added from the given one on about a pivot, then moves them.</summary>
         public void Move(int from, Vector3 pivot, Quaternion turn, Vector3 by)
         {

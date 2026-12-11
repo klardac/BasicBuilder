@@ -79,7 +79,7 @@ namespace BasicBuilder.EditorTools
             return choice == 2 || choice == 0 && unsaved.All(s => EditorSceneManager.SaveScene(s));
         }
 
-        /// <summary>The checks before a bake (faces over each other, open edges, degenerate triangles); false: do not bake now.</summary>
+        /// <summary>The mesh checks before a bake (see <see cref="BakeChecks"/>), faces of parts over each other too; false: do not bake now.</summary>
         internal static bool PassesChecks(List<Component> parts)
         {
             var issues = BakeChecks.Run(parts);

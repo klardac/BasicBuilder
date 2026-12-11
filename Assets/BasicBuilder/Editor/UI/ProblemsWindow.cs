@@ -16,7 +16,12 @@ namespace BasicBuilder.EditorTools
         {
             public Object part;
             public string message;
+            /// <summary>A mesh check's finding: marked in the Scene view when clicked.</summary>
+            public BakeChecks.Issue? issue;
         }
+
+        /// <summary>What the last Check All found (faces of different parts over each other too).</summary>
+        List<Problem> checkedAll = new List<Problem>();
 
         List<Problem> problems = new List<Problem>();
         Vector2 scroll;
@@ -64,11 +69,14 @@ namespace BasicBuilder.EditorTools
             foreach (var o in stage.FindComponentsOfType<BuilderOpening>())
                 if (BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string reason))
                     list.Add(new Problem { part = o, message = "Left out: " + reason });
-            foreach (var w in stage.FindComponentsOfType<BuilderWall>()) Add(w, BuilderSystem.Warnings(w));
-            foreach (var f in stage.FindComponentsOfType<BuilderFloor>()) Add(f, BuilderSystem.Warnings(f));
-            foreach (var r in stage.FindComponentsOfType<BuilderRoof>()) Add(r, BuilderSystem.Warnings(r));
-            foreach (var w in stage.FindComponentsOfType<BuilderRoofWindow>()) Add(w, BuilderSystem.Warnings(w));
-            foreach (var c in stage.FindComponentsOfType<BuilderChimney>()) Add(c, BuilderSystem.Warnings(c));
+            foreach (var c in stage.FindComponentsOfType<MonoBehaviour>())
+            {
+                if (c == null || System.Array.IndexOf(BuilderSystem.PartTypes, c.GetType()) < 0) continue;
+                var mesh = BuilderSystem.MeshIssues(c);
+                // the part's own warnings, then each mesh issue on its own row (it can be marked)
+                foreach (var m in BuilderSystem.Warnings(c)) if (!m.StartsWith("Mesh: ")) list.Add(new Problem { part = c, message = m });
+                foreach (var issue in mesh) list.Add(new Problem { part = c, message = "Mesh: " + issue.Message, issue = issue });
+            }
             foreach (var st in stage.FindComponentsOfType<BuilderStairs>())
             {
                 if (!st.modules.Exists(m => m.kind == StairModuleKind.Flight)) { list.Add(new Problem { part = st, message = "Stairs need at least one flight." }); continue; }
@@ -85,6 +93,7 @@ namespace BasicBuilder.EditorTools
             if (dirty)
             {
                 problems = Collect();
+                problems.AddRange(checkedAll.FindAll(p => p.part != null));
                 dirty = false;
                 lastScan = EditorApplication.timeSinceStartup;
             }
@@ -92,6 +101,8 @@ namespace BasicBuilder.EditorTools
             {
                 GUILayout.Label(problems.Count == 0 ? "No problems" : $"{problems.Count} problem(s)", EditorStyles.miniLabel);
                 GUILayout.FlexibleSpace();
+                if (GUILayout.Button(new GUIContent("Check All", "Check every part's mesh now, and whether faces of different parts lie over each other (they would flicker)."), EditorStyles.toolbarButton))
+                    CheckAll();
                 if (GUILayout.Button(new GUIContent("Refresh", "Look through the scene again."), EditorStyles.toolbarButton)) Dirty();
             }
             if (problems.Count == 0)
@@ -115,11 +126,25 @@ namespace BasicBuilder.EditorTools
                 if (Event.current.type == EventType.MouseDown && rect.Contains(Event.current.mousePosition))
                 {
                     if (go != null) Selection.activeGameObject = go;
-                    SceneView.lastActiveSceneView?.FrameSelected();
+                    SceneWarnings.Marked = p.issue;
+                    if (p.issue is BakeChecks.Issue found) SceneView.lastActiveSceneView?.LookAt(found.at, SceneView.lastActiveSceneView.rotation, 2.5f);
+                    else SceneView.lastActiveSceneView?.FrameSelected();
+                    SceneView.RepaintAll();
                     Event.current.Use();
                 }
             }
             EditorGUILayout.EndScrollView();
+        }
+
+        void CheckAll()
+        {
+            var parts = new List<Component>();
+            foreach (var c in StageUtility.GetCurrentStageHandle().FindComponentsOfType<MonoBehaviour>())
+                if (c != null && c.isActiveAndEnabled && System.Array.IndexOf(BuilderSystem.PartTypes, c.GetType()) >= 0) parts.Add(c);
+            // each part's own issues are in the list already (they are checked as they are built): here, the overlaps
+            checkedAll = BakeChecks.Run(parts).FindAll(i => i.kind == BakeChecks.Kind.OverlappingFaces)
+                .ConvertAll(i => new Problem { part = i.part, message = "Mesh: " + i.Message, issue = i });
+            Dirty();
         }
 
         static string Path(Transform t)

@@ -116,13 +116,55 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void House_IsBuiltInsideItsArea_AndFollowsItsFront()
+        {
+            HouseOps.LibraryFolder = Folder;
+            try
+            {
+                var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+                var h = HouseOps.Create(new Vector3(50f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+                created.Add(h.gameObject);
+                var b = h.GetComponent<Building>();
+                Assert.AreEqual(2, b.GetLevels().Count);
+                // the walls' outer faces (window sills and trims stand out of them)
+                foreach (var w in b.GetComponentsInChildren<BuilderWall>())
+                    foreach (var p in w.points.Select(p => w.transform.TransformPoint(new Vector3(p.position.x, 0f, p.position.y))))
+                    {
+                        Assert.LessOrEqual(Mathf.Abs(p.x - 50f), 5.5f - w.thickness * 0.5f + 1e-3f, w.name);
+                        Assert.LessOrEqual(Mathf.Abs(p.z), 4.5f - w.thickness * 0.5f + 1e-3f, w.name);
+                    }
+                foreach (var t in BuilderSystem.PartTypes)
+                    foreach (Component p in b.GetComponentsInChildren(t))
+                        Assert.IsEmpty(BuilderSystem.Warnings(p), p.name);
+                foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
+                    Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string why), $"{o.name}: {why}");
+                Assert.AreEqual(1, b.GetComponentsInChildren<BuilderRoof>().Length, "one roof over the top rooms");
+                Assert.IsNotNull(b.GetComponentInChildren<BuilderStairs>());
+                Assert.IsTrue(b.GetComponentsInChildren<BuilderRailing>().Any(r => r.name == "Stairwell Railing"));
+                Assert.Less(b.GetComponentsInChildren<BuilderOpening>().Single(o => o.name == "Oak Front Door").transform.position.z, -4f);
+                Assert.IsFalse(HouseOps.Edited(h));
+
+                Undo.RecordObject(h, "Front");
+                h.front = HouseSide.PlusX;
+                HouseOps.Build(h);
+                Assert.Greater(b.GetComponentsInChildren<BuilderOpening>().Single(o => o.name == "Oak Front Door").transform.position.x, 55f, "the door moved to the new front");
+                b.GetComponentInChildren<BuilderRoom>().width += 1f;
+                Assert.IsTrue(HouseOps.Edited(h), "a change by hand is noticed");
+            }
+            finally { HouseOps.LibraryFolder = Library.Folder; }
+        }
+
+        [Test]
         public void SampleHouse_IsBuiltWithoutAWarning()
         {
             var b = SampleHouse.Build(Folder);
             created.Add(b.gameObject);
             foreach (var t in BuilderSystem.PartTypes)
                 foreach (Component p in b.GetComponentsInChildren(t))
+                {
                     Assert.IsEmpty(BuilderSystem.Warnings(p), p.name);
+                    Assert.IsEmpty(BakeChecks.Part(p).ConvertAll(i => i.ToString()), "its mesh is clean");
+                }
             foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
                 Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string why), $"{o.name}: {why}");
             var roof = b.GetComponentInChildren<BuilderRoof>();

@@ -2,6 +2,26 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.13.0] - 2026-12-12
+
+### Added
+- **House** tool: a finished house in a rectangle (rooms, doors, windows, stairs, railings, one roof) in a theme; change its
+  front, size, storeys, wall thickness or theme and it is built again.
+- **Rooms** as objects: the Room tool makes a Room whose walls, floor and roof are its children; move it with its blue square,
+  size it with its cubes. Rooms that meet share one wall, the newer one is cut where they overlap (its hidden openings come
+  back), shared walls are inside on both faces, and touching rooms share one roof.
+- **Mesh checks** as every mesh is made (Boolean Cutter cuts too): non-manifold and open edges, flipped faces, degenerate
+  triangles, broken or mirrored UVs, missing materials. Marked in red in the Scene view, listed in Problems (with Check All
+  for faces of parts over each other), and run before a bake. Settings > Check Meshes.
+- Roofs: **solar panels** and a **solar water heater** (collectors and a tank). Floors: **rugs**.
+- Columns, stairs, floor holes, rugs and roof parts move on the grid with an orange square; columns and stairs also onto
+  the walls. Size cubes stretch one side (Ctrl: both).
+- Library: Solar Cells, Wool Rug and Red Rug.
+
+### Fixed
+- Mouldings ran over shutters and flower boxes: they stop there now.
+- A floor's edges did not carry on the tiles of its top: they do now.
+
 ## [2.12.0] - 2026-12-10
 
 ### Added

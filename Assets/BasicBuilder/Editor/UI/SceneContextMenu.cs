@@ -59,6 +59,7 @@ namespace BasicBuilder.EditorTools
                     Selection.activeGameObject = h.gameObject;
                     BuilderSystem.MarkDirty();
                 });
+                menu.AddItem(new GUIContent("Add Rug Here"), false, () => Selection.activeGameObject = PartOps.AddRug(floor, new Vector2(hit.x, hit.z)).gameObject);
                 menu.AddItem(new GUIContent("Add Railing Along The Edge"), false, () => Selection.activeGameObject = RailingOps.AlongFloor(floor).gameObject);
                 Common(menu, floor);
             }
@@ -68,6 +69,8 @@ namespace BasicBuilder.EditorTools
                 var at = new Vector2(l.x, l.z);
                 menu.AddItem(new GUIContent("Add Roof Window Here"), false, () => Selection.activeGameObject = RoofOps.AddWindow(roof, at).gameObject);
                 menu.AddItem(new GUIContent("Add Chimney Here"), false, () => Selection.activeGameObject = RoofOps.AddChimney(roof, at).gameObject);
+                menu.AddItem(new GUIContent("Add Solar Panels Here"), false, () => Selection.activeGameObject = RoofOps.AddSolar(roof, SolarKind.Panels, at).gameObject);
+                menu.AddItem(new GUIContent("Add Water Heater Here"), false, () => Selection.activeGameObject = RoofOps.AddSolar(roof, SolarKind.WaterHeater, at).gameObject);
                 Common(menu, roof);
             }
             else return;

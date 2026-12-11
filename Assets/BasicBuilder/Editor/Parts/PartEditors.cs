@@ -15,6 +15,7 @@ namespace BasicBuilder.EditorTools
             var w0 = (BuilderWall)target;
             string summary = targets.Length > 1 ? $"{targets.Length} walls selected" : Summary(w0);
             InspectorUI.Header("Wall", summary, targets.Length == 1 ? BuilderSystem.Warnings(w0) : null, "Wall");
+            BuilderRoomEditor.Note(w0);
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             using (InspectorUI.Section("Shape", "Drag corners and edge middles in the Scene view. Shift + click an edge middle adds a corner, " +
@@ -94,6 +95,7 @@ namespace BasicBuilder.EditorTools
         void OnSceneGUI()
         {
             var w = (BuilderWall)target;
+            if (BuilderRoomEditor.Owner(w) != null) return; // its room shapes it
             if (PlanHandles.Draw(w, w.transform, w.points, w.closed, w.baseOffset, HandleColor, w.closed ? 3 : 2))
                 BuilderSystem.Refresh(w);
             if (WallHandles.Draw(w, HandleColor)) BuilderSystem.Refresh(w);
@@ -145,6 +147,7 @@ namespace BasicBuilder.EditorTools
             var f0 = (BuilderFloor)target;
             string summary = targets.Length > 1 ? $"{targets.Length} floors selected" : $"{Area(f0):0.0} m² · {f0.points.Count} corners · {Units.Length(BuilderSystem.FloorThickness(f0))} thick";
             InspectorUI.Header("Floor", summary, targets.Length == 1 ? BuilderSystem.Warnings(f0) : null, "Floor");
+            BuilderRoomEditor.Note(f0);
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             using (InspectorUI.Section("Shape", "Drag corners and edge middles in the Scene view. Shift + click an edge middle adds a corner, " +
@@ -181,6 +184,8 @@ namespace BasicBuilder.EditorTools
             }
             if (GUILayout.Button(new GUIContent("Add Hole (shaft, skylight)", "Adds a hole to the floor: move it, size it and round its corners in the Scene view.")))
                 foreach (var t in targets) Selection.activeGameObject = PartOps.AddFloorHole((BuilderFloor)t).gameObject;
+            if (GUILayout.Button(new GUIContent("Add Rug", "A rug on this floor: move, turn and size it in the Scene view.")))
+                foreach (var t in targets) Selection.activeGameObject = PartOps.AddRug((BuilderFloor)t).gameObject;
             if (GUILayout.Button(new GUIContent("Add Railing Along The Edge", "Adds a railing that runs round this floor's edge.")))
                 foreach (var t in targets) Selection.activeGameObject = RailingOps.AlongFloor((BuilderFloor)t).gameObject;
             using (new EditorGUILayout.HorizontalScope())
@@ -204,6 +209,7 @@ namespace BasicBuilder.EditorTools
         void OnSceneGUI()
         {
             var f = (BuilderFloor)target;
+            if (BuilderRoomEditor.Owner(f) != null) return;
             if (PlanHandles.Draw(f, f.transform, f.points, true, f.topOffset, HandleColor, 3))
                 BuilderSystem.Refresh(f);
         }
@@ -368,14 +374,11 @@ namespace BasicBuilder.EditorTools
                 var outline = OpeningOps.Outline(o);
                 Handles.DrawAAPolyLine(3f, outline.ToArray());
 
-                Vector3 right = new Vector3(off.x + o.width * 0.5f, off.y + o.height * 0.5f, 0f);
-                EditorGUI.BeginChangeCheck();
-                Vector3 nr = Handles.Slider(right, Vector3.right, HandleUtility.GetHandleSize(right) * 0.06f, Handles.CubeHandleCap, 0f);
-                if (EditorGUI.EndChangeCheck())
+                if (PartHandles.Size(new Vector3(off.x, off.y + o.height * 0.5f, 0f), Vector3.right, o.width, 0.1f, out float w, out var shift))
                 {
-                    Undo.RecordObject(o, "Opening Width");
-                    float w = Mathf.Max(0.1f, 2f * (nr.x - off.x));
-                    o.width = snap > 0 ? Mathf.Round(w / snap) * snap : w;
+                    Undo.RecordObjects(new Object[] { o, t }, "Opening Width");
+                    o.width = w;
+                    t.position += t.rotation * shift;
                     BuilderSystem.MarkDirty();
                 }
                 Vector3 top = new Vector3(off.x, off.y + o.height, 0f);
@@ -414,27 +417,25 @@ namespace BasicBuilder.EditorTools
             }
             if (targets.Cast<BuilderFloorHole>().Any(h => h.Floor == null))
                 EditorGUILayout.HelpBox("A floor hole cuts the Basic Builder floor it is placed under (make it a child of the floor).", MessageType.Warning);
-            EditorGUILayout.HelpBox("Move and turn the object to place the hole; drag the cubes to size it.", MessageType.None);
+            EditorGUILayout.HelpBox("Move the orange square to place the hole on the grid (Ctrl: freely), turn the object to turn it. Drag a cube to stretch that side (Ctrl: both sides).", MessageType.None);
         }
 
         void OnSceneGUI()
         {
             var h = (BuilderFloorHole)target;
             var t = h.transform;
-            bool snap = !Event.current.control;
+            PartHandles.Move(t, false);
             using (new Handles.DrawingScope(new Color(0.3f, 0.75f, 1f, 1f), Matrix4x4.TRS(t.position, t.rotation, Vector3.one)))
             {
                 float w = h.width * 0.5f, d = h.depth * 0.5f;
                 Handles.DrawAAPolyLine(3f, new Vector3(w, 0, -d), new Vector3(w, 0, d), new Vector3(-w, 0, d), new Vector3(-w, 0, -d), new Vector3(w, 0, -d));
-                EditorGUI.BeginChangeCheck();
-                Vector3 nx = Handles.Slider(new Vector3(w, 0f, 0f), Vector3.right, HandleUtility.GetHandleSize(t.position) * 0.07f, Handles.CubeHandleCap, 0f);
-                Vector3 nz = Handles.Slider(new Vector3(0f, 0f, d), Vector3.forward, HandleUtility.GetHandleSize(t.position) * 0.07f, Handles.CubeHandleCap, 0f);
-                if (EditorGUI.EndChangeCheck())
+                // one side stretches, the other stays (Ctrl: both)
+                foreach (var (axis, isWidth) in new[] { (Vector3.right, true), (Vector3.forward, false) })
                 {
-                    Undo.RecordObject(h, "Floor Hole Size");
-                    float nw = Mathf.Max(0.05f, 2f * nx.x), nd = Mathf.Max(0.05f, 2f * nz.z);
-                    h.width = snap ? Mathf.Max(0.05f, Mathf.Round(nw / 0.05f) * 0.05f) : nw;
-                    h.depth = snap ? Mathf.Max(0.05f, Mathf.Round(nd / 0.05f) * 0.05f) : nd;
+                    if (!PartHandles.Size(Vector3.zero, axis, isWidth ? h.width : h.depth, 0.05f, out float size, out var shift)) continue;
+                    Undo.RecordObjects(new Object[] { h, t }, "Floor Hole Size");
+                    if (isWidth) h.width = size; else h.depth = size;
+                    t.position += t.rotation * shift;
                     BuilderSystem.MarkDirty();
                 }
                 Handles.Label(new Vector3(w, 0f, d), $"  {h.width:0.00} x {h.depth:0.00} m", EditorStyles.whiteMiniLabel);
@@ -480,6 +481,7 @@ namespace BasicBuilder.EditorTools
                 : r0.type == RoofType.Flat ? $"Flat · {Units.Length(r0.thickness)} thick · {Units.Length(r0.overhang)} overhang"
                 : $"{r0.type} · {r0.pitch:0}° · {Units.Length(r0.overhang)} overhang";
             InspectorUI.Header("Roof", summary, targets.Length == 1 ? BuilderSystem.Warnings(r0) : null, "Roof");
+            BuilderRoomEditor.Note(r0);
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             var type = serializedObject.FindProperty("type");
@@ -532,6 +534,13 @@ namespace BasicBuilder.EditorTools
                 {
                     if (GUILayout.Button(new GUIContent("Add Roof Window", "A window in the largest slope: move it where you want it. Or right click the roof in the Scene view.")))
                         Selection.activeGameObject = RoofOps.AddWindow(r0).gameObject;
+                    if (GUILayout.Button(new GUIContent("Add Solar Panels", "Solar panels on the largest slope: move them where you want them.")))
+                        Selection.activeGameObject = RoofOps.AddSolar(r0, SolarKind.Panels).gameObject;
+                    if (GUILayout.Button(new GUIContent("Add Water Heater", "A solar water heater, collectors and a tank, on the largest slope.")))
+                        Selection.activeGameObject = RoofOps.AddSolar(r0, SolarKind.WaterHeater).gameObject;
+                }
+                using (new EditorGUILayout.HorizontalScope())
+                {
                     if (GUILayout.Button(new GUIContent("Add Chimney", "A chimney on the largest slope: move it where you want it. Or right click the roof in the Scene view.")))
                         Selection.activeGameObject = RoofOps.AddChimney(r0).gameObject;
                 }
@@ -557,7 +566,7 @@ namespace BasicBuilder.EditorTools
         void OnSceneGUI()
         {
             var r = (BuilderRoof)target;
-            if (r.wall != null) return; // its outline is the wall's
+            if (r.wall != null || BuilderRoomEditor.Owner(r) != null) return; // its outline is the wall's, or its rooms'
             // a sloped roof keeps its rectangle: corners and sides resize it instead of bending it
             if (r.type != RoofType.Flat && RoofOps.IsRectangle(r))
             {

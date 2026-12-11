@@ -53,6 +53,9 @@ namespace BasicBuilder.EditorTools
             new MatDef { name = "Black Marble", category = "Floor", smoothness = 0.85f, surface = T.Marble("Black Marble", C(0.1f, 0.1f, 0.11f), C(0.16f, 0.16f, 0.17f), C(0.85f, 0.83f, 0.8f), 0.8f) },
             new MatDef { name = "Concrete Floor", category = "Floor", smoothness = 0.45f, surface = T.Concrete("Concrete Floor", C(0.62f, 0.61f, 0.59f), 0.02f) },
 
+            new MatDef { name = "Wool Rug", category = "Floor", smoothness = 0.05f, surface = T.Rug("Wool Rug", C(0.78f, 0.72f, 0.62f), C(0.68f, 0.6f, 0.5f), false) },
+            new MatDef { name = "Red Rug", category = "Floor", smoothness = 0.05f, surface = T.Rug("Red Rug", C(0.55f, 0.12f, 0.1f), C(0.82f, 0.7f, 0.45f), true) },
+
             // walls
             new MatDef { name = "Wall Tiles White", category = "Wall", smoothness = 0.8f, surface = T.Tiles("Wall Tiles White", 0.3f, 0.6f, 0.003f, C(0.84f, 0.84f, 0.83f), C(0.62f, 0.62f, 0.6f), 0f, 3.6f, 3.6f, 0.02f) },
             new MatDef { name = "Subway Tiles", category = "Wall", smoothness = 0.85f, surface = T.Tiles("Subway Tiles", 0.15f, 0.075f, 0.002f, C(0.85f, 0.85f, 0.84f), C(0.56f, 0.56f, 0.55f), 0.5f, 3.6f, 3.6f, 0.03f, 0.006f) },
@@ -74,6 +77,7 @@ namespace BasicBuilder.EditorTools
             new MatDef { name = "Metal Roof Tiles", category = "Roof", smoothness = 0.45f, metallic = 0.3f, surface = T.MetalTiles("Metal Roof Tiles", C(0.2f, 0.21f, 0.22f)) },
             new MatDef { name = "Metal Roof Tiles Red", category = "Roof", sharesTexture = "Metal Roof Tiles", tint = C(2.6f, 0.75f, 0.6f), smoothness = 0.45f, metallic = 0.3f },
             new MatDef { name = "Standing Seam", category = "Roof", smoothness = 0.5f, metallic = 0.6f, surface = T.StandingSeam("Standing Seam", C(0.42f, 0.45f, 0.48f)) },
+            new MatDef { name = "Solar Cells", category = "Roof", smoothness = 0.9f, metallic = 0.3f, surface = T.SolarCells("Solar Cells") },
             new MatDef { name = "Slate Roof", category = "Roof", smoothness = 0.35f, surface = T.Slate("Slate Roof", C(0.24f, 0.26f, 0.3f), C(0.34f, 0.35f, 0.38f)) },
 
             // windows and doors
@@ -187,7 +191,7 @@ namespace BasicBuilder.EditorTools
         public static bool Installed => AssetDatabase.LoadAssetAtPath<Material>($"{Folder}/Materials/Glass.mat") != null;
 
         /// <summary>Raise it when the library's textures, materials or prefabs change: installed ones are offered an update.</summary>
-        const string Version = "3";
+        const string Version = "4";
 
         /// <summary>What the installed library was made with, kept with one of its materials (so in version control too).</summary>
         static AssetImporter Stamp(string folder) => AssetImporter.GetAtPath($"{folder}/Materials/Glass.mat");

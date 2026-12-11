@@ -149,6 +149,7 @@ namespace BasicBuilder.EditorTools
         {
             var c = (BuilderColumn)target;
             var e = Event.current;
+            PartHandles.Move(c.transform, true);
             var spec = BuilderSystem.Describe(c);
             var pr = ColumnMesher.BuildProfile(spec);
             var section = ColumnMesher.Section(spec);
@@ -258,30 +259,25 @@ namespace BasicBuilder.EditorTools
             }
             Handles.Label(top, $"  {pr.height:0.00} m", EditorStyles.whiteMiniLabel);
 
-            // width (on the -X side, the rings are on +X) and depth
-            Vector3 left = new Vector3(-half, midY, 0f);
-            EditorGUI.BeginChangeCheck();
-            Vector3 nl = Handles.Slider(left, Vector3.left, HandleUtility.GetHandleSize(left) * 0.07f, Handles.CubeHandleCap, 0f);
-            if (EditorGUI.EndChangeCheck())
+            // width and depth: a side stretches, the other stays (Ctrl: both)
+            var t = c.transform;
+            if (PartHandles.Size(new Vector3(0f, midY, 0f), Vector3.right, spec.width, 0.05f, out float w, out var shift))
             {
-                float w = Mathf.Max(0.05f, -2f * nl.x);
-                Undo.RecordObject(c, "Column Width");
-                c.width = snap ? Mathf.Max(0.05f, Mathf.Round(w / 0.05f) * 0.05f) : w;
+                Undo.RecordObjects(new Object[] { c, t }, "Column Width");
+                c.width = w;
+                t.position += t.TransformVector(shift);
                 BuilderSystem.Refresh(c);
             }
-            Handles.Label(left, $"  {spec.width:0.00} m", EditorStyles.whiteMiniLabel);
+            Handles.Label(new Vector3(-half, midY, 0f), $"  {spec.width:0.00} m", EditorStyles.whiteMiniLabel);
             if (spec.section != ColumnSection.Rectangle) return;
-            Vector3 front = new Vector3(0f, midY, -spec.depth * 0.5f);
-            EditorGUI.BeginChangeCheck();
-            Vector3 nf = Handles.Slider(front, Vector3.back, HandleUtility.GetHandleSize(front) * 0.07f, Handles.CubeHandleCap, 0f);
-            if (EditorGUI.EndChangeCheck())
+            if (PartHandles.Size(new Vector3(0f, midY, 0f), Vector3.forward, spec.depth, 0.05f, out float d, out shift))
             {
-                float d = Mathf.Max(0.05f, -2f * nf.z);
-                Undo.RecordObject(c, "Column Depth");
-                c.depth = snap ? Mathf.Max(0.05f, Mathf.Round(d / 0.05f) * 0.05f) : d;
+                Undo.RecordObjects(new Object[] { c, t }, "Column Depth");
+                c.depth = d;
+                t.position += t.TransformVector(shift);
                 BuilderSystem.Refresh(c);
             }
-            Handles.Label(front, $"  {spec.depth:0.00} m", EditorStyles.whiteMiniLabel);
+            Handles.Label(new Vector3(0f, midY, -spec.depth * 0.5f), $"  {spec.depth:0.00} m", EditorStyles.whiteMiniLabel);
         }
     }
 }

@@ -13,7 +13,7 @@ namespace BasicBuilder.EditorTools
     [EditorTool("Draw Walls, Floors and Railings")]
     internal sealed class DrawTool : EditorTool
     {
-        internal enum Mode { Walls = 0, Floor = 1, Railing = 2, Room = 3 }
+        internal enum Mode { Walls = 0, Floor = 1, Railing = 2, Room = 3, House = 4 }
 
         const string ModePref = "BasicBuilder.Draw.Mode";
         const string ThicknessPref = "BasicBuilder.Draw.Thickness";
@@ -63,6 +63,13 @@ namespace BasicBuilder.EditorTools
         }
 
         static Material SurfaceMaterial => Surface is Material m ? m : StyleOps.MaterialFor(Surface as Texture2D);
+
+        static int HouseFloors { get => EditorPrefs.GetInt("BasicBuilder.House.Floors", 2); set => EditorPrefs.SetInt("BasicBuilder.House.Floors", Mathf.Clamp(value, 1, 3)); }
+        static float HouseThickness { get => EditorPrefs.GetFloat("BasicBuilder.House.Thickness", 0.2f); set => EditorPrefs.SetFloat("BasicBuilder.House.Thickness", Mathf.Max(0.05f, value)); }
+        static int HouseTheme { get => EditorPrefs.GetInt("BasicBuilder.House.Theme", 0); set => EditorPrefs.SetInt("BasicBuilder.House.Theme", value); }
+
+        /// <summary>A rectangle by two corners: a room or a house.</summary>
+        static bool TwoCorners => CurrentMode == Mode.Room || CurrentMode == Mode.House;
 
         static bool FloorUnderRoom
         {
@@ -114,7 +121,7 @@ namespace BasicBuilder.EditorTools
             {
                 char ch = e.character;
                 // a room has two sizes: it is drawn with its corners only
-                if (points.Count > 0 && CurrentMode != Mode.Room && (char.IsDigit(ch) || ch == '.' || ch == ',') && !e.control && !e.alt)
+                if (points.Count > 0 && !TwoCorners && (char.IsDigit(ch) || ch == '.' || ch == ',') && !e.control && !e.alt)
                 {
                     typed += ch == ',' ? '.' : ch;
                     e.Use();
@@ -141,9 +148,9 @@ namespace BasicBuilder.EditorTools
                 bool closesLoop = points.Count >= 3 && (HandleUtility.WorldToGUIPoint(points[0]) - e.mousePosition).magnitude < 12f;
                 bool doubleClick = EditorApplication.timeSinceStartup - lastClick < 0.3 && points.Count >= 2;
                 lastClick = EditorApplication.timeSinceStartup;
-                if (CurrentMode == Mode.Room)
+                if (TwoCorners)
                 {
-                    // a room: two opposite corners
+                    // a room or a house: two opposite corners
                     if (points.Count == 0) points.Add(hover);
                     else if (RoomFits(points[0], hover)) { points.Add(hover); Finish(true); }
                 }
@@ -215,10 +222,10 @@ namespace BasicBuilder.EditorTools
 
         void DrawPreview()
         {
-            var col = CurrentMode == Mode.Walls || CurrentMode == Mode.Room ? new Color(1f, 0.6f, 0.15f, 1f) : CurrentMode == Mode.Railing ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
+            var col = CurrentMode == Mode.Walls || TwoCorners ? new Color(1f, 0.6f, 0.15f, 1f) : CurrentMode == Mode.Railing ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
             var line = new List<Vector3>(points);
             if (hoverValid) line.Add(hover);
-            if (CurrentMode == Mode.Room && line.Count == 2) line = Rectangle(line[0], line[1]);
+            if (TwoCorners && line.Count == 2) line = CurrentMode == Mode.House ? Square(line[0], line[1]) : Rectangle(line[0], line[1]);
             if (CurrentMode == Mode.Floor && line.Count >= 3) line.Add(line[0]);
             Handles.color = col;
             if (line.Count >= 2) Handles.DrawAAPolyLine(4f, line.ToArray());
@@ -248,9 +255,9 @@ namespace BasicBuilder.EditorTools
                 {
                     float len = (hover - points[points.Count - 1]).magnitude;
                     string text = typed.Length > 0 ? $"{typed}_ m  (Enter)" : Units.Length(len);
-                    if (CurrentMode == Mode.Room)
+                    if (TwoCorners)
                     {
-                        var parent = PartOps.DefaultParent(out _);
+                        var parent = CurrentMode == Mode.House ? null : PartOps.DefaultParent(out _);
                         var d = parent != null ? parent.InverseTransformVector(hover - points[0]) : hover - points[0];
                         text = $"{Units.Length(Mathf.Abs(d.x))} × {Units.Length(Mathf.Abs(d.z))}";
                     }
@@ -265,13 +272,22 @@ namespace BasicBuilder.EditorTools
             panel = new Rect(10, view.position.height - 32 - panelHeight, 320, panelHeight);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
-            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room" });
+            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room", "House" });
+            if (CurrentMode == Mode.House)
+            {
+                HouseFloors = EditorGUILayout.IntSlider(new GUIContent("Storeys", "With more than one, stairs go up from the living room."), HouseFloors, 1, 3);
+                HouseThickness = EditorGUILayout.FloatField(new GUIContent("Wall Thickness (m)", "Every wall's, inside and out."), HouseThickness);
+                var names = System.Array.ConvertAll(Library.Themes, d => d.name);
+                HouseTheme = EditorGUILayout.Popup(new GUIContent("Theme", "Materials, doors and windows."), Mathf.Clamp(HouseTheme, 0, names.Length - 1), names);
+                GUILayout.Label("Click two opposite corners: a finished house inside them, its front facing the camera. Change it on the House after.", EditorStyles.wordWrappedMiniLabel);
+            }
             if (CurrentMode == Mode.Room)
             {
                 using (new EditorGUI.DisabledScope(Style != null))
                     Thickness = EditorGUILayout.FloatField(new GUIContent("Wall Thickness (m)", "Thickness of the walls you draw."), Thickness);
                 RoofOnRoom = EditorGUILayout.ToggleLeft("Add a roof", RoofOnRoom);
-                GUILayout.Label("Click two opposite corners: walls, a floor" + (RoofOnRoom ? " and a roof." : "."), EditorStyles.miniLabel);
+                GUILayout.Label("Click two opposite corners: a room with walls (inside the corners), a floor" + (RoofOnRoom ? " and a roof." : ".") +
+                                " Move it with its blue square onto another room's wall to share it.", EditorStyles.wordWrappedMiniLabel);
             }
             if (CurrentMode == Mode.Walls)
             {
@@ -280,7 +296,7 @@ namespace BasicBuilder.EditorTools
                     Thickness = EditorGUILayout.FloatField(new GUIContent("Thickness (m)", "Thickness of the walls you draw."), Thickness);
                 FloorUnderRoom = EditorGUILayout.ToggleLeft("Add a floor when the walls form a room", FloorUnderRoom);
             }
-            if (CurrentMode != Mode.Walls || Style == null)
+            if (CurrentMode != Mode.House && (CurrentMode != Mode.Walls || Style == null))
             {
                 var o = EditorGUILayout.ObjectField(new GUIContent("Material / Texture", "Used for what you draw (a texture gets a material made for it)."), Surface, typeof(Object), false);
                 if (o == null || o is Material || o is Texture2D) Surface = o;
@@ -316,12 +332,58 @@ namespace BasicBuilder.EditorTools
             return r;
         }
 
-        /// <summary>Whether a room between these corners has space inside: both sides longer than the walls are thick.</summary>
+        /// <summary>The rectangle with these opposite corners along the world's axes (a new building's plan), closed.</summary>
+        static List<Vector3> Square(Vector3 a, Vector3 b) =>
+            new List<Vector3> { a, new Vector3(b.x, a.y, a.z), new Vector3(b.x, a.y, b.z), new Vector3(a.x, a.y, b.z), a };
+
+        /// <summary>Whether a room (or a house) between these corners has space inside its walls.</summary>
         internal static bool RoomFits(Vector3 a, Vector3 b)
         {
+            if (CurrentMode == Mode.House) return Mathf.Abs(b.x - a.x) >= 3f && Mathf.Abs(b.z - a.z) >= 3f;
             var r = Rectangle(a, b);
             float t = Style != null ? Style.thickness : Thickness;
-            return (r[1] - r[0]).magnitude > t && (r[2] - r[1]).magnitude > t;
+            return (r[1] - r[0]).magnitude > 2f * t + 0.3f && (r[2] - r[1]).magnitude > 2f * t + 0.3f;
+        }
+
+        /// <summary>A room whose walls' outer faces are on the clicked corners.</summary>
+        void FinishRoom()
+        {
+            var parent = PartOps.DefaultParent(out _);
+            Vector3 a = parent != null ? parent.InverseTransformPoint(points[0]) : points[0], b = parent != null ? parent.InverseTransformPoint(points[1]) : points[1];
+            var style = Style;
+            float t = style != null ? style.thickness : Thickness;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            var room = RoomLayout.Create(parent, new Vector3((a.x + b.x) * 0.5f, parent != null ? 0f : a.y, (a.z + b.z) * 0.5f), Quaternion.identity,
+                Mathf.Abs(b.x - a.x) - 2f * t, Mathf.Abs(b.z - a.z) - 2f * t, t, RoofOnRoom);
+            var w = room.GetComponentInChildren<BuilderWall>(true);
+            if (w != null)
+            {
+                if (style != null) StyleOps.Apply(style, w);
+                else if (SurfaceMaterial != null) w.frontMaterial = SurfaceMaterial;
+            }
+            BuilderSystem.MarkDirty();
+            Undo.SetCurrentGroupName("Draw Room");
+            Undo.CollapseUndoOperations(group);
+            points.Clear();
+            Selection.activeGameObject = room.gameObject;
+        }
+
+        /// <summary>A house inside the clicked corners, its front towards the camera.</summary>
+        void FinishHouse()
+        {
+            Vector3 a = points[0], b = points[1];
+            points.Clear();
+            if (!Library.Installed)
+            {
+                if (!EditorUtility.DisplayDialog("Basic Builder", "The house is made with the library's materials, doors and windows. Install the library now?", "Install", "Cancel")) return;
+                Library.Install();
+            }
+            Vector3 centre = (a + b) * 0.5f;
+            var cam = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera.transform.position : centre - Vector3.forward;
+            var h = HouseOps.Create(centre, Mathf.Abs(b.x - a.x), Mathf.Abs(b.z - a.z), HouseFloors, HouseThickness,
+                Library.Theme(Library.Themes[Mathf.Clamp(HouseTheme, 0, Library.Themes.Length - 1)].name), HouseOps.Facing(centre, cam));
+            Selection.activeGameObject = h.gameObject;
         }
 
         const string RoofPref = "BasicBuilder.Draw.RoofOnRoom";
@@ -329,14 +391,11 @@ namespace BasicBuilder.EditorTools
 
         void Finish(bool closed)
         {
-            if (CurrentMode == Mode.Room)
+            if (TwoCorners)
             {
                 if (points.Count < 2 || !RoomFits(points[0], points[1])) return;
-                var rect = Rectangle(points[0], points[1]);
-                rect.RemoveAt(rect.Count - 1);
-                points.Clear();
-                points.AddRange(rect);
-                closed = true;
+                if (CurrentMode == Mode.House) FinishHouse(); else FinishRoom();
+                return;
             }
             int min = closed ? 3 : 2;
             if (points.Count < min) return;
@@ -373,12 +432,7 @@ namespace BasicBuilder.EditorTools
                 if (style != null) StyleOps.Apply(style, w);
                 else if (SurfaceMaterial != null) { w.frontMaterial = SurfaceMaterial; BuilderSystem.Refresh(w, true); }
                 created = w.gameObject;
-                if (CurrentMode == Mode.Room)
-                {
-                    PartOps.FloorFromWall(w);
-                    if (RoofOnRoom) RoofOps.OnWall(w);
-                }
-                else if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
+                if (closed && FloorUnderRoom) PartOps.FloorFromWall(w);
             }
             Undo.SetCurrentGroupName(CurrentMode == Mode.Floor ? "Draw Floor" : CurrentMode == Mode.Railing ? "Draw Railing" : CurrentMode == Mode.Room ? "Draw Room" : "Draw Wall");
             Undo.CollapseUndoOperations(group);

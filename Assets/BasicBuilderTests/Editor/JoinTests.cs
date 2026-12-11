@@ -9,6 +9,7 @@ namespace BasicBuilder.Tests
     public class JoinTests
     {
         Building b;
+        readonly List<Object> created = new List<Object>();
 
         [SetUp]
         public void SetUp()
@@ -23,6 +24,8 @@ namespace BasicBuilder.Tests
         public void TearDown()
         {
             if (b != null) Object.DestroyImmediate(b.gameObject);
+            foreach (var o in created) if (o != null) Object.DestroyImmediate(o);
+            created.Clear();
         }
 
         BuilderWall Wall(float t, params Vector2[] pts)
@@ -187,6 +190,60 @@ namespace BasicBuilder.Tests
             parts.Add(twin);
             var issues = BakeChecks.Run(parts);
             Assert.IsTrue(issues.Exists(i => i.kind == BakeChecks.Kind.OverlappingFaces && (i.part == twin || i.other == twin)));
+        }
+
+        /// <summary>A clean box made the way the parts are, on an object of its own, to spoil.</summary>
+        Mesh Cube(out GameObject g)
+        {
+            var mb = new MeshBuilder();
+            Shapes.Prism(mb, new List<Node2> { Node2.Hard(0, 0), Node2.Hard(1, 0), Node2.Hard(1, 1), Node2.Hard(0, 1) }, 0f, 1f);
+            var m = mb.ToMesh("Box", null, false);
+            g = new GameObject("Box");
+            g.AddComponent<MeshFilter>().sharedMesh = m;
+            var mat = new Material(Shader.Find("Standard") ?? Shader.Find("Universal Render Pipeline/Lit"));
+            g.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            created.Add(g); created.Add(m); created.Add(mat);
+            return m;
+        }
+
+        static List<BakeChecks.Kind> Kinds(GameObject g) => BakeChecks.Part(g.transform).ConvertAll(i => i.kind);
+
+        [Test]
+        public void MeshChecks_FindWhatIsWrong()
+        {
+            var m = Cube(out var g);
+            CollectionAssert.IsEmpty(Kinds(g), "a clean box");
+
+            var tris = m.triangles;
+            (tris[0], tris[1]) = (tris[1], tris[0]);
+            m.triangles = tris;
+            CollectionAssert.IsSupersetOf(Kinds(g), new[] { BakeChecks.Kind.FlippedNormals, BakeChecks.Kind.NonManifold });
+
+            m = Cube(out g);
+            m.uv = new Vector2[m.vertexCount];
+            CollectionAssert.Contains(Kinds(g), BakeChecks.Kind.UvErrors, "UVs all in one point");
+
+            m = Cube(out g);
+            g.GetComponent<MeshRenderer>().sharedMaterials = new Material[0];
+            CollectionAssert.Contains(Kinds(g), BakeChecks.Kind.MissingMaterials);
+
+            m = Cube(out g);
+            var more = new List<int>(m.triangles) { m.triangles[0], m.triangles[1], m.triangles[2] }; // a third face on its edges
+            m.triangles = more.ToArray();
+            CollectionAssert.Contains(Kinds(g), BakeChecks.Kind.NonManifold);
+            Assert.IsTrue(BakeChecks.Part(g.transform).TrueForAll(i => i.marks != null), "every issue can be marked");
+        }
+
+        [Test]
+        public void EveryMesh_IsCheckedAsItIsBuilt()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(4, 0) }, false, b.GetLevels()[0].transform, 0.2f);
+            BuilderSystem.Refresh(w, true);
+            CollectionAssert.IsEmpty(BuilderSystem.MeshIssues(w));
+            w.GetComponent<MeshRenderer>().sharedMaterials = new Material[0];
+            var mesh = w.GetComponent<MeshFilter>().sharedMesh;
+            Assert.Greater(mesh.subMeshCount, 0);
+            Assert.IsNotEmpty(BakeChecks.Part(w), "found when looked for");
         }
 
         [Test]

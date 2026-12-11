@@ -90,6 +90,9 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Railings, mouldings and window and door models cast shadows. Off: a cheaper shadow pass, and the difference is hard to see.")]
         public bool detailShadows = true;
 
+        [Tooltip("Check every mesh as it is made: open or badly shared edges, faces turned inside out, degenerate triangles, broken UVs, missing materials. Problems show in the Scene view, the inspector and the Problems list.")]
+        public bool checkMeshes = true;
+
         // no longer shown: each wall, floor, column and railing has its own Collider choice; read once to carry
         // older parts over
         [Tooltip("Colliders of parts made before each part had its own Collider choice.")]
@@ -149,6 +152,7 @@ namespace BasicBuilder.EditorTools
                     EditorGUILayout.HelpBox($"A {s.defaultTextureSize} px texture covers {tile:0.##} m at {s.texelDensity:0} px/m.", MessageType.None);
                     Field("lightmapUvs", "Lightmap UVs");
                     Field("detailShadows", "Small Parts Cast Shadows");
+                    Field("checkMeshes", "Check Meshes");
                     Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();

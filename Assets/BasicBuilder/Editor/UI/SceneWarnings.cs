@@ -5,7 +5,7 @@ namespace BasicBuilder.EditorTools
 {
     /// <summary>
     /// Shows problems where they are: an opening its wall had to leave out gets a red outline and the reason; a
-    /// selected part with warnings shows them next to it.
+    /// selected part with warnings shows them next to it, and what the mesh checks found in it is marked in red.
     /// </summary>
     [InitializeOnLoad]
     internal static class SceneWarnings
@@ -39,19 +39,35 @@ namespace BasicBuilder.EditorTools
             }
             foreach (var go in Selection.gameObjects)
             {
-                Object part = null;
-                if (go.TryGetComponent<BuilderWall>(out var w)) part = w;
-                else if (go.TryGetComponent<BuilderFloor>(out var f)) part = f;
-                else if (go.TryGetComponent<BuilderRoof>(out var rf)) part = rf;
-                else if (go.TryGetComponent<BuilderRoofWindow>(out var rw)) part = rw;
-                else if (go.TryGetComponent<BuilderChimney>(out var ch)) part = ch;
-                else if (go.TryGetComponent<BuilderCutTarget>(out var ct)) part = ct;
+                Component part = null;
+                foreach (var c in go.GetComponents<MonoBehaviour>())
+                    if (c != null && System.Array.IndexOf(BuilderSystem.PartTypes, c.GetType()) >= 0) { part = c; break; }
                 if (part == null) continue;
+                foreach (var issue in BuilderSystem.MeshIssues(part)) Mark(issue);
                 var list = BuilderSystem.Warnings(part);
                 if (list.Count == 0) continue;
                 var r = go.GetComponent<Renderer>();
                 Vector3 p = r != null ? r.bounds.center + Vector3.up * r.bounds.extents.y : go.transform.position;
                 Handles.Label(p, " ! " + string.Join("\n ! ", list), style);
+            }
+            if (Marked != null) Mark(Marked.Value);
+        }
+
+        /// <summary>An issue picked in the Problems list: marked until another is picked.</summary>
+        internal static BakeChecks.Issue? Marked;
+
+        static void Mark(BakeChecks.Issue issue)
+        {
+            if (issue.marks == null) return;
+            using (new Handles.DrawingScope(Red))
+            {
+                var pts = new Vector3[issue.marks.Count * 2];
+                for (int i = 0; i < issue.marks.Count; i++) { pts[2 * i] = issue.marks[i].a; pts[2 * i + 1] = issue.marks[i].b; }
+                var depth = Handles.zTest;
+                Handles.zTest = UnityEngine.Rendering.CompareFunction.Always; // seen through what is in front
+                Handles.DrawLines(pts);
+                Handles.zTest = depth;
+                Handles.DrawWireDisc(issue.at, SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera.transform.forward : Vector3.up, HandleUtility.GetHandleSize(issue.at) * 0.15f);
             }
         }
     }

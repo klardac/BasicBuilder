@@ -2,7 +2,7 @@
 
 An editor-only building tool for Unity 6: walls, floors, doors, windows, niches, columns, stairs, railings, roofs and mouldings built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP (it only produces meshes) and does not need [Basic Cutter](https://github.com/klardac/BasicCutter).
 
-Version 2.12.0.
+Version 2.13.0.
 
 ## Features
 
@@ -13,7 +13,7 @@ Version 2.12.0.
 - **Stairs:** modular flights and landings (straight, left, right, U-turn) in any order. The rise comes from the level and is shared by even risers (auto step count with a comfort check). Solid or slab style, nosing, and a mesh or ramp collider. Textures run up each riser, over the nosing and along the tread without a seam.
 - **Railings:** drawn on the level, along a floor's edge, or following a side of stairs (up the nosings and around landings). Square or round handrails, posts at corners and at a maximum spacing, and balusters (never a gap wider than asked), panels or bars as infill.
 - **Roofs and mouldings:** flat, shed, gable and hip roofs that follow their wall, over L, T and U plans too; skirtings, cornices and string courses along walls.
-- **Library:** 36 ready-made materials (2K procedural textures with normal maps: tiles, parquet, marble, concrete, brick, drywall, wood, adobe, paint, clay and metal roofs, slate, frames, glass), 26 window, door and niche prefabs, and 3 themes that change a whole building's materials. Drag a prefab onto a wall and it becomes an opening; drag a material onto a face.
+- **Library:** 39 ready-made materials (2K procedural textures with normal maps: tiles, parquet, marble, concrete, brick, drywall, wood, adobe, paint, clay and metal roofs, slate, frames, glass), 26 window, door and niche prefabs, and 3 themes that change a whole building's materials. Drag a prefab onto a wall and it becomes an opening; drag a material onto a face.
 - **Joints, checks and workflow:** walls of different thicknesses and Y/X joints meet cleanly; bake checks for overlapping faces and open edges; hide, ghost and lock levels; part presets; per part texture tiling; your own window and door models fitted to openings; material zones and one-click room painting; ramps; simple colliders per part (boxes for walls, floors and railings, a capsule or box for columns) or mesh.
 - **Doors and tracing:** doors that open in Play mode (single or double leaf, by script or when someone comes near), snapping to walls while drawing, a plan image to trace with two-point scale, room names and areas, a measure tool, a problems list.
 - **Inspectors and shortcuts:** redrawn inspectors (summaries, cards, material swatches, icon buttons, previews), Scene view right-click actions on walls and floors, a two-click Room tool, Library search, always-on wall lengths.

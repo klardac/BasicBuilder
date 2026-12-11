@@ -47,8 +47,9 @@ namespace BasicBuilder.EditorTools
             };
         }
 
-        /// <summary>A closed wall's front (or back) faces out of the room.</summary>
-        static bool Faces(BuilderWall w, bool front) => w.closed && w.points.Count >= 3 && PlanOps.Area(w.points) > 0f == front;
+        /// <summary>A closed wall's front (or back) faces out of the room; a room's walls face out at the front, cut or not.</summary>
+        static bool Faces(BuilderWall w, bool front) =>
+            w.closed && w.points.Count >= 3 ? PlanOps.Area(w.points) > 0f == front : front && w.transform.parent != null && w.transform.parent.GetComponent<BuilderRoom>() != null;
 
         /// <summary>The part's own material, else the theme's for that field, else the first that is there.</summary>
         public static Material Pick(Component part, string field, Material own, params Material[] others)

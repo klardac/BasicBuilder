@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -78,6 +79,21 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A 1 x 1 m hole in the middle of the floor's outline.</summary>
+        /// <summary>A rug on the floor, at a point of its plan (its middle when there is none). One undo step.</summary>
+        public static BuilderRug AddRug(BuilderFloor f, Vector2? at = null)
+        {
+            var go = new GameObject("Rug");
+            Undo.RegisterCreatedObjectUndo(go, "Add Rug");
+            go.transform.SetParent(f.transform, false);
+            Vector2 p = at ?? f.points.Aggregate(Vector2.zero, (s, q) => s + q.position) / Mathf.Max(1, f.points.Count);
+            go.transform.localPosition = new Vector3(p.x, f.topOffset, p.y);
+            var r = go.AddComponent<BuilderRug>();
+            r.material = Library.Mat("Wool Rug");
+            r.borderMaterial = Library.Mat("Red Rug");
+            BuilderSystem.Refresh(r, true);
+            return r;
+        }
+
         public static BuilderFloorHole AddFloorHole(BuilderFloor f)
         {
             var go = new GameObject("Floor Hole");

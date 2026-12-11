@@ -1,0 +1,549 @@
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// Keeps each <see cref="BuilderRoom"/>'s walls, floors and roof in step with it and with the rooms next to it (rooms under
+    /// one parent, parallel to each other). A room gives way to the rooms older than it (a lower <c>order</c>: moved or made
+    /// before it): the parts of its walls on or inside an older room are cut away, so where two rooms meet one wall is left;
+    /// its floor leaves out what lies inside an older room. Fronts of walls facing into another room take the inside material.
+    /// Rooms with a roof that touch share one roof over all of them. Everything here is worked out again from the rooms, so
+    /// it is not recorded for undo: undoing a room's move undoes the rest.
+    /// </summary>
+    internal static class RoomLayout
+    {
+        const float Eps = 0.01f;
+
+        internal struct Box
+        {
+            public float x0, x1, z0, z1;
+            public bool Contains(Vector2 p) => p.x > x0 && p.x < x1 && p.y > z0 && p.y < z1;
+        }
+
+        // the size and place each room had when last seen: one that changed since then gives way to the others
+        static readonly Dictionary<int, (Vector3, Quaternion, Vector3)> seen = new Dictionary<int, (Vector3, Quaternion, Vector3)>();
+        static bool undoing;
+
+        static RoomLayout() => Undo.undoRedoPerformed += () => undoing = true;
+
+        /// <summary>A new room on a parent (a level), with its walls, floor and roof. One undo step with what comes before it.</summary>
+        public static BuilderRoom Create(Transform parent, Vector3 localCentre, Quaternion localRotation, float width, float depth, float thickness, bool roof, string name = "Room")
+        {
+            var go = new GameObject(name);
+            Undo.RegisterCreatedObjectUndo(go, "Create Room");
+            if (parent != null) go.transform.SetParent(parent, false);
+            go.transform.localPosition = localCentre;
+            go.transform.localRotation = localRotation;
+            var r = go.AddComponent<BuilderRoom>();
+            r.width = Mathf.Max(0.3f, width);
+            r.depth = Mathf.Max(0.3f, depth);
+            r.thickness = Mathf.Max(0.02f, thickness);
+            r.roof = roof;
+            r.order = Rooms(parent).Select(o => o.order).DefaultIfEmpty(0).Max() + 1;
+            Update(parent);
+            return r;
+        }
+
+        /// <summary>The rooms under a parent (null: at the scene's top).</summary>
+        public static List<BuilderRoom> Rooms(Transform parent)
+        {
+            var l = new List<BuilderRoom>();
+            if (parent != null) { foreach (Transform c in parent) if (c.TryGetComponent<BuilderRoom>(out var r) && r.isActiveAndEnabled) l.Add(r); }
+            else foreach (var r in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderRoom>()) if (r.transform.parent == null && r.isActiveAndEnabled) l.Add(r);
+            l.Sort((a, b) => a.order != b.order ? a.order.CompareTo(b.order) : a.transform.GetSiblingIndex().CompareTo(b.transform.GetSiblingIndex()));
+            return l;
+        }
+
+        /// <summary>Every room in the open scenes (or prefab), before the parts are built.</summary>
+        public static void UpdateAll()
+        {
+            bool wasUndo = undoing;
+            undoing = false;
+            var parents = new HashSet<Transform>();
+            bool top = false;
+            foreach (var r in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderRoom>())
+            {
+                if (!r.isActiveAndEnabled) continue;
+                var t = r.transform;
+                var pose = (t.position, t.rotation, new Vector3(r.width, r.depth, r.thickness));
+                int id = r.GetInstanceID();
+                // moved or resized since last seen (not by an undo): it gives way now
+                if (!wasUndo && seen.TryGetValue(id, out var was) && was != pose)
+                {
+                    int newest = Rooms(t.parent).Max(o => o.order);
+                    if (r.order < newest || Rooms(t.parent).Count(o => o.order == newest) > 1)
+                    {
+                        Undo.RecordObject(r, "Move Room");
+                        r.order = newest + 1;
+                    }
+                }
+                seen[id] = pose;
+                if (t.parent != null) parents.Add(t.parent); else top = true;
+            }
+            foreach (var p in parents) Update(p);
+            if (top) Update(null);
+        }
+
+        /// <summary>The rooms under one parent: their walls, floors and roofs.</summary>
+        public static void Update(Transform parent)
+        {
+            var rooms = Rooms(parent);
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                var older = rooms.GetRange(0, i);
+                Walls(rooms[i], older, rooms);
+                Floors(rooms[i], older);
+            }
+            Roofs(rooms);
+        }
+
+        /// <summary>Half the room's size at its walls' centre line.</summary>
+        internal static Vector2 Half(BuilderRoom r) => new Vector2((r.width + r.thickness) * 0.5f, (r.depth + r.thickness) * 0.5f);
+
+        /// <summary>
+        /// Another room's centre-line rectangle in this room's plan, grown by <paramref name="grow"/>; false when the two are not
+        /// parallel (0, 90, 180 or 270 degrees apart) or not on one floor.
+        /// </summary>
+        internal static bool In(BuilderRoom a, BuilderRoom b, float grow, out Box box)
+        {
+            box = default;
+            var m = a.transform.worldToLocalMatrix * b.transform.localToWorldMatrix;
+            Vector3 c = m.MultiplyPoint3x4(Vector3.zero);
+            Vector3 ax = m.MultiplyVector(Vector3.right).normalized;
+            if (Mathf.Abs(c.y) > 0.5f || Mathf.Abs(ax.y) > 0.01f) return false;
+            float angle = Mathf.Atan2(ax.z, ax.x) * Mathf.Rad2Deg;
+            if (Mathf.Abs(Mathf.DeltaAngle(angle, Mathf.Round(angle / 90f) * 90f)) > 0.5f) return false;
+            var h = Half(b) + Vector2.one * grow;
+            bool turned = Mathf.Abs(ax.z) > 0.7f;
+            float hx = turned ? h.y : h.x, hz = turned ? h.x : h.y;
+            box = new Box { x0 = c.x - hx, x1 = c.x + hx, z0 = c.z - hz, z1 = c.z + hz };
+            return true;
+        }
+
+        /// <summary>Whether two rooms overlap at an angle (they do not join): for a warning.</summary>
+        public static BuilderRoom Crossing(BuilderRoom r)
+        {
+            var mine = Corners(r);
+            foreach (var o in Rooms(r.transform.parent))
+            {
+                if (o == r || In(r, o, 0f, out _)) continue;
+                var theirs = Corners(o);
+                var bm = new Bounds(mine[0], Vector3.zero); foreach (var p in mine) bm.Encapsulate(p);
+                var bo = new Bounds(theirs[0], Vector3.zero); foreach (var p in theirs) bo.Encapsulate(p);
+                bm.Expand(new Vector3(0f, 2f, 0f)); bo.Expand(new Vector3(0f, 2f, 0f));
+                if (bm.Intersects(bo)) return o;
+            }
+            return null;
+        }
+
+        static Vector3[] Corners(BuilderRoom r)
+        {
+            var h = Half(r) + Vector2.one * r.thickness * 0.5f;
+            return new[] { new Vector3(-h.x, 0, -h.y), new Vector3(h.x, 0, -h.y), new Vector3(h.x, 0, h.y), new Vector3(-h.x, 0, h.y) }
+                .Select(p => r.transform.TransformPoint(p)).ToArray();
+        }
+
+        /// <summary>The part of an axis-aligned segment (from a to e) inside a box (its sides included), as distances along it.</summary>
+        static bool Clip(Vector2 a, Vector2 e, Box b, out float t0, out float t1)
+        {
+            t0 = t1 = 0f;
+            Vector2 d = e - a;
+            float len = d.magnitude;
+            if (len < 1e-6f) return false;
+            Vector2 u = d / len;
+            bool alongX = Mathf.Abs(u.x) > 0.5f;
+            float across = alongX ? a.y : a.x;
+            if (across < (alongX ? b.z0 : b.x0) - Eps || across > (alongX ? b.z1 : b.x1) + Eps) return false;
+            float s = alongX ? a.x : a.y, ds = alongX ? u.x : u.y;
+            float ta = ((alongX ? b.x0 : b.z0) - s) / ds, tb = ((alongX ? b.x1 : b.z1) - s) / ds;
+            t0 = Mathf.Max(0f, Mathf.Min(ta, tb));
+            t1 = Mathf.Min(len, Mathf.Max(ta, tb));
+            return t1 > t0 + 1e-4f;
+        }
+
+        // ------------------------------------------------------------------ walls
+
+        sealed class Piece
+        {
+            public List<Vector2> points = new List<Vector2>();
+            public bool closed;
+            public float s0, s1; // along the room's loop (s1 may pass its length)
+        }
+
+        static void Walls(BuilderRoom r, List<BuilderRoom> older, List<BuilderRoom> all)
+        {
+            var h = Half(r);
+            // the centre line, counter-clockwise: the fronts face out
+            var loop = new[] { new Vector2(-h.x, -h.y), new Vector2(h.x, -h.y), new Vector2(h.x, h.y), new Vector2(-h.x, h.y) };
+            var start = new float[5];
+            for (int i = 0; i < 4; i++) start[i + 1] = start[i] + (loop[(i + 1) % 4] - loop[i]).magnitude;
+            float total = start[4];
+            Vector2 At(float s)
+            {
+                s = Mathf.Repeat(s, total);
+                int i = 0;
+                while (i < 3 && s > start[i + 1]) i++;
+                return Vector2.Lerp(loop[i], loop[(i + 1) % 4], (s - start[i]) / (start[i + 1] - start[i]));
+            }
+
+            // what lies on or inside an older room is cut away
+            var cuts = new List<Vector2>();
+            foreach (var o in older)
+                if (In(r, o, 0f, out var box))
+                    for (int i = 0; i < 4; i++)
+                        if (Clip(loop[i], loop[(i + 1) % 4], box, out float t0, out float t1)) cuts.Add(new Vector2(start[i] + t0, start[i] + t1));
+            cuts.Sort((a, b) => a.x.CompareTo(b.x));
+            var merged = new List<Vector2>();
+            foreach (var c in cuts)
+                if (merged.Count > 0 && c.x <= merged[merged.Count - 1].y + 1e-4f) merged[merged.Count - 1] = new Vector2(merged[merged.Count - 1].x, Mathf.Max(merged[merged.Count - 1].y, c.y));
+                else merged.Add(c);
+
+            var pieces = new List<Piece>();
+            if (merged.Count == 0) pieces.Add(new Piece { points = loop.ToList(), closed = true, s0 = 0f, s1 = total });
+            else
+                for (int k = 0; k < merged.Count; k++)
+                {
+                    float s0 = merged[k].y, s1 = k + 1 < merged.Count ? merged[k + 1].x : merged[0].x + total;
+                    if (s1 - s0 < 0.02f) continue;
+                    var p = new Piece { s0 = s0, s1 = s1 };
+                    p.points.Add(At(s0));
+                    for (int i = 0; i < 8; i++)
+                    {
+                        float corner = start[i % 4] + (i >= 4 ? total : 0f);
+                        if (corner > s0 + 1e-4f && corner < s1 - 1e-4f) p.points.Add(loop[i % 4]);
+                    }
+                    p.points.Add(At(s1));
+                    pieces.Add(p);
+                }
+
+            // the walls: one per piece, the first one kept as the others' pattern
+            var walls = new List<BuilderWall>();
+            foreach (Transform c in r.transform) if (c.TryGetComponent<BuilderWall>(out var w)) walls.Add(w);
+            var openings = new List<BuilderOpening>();
+            foreach (var w in walls)
+                foreach (Transform c in w.transform)
+                    if (c.TryGetComponent<BuilderOpening>(out var o)) openings.Add(o);
+            bool changed = r.hidden.RemoveAll(o => o == null) > 0;
+            foreach (var o in r.hidden) if (!openings.Contains(o)) openings.Add(o);
+            while (walls.Count < Mathf.Max(1, pieces.Count)) walls.Add(NewPart<BuilderWall>(r, "Wall", walls.Count > 0 ? walls[0] : null));
+
+            for (int k = 0; k < pieces.Count; k++)
+            {
+                var w = walls[k];
+                var spans = new List<Vector2>();
+                float along = 0f;
+                var pts = pieces[k].points;
+                int n = pieces[k].closed ? pts.Count : pts.Count - 1;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector2 a = pts[i], e = pts[(i + 1) % pts.Count], d = (e - a).normalized, front = new Vector2(d.y, -d.x) * (r.thickness * 0.5f + 0.02f);
+                    foreach (var o in all)
+                        if (o != r && In(r, o, 0f, out var box) && Clip(a + front, e + front, box, out float t0, out float t1))
+                            spans.Add(new Vector2(along + t0, along + t1));
+                    along += (e - a).magnitude;
+                }
+                changed |= Set(w, pts, pieces[k].closed, r.thickness, spans);
+            }
+            if (pieces.Count == 0 && walls[0].gameObject.activeSelf) { walls[0].gameObject.SetActive(false); changed = true; }
+
+            // each opening goes to the piece it is on; one on a part cut away is kept hidden in the room
+            foreach (var o in openings)
+            {
+                Vector3 l = r.transform.InverseTransformPoint(o.transform.position);
+                Vector2 q = new Vector2(l.x, l.z);
+                float best = float.MaxValue, s = 0f;
+                for (int i = 0; i < 4; i++)
+                {
+                    Vector2 a = loop[i], e = loop[(i + 1) % 4];
+                    float t = Mathf.Clamp(Vector2.Dot(q - a, (e - a).normalized), 0f, (e - a).magnitude);
+                    float dist = (a + (e - a).normalized * t - q).magnitude;
+                    if (dist < best) { best = dist; s = start[i] + t; }
+                }
+                int on = pieces.FindIndex(p => p.closed || s >= p.s0 && s <= p.s1 || s + total >= p.s0 && s + total <= p.s1);
+                if (on >= 0)
+                {
+                    if (o.transform.parent != walls[on].transform) { o.transform.SetParent(walls[on].transform, true); changed = true; }
+                    if (r.hidden.Remove(o)) { o.gameObject.SetActive(true); changed = true; }
+                }
+                else if (!r.hidden.Contains(o) || o.gameObject.activeSelf || o.transform.parent != r.transform)
+                {
+                    o.transform.SetParent(r.transform, true);
+                    o.gameObject.SetActive(false);
+                    if (!r.hidden.Contains(o)) r.hidden.Add(o);
+                    changed = true;
+                }
+            }
+            // walls no piece needs go; what else is on them stays with the first
+            for (int k = Mathf.Max(1, pieces.Count); k < walls.Count; k++)
+            {
+                foreach (var c in walls[k].transform.Cast<Transform>().ToList()) c.SetParent(walls[0].transform, true);
+                Object.DestroyImmediate(walls[k].gameObject);
+                changed = true;
+            }
+            if (changed) Changed(r);
+        }
+
+        /// <summary>A new part on the room, a copy of the pattern's settings (its shape is set after).</summary>
+        static T NewPart<T>(BuilderRoom r, string name, T pattern) where T : Component
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(r.transform, false);
+            var p = go.AddComponent<T>();
+            if (pattern != null)
+            {
+                EditorUtility.CopySerialized(pattern, p);
+                go.name = pattern.name;
+                go.layer = pattern.gameObject.layer;
+                go.isStatic = pattern.gameObject.isStatic;
+            }
+            return p;
+        }
+
+        static bool Set(BuilderWall w, List<Vector2> pts, bool closed, float thickness, List<Vector2> spans)
+        {
+            bool changed = false;
+            if (!Same(w.points, pts) || w.closed != closed || w.thickness != thickness || w.alignment != WallAlignment.Center || !w.autoJoin || !spans.SequenceEqual(w.insideSpans))
+            {
+                w.points = pts.Select(p => new PlanPoint(p)).ToList();
+                w.closed = closed;
+                w.thickness = thickness;
+                w.alignment = WallAlignment.Center;
+                w.autoJoin = true;
+                w.insideSpans = spans;
+                w.signature = "";
+                EditorUtility.SetDirty(w);
+                changed = true;
+            }
+            changed |= Home(w.transform);
+            if (!w.gameObject.activeSelf) { w.gameObject.SetActive(true); changed = true; }
+            return changed;
+        }
+
+        static bool Same(List<PlanPoint> have, List<Vector2> want) =>
+            have.Count == want.Count && have.Select(p => p.position).SequenceEqual(want) && have.All(p => p.radius == 0f);
+
+        /// <summary>Puts a part on its room's origin.</summary>
+        static bool Home(Transform t)
+        {
+            if (t.localPosition == Vector3.zero && t.localRotation == Quaternion.identity && t.localScale == Vector3.one) return false;
+            t.localPosition = Vector3.zero;
+            t.localRotation = Quaternion.identity;
+            t.localScale = Vector3.one;
+            return true;
+        }
+
+        static void Changed(Component c)
+        {
+            EditorUtility.SetDirty(c);
+            if (c.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(c.gameObject.scene);
+        }
+
+        // ------------------------------------------------------------------ floors
+
+        static void Floors(BuilderRoom r, List<BuilderRoom> older)
+        {
+            var h = Half(r) + Vector2.one * r.thickness * 0.5f; // to the walls' outer face
+            var own = new Box { x0 = -h.x, x1 = h.x, z0 = -h.y, z1 = h.y };
+            var boxes = new List<Box>();
+            foreach (var o in older) if (In(r, o, o.thickness * 0.5f, out var b)) boxes.Add(b);
+            var outlines = Region(own, boxes, false);
+
+            var floors = new List<BuilderFloor>();
+            foreach (Transform c in r.transform) if (c.TryGetComponent<BuilderFloor>(out var f)) floors.Add(f);
+            while (floors.Count < Mathf.Max(1, outlines.Count)) floors.Add(NewPart<BuilderFloor>(r, "Floor", floors.Count > 0 ? floors[0] : null));
+            bool changed = false;
+            for (int k = 0; k < outlines.Count; k++)
+            {
+                var f = floors[k];
+                if (!Same(f.points, outlines[k]))
+                {
+                    f.points = outlines[k].Select(p => new PlanPoint(p)).ToList();
+                    f.signature = "";
+                    EditorUtility.SetDirty(f);
+                    changed = true;
+                }
+                changed |= Home(f.transform);
+                if (!f.gameObject.activeSelf) { f.gameObject.SetActive(true); changed = true; }
+            }
+            if (outlines.Count == 0 && floors[0].gameObject.activeSelf) { floors[0].gameObject.SetActive(false); changed = true; }
+            for (int k = Mathf.Max(1, outlines.Count); k < floors.Count; k++)
+            {
+                foreach (var c in floors[k].transform.Cast<Transform>().ToList()) c.SetParent(floors[0].transform, true);
+                Object.DestroyImmediate(floors[k].gameObject);
+                changed = true;
+            }
+            if (changed) Changed(r);
+        }
+
+        /// <summary>
+        /// The outlines (counter-clockwise) of a box less some boxes (<paramref name="union"/> false), or of the boxes together
+        /// (true, the box is then only the first of them): one outline when it is one piece without holes, else rectangles.
+        /// </summary>
+        static List<List<Vector2>> Region(Box own, List<Box> boxes, bool union)
+        {
+            var xs = new List<float> { own.x0, own.x1 };
+            var zs = new List<float> { own.z0, own.z1 };
+            foreach (var b in boxes) { xs.Add(b.x0); xs.Add(b.x1); zs.Add(b.z0); zs.Add(b.z1); }
+            float lx = union ? xs.Min() : own.x0, hx = union ? xs.Max() : own.x1, lz = union ? zs.Min() : own.z0, hz = union ? zs.Max() : own.z1;
+            xs = Steps(xs, lx, hx);
+            zs = Steps(zs, lz, hz);
+            int nx = xs.Count - 1, nz = zs.Count - 1;
+            var keep = new bool[nx, nz];
+            int count = 0;
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < nz; j++)
+                {
+                    var c = new Vector2((xs[i] + xs[i + 1]) * 0.5f, (zs[j] + zs[j + 1]) * 0.5f);
+                    bool inBox = boxes.Any(b => b.Contains(c));
+                    keep[i, j] = union ? inBox || own.Contains(c) : !inBox;
+                    if (keep[i, j]) count++;
+                }
+            var result = new List<List<Vector2>>();
+            if (count == 0) return result;
+            if (count == nx * nz)
+            {
+                result.Add(new List<Vector2> { new Vector2(xs[0], zs[0]), new Vector2(xs[nx], zs[0]), new Vector2(xs[nx], zs[nz]), new Vector2(xs[0], zs[nz]) });
+                return result;
+            }
+            bool K(int i, int j) => i >= 0 && j >= 0 && i < nx && j < nz && keep[i, j];
+            // the cells' outer edges, counter-clockwise round the kept cells
+            var next = new Dictionary<(int, int), (int, int)>();
+            bool simple = true;
+            void Edge((int, int) a, (int, int) b) { if (next.ContainsKey(a)) simple = false; else next[a] = b; }
+            for (int i = 0; i < nx; i++)
+                for (int j = 0; j < nz; j++)
+                {
+                    if (!keep[i, j]) continue;
+                    if (!K(i, j - 1)) Edge((i, j), (i + 1, j));
+                    if (!K(i + 1, j)) Edge((i + 1, j), (i + 1, j + 1));
+                    if (!K(i, j + 1)) Edge((i + 1, j + 1), (i, j + 1));
+                    if (!K(i - 1, j)) Edge((i, j + 1), (i, j));
+                }
+            if (simple)
+            {
+                var first = next.Keys.First();
+                var loop = new List<(int, int)>();
+                var at = first;
+                do { loop.Add(at); at = next[at]; } while (at != first && loop.Count <= next.Count);
+                if (loop.Count == next.Count)
+                {
+                    // corners only (no points along a straight side)
+                    var pts = new List<Vector2>();
+                    for (int i = 0; i < loop.Count; i++)
+                    {
+                        var (pa, pb) = (loop[(i + loop.Count - 1) % loop.Count], loop[(i + 1) % loop.Count]);
+                        var c = loop[i];
+                        bool straight = (pa.Item1 == c.Item1 && c.Item1 == pb.Item1) || (pa.Item2 == c.Item2 && c.Item2 == pb.Item2);
+                        if (!straight) pts.Add(new Vector2(xs[c.Item1], zs[c.Item2]));
+                    }
+                    result.Add(pts);
+                    return result;
+                }
+            }
+            if (union) return result; // a roof needs one outline: the caller falls back
+            // rectangles: runs along x, joined with the same run in the next row
+            var used = new bool[nx, nz];
+            for (int j = 0; j < nz; j++)
+                for (int i = 0; i < nx; i++)
+                {
+                    if (!keep[i, j] || used[i, j]) continue;
+                    int i1 = i;
+                    while (i1 + 1 < nx && keep[i1 + 1, j] && !used[i1 + 1, j]) i1++;
+                    int j1 = j;
+                    while (j1 + 1 < nz && Enumerable.Range(i, i1 - i + 1).All(k => keep[k, j1 + 1] && !used[k, j1 + 1])) j1++;
+                    for (int a = i; a <= i1; a++) for (int b = j; b <= j1; b++) used[a, b] = true;
+                    result.Add(new List<Vector2> { new Vector2(xs[i], zs[j]), new Vector2(xs[i1 + 1], zs[j]), new Vector2(xs[i1 + 1], zs[j1 + 1]), new Vector2(xs[i], zs[j1 + 1]) });
+                }
+            return result;
+        }
+
+        /// <summary>The cut lines between lo and hi, sorted, without near repeats.</summary>
+        static List<float> Steps(List<float> v, float lo, float hi)
+        {
+            var r = new List<float>();
+            foreach (float x in v.Select(x => Mathf.Clamp(x, lo, hi)).OrderBy(x => x))
+                if (r.Count == 0 || x - r[r.Count - 1] > 1e-4f) r.Add(x);
+            return r;
+        }
+
+        // ------------------------------------------------------------------ roofs
+
+        static void Roofs(List<BuilderRoom> rooms)
+        {
+            var roofs = new List<BuilderRoof>();
+            foreach (var r in rooms)
+                foreach (Transform c in r.transform)
+                    if (c.TryGetComponent<BuilderRoof>(out var rf)) roofs.Add(rf);
+            var pattern = roofs.FirstOrDefault();
+            var with = rooms.Where(r => r.roof).ToList();
+            // rooms with a roof that touch: one roof
+            var group = with.Select((r, i) => i).ToArray();
+            int Find(int i) => group[i] == i ? i : group[i] = Find(group[i]);
+            for (int i = 0; i < with.Count; i++)
+                for (int j = i + 1; j < with.Count; j++)
+                {
+                    var hi = Half(with[i]) + Vector2.one * (with[i].thickness * 0.5f + Eps);
+                    if (In(with[i], with[j], with[j].thickness * 0.5f, out var b) && b.x0 <= hi.x && b.x1 >= -hi.x && b.z0 <= hi.y && b.z1 >= -hi.y)
+                        group[Find(j)] = Find(i);
+                }
+            var used = new HashSet<BuilderRoof>();
+            foreach (var g in Enumerable.Range(0, with.Count).GroupBy(Find))
+            {
+                var members = g.Select(i => with[i]).ToList();
+                var owner = members[0]; // the oldest
+                var roof = roofs.FirstOrDefault(rf => rf.transform.parent == owner.transform && !used.Contains(rf))
+                           ?? roofs.FirstOrDefault(rf => members.Any(m => rf.transform.parent == m.transform) && !used.Contains(rf));
+                bool changed = false;
+                if (roof == null)
+                {
+                    roof = NewPart<BuilderRoof>(owner, "Roof", pattern);
+                    if (pattern == null) roof.type = RoofType.Gable;
+                    changed = true;
+                }
+                used.Add(roof);
+                if (roof.transform.parent != owner.transform) { roof.transform.SetParent(owner.transform, false); changed = true; }
+                // its outline: every member's outer face together
+                var h = Half(owner) + Vector2.one * owner.thickness * 0.5f;
+                var own = new Box { x0 = -h.x, x1 = h.x, z0 = -h.y, z1 = h.y };
+                var boxes = new List<Box>();
+                foreach (var m in members.Skip(1)) if (In(owner, m, m.thickness * 0.5f, out var b)) boxes.Add(b);
+                var outline = Region(own, boxes, true).FirstOrDefault()
+                              ?? new List<Vector2> { new Vector2(own.x0, own.z0), new Vector2(own.x1, own.z0), new Vector2(own.x1, own.z1), new Vector2(own.x0, own.z1) };
+                var firstWall = owner.transform.Cast<Transform>().Select(c => c.GetComponent<BuilderWall>()).FirstOrDefault(w => w != null);
+                float top = firstWall != null ? BuilderSystem.WallHeight(firstWall) + firstWall.baseOffset : 2.8f;
+                if (!Same(roof.points, outline) || roof.wall != null || roof.gableThickness != owner.thickness)
+                {
+                    roof.points = outline.Select(p => new PlanPoint(p)).ToList();
+                    roof.wall = null;
+                    roof.gableThickness = owner.thickness;
+                    roof.signature = "";
+                    changed = true;
+                }
+                var t = roof.transform;
+                if (t.localPosition != new Vector3(0f, top, 0f) || t.localRotation != Quaternion.identity)
+                {
+                    t.localPosition = new Vector3(0f, top, 0f);
+                    t.localRotation = Quaternion.identity;
+                    changed = true;
+                }
+                if (!roof.gameObject.activeSelf) { roof.gameObject.SetActive(true); changed = true; }
+                if (changed) { Changed(roof); Changed(owner); }
+            }
+            // roofs no group needs: what is on them (windows, chimneys) goes to the roof over their room, else with them
+            foreach (var rf in roofs)
+            {
+                if (used.Contains(rf)) continue;
+                var room = rf.transform.parent.GetComponent<BuilderRoom>();
+                var to = used.FirstOrDefault(u => room != null && room.roof && Find(with.IndexOf(room)) == Find(with.IndexOf(u.transform.parent.GetComponent<BuilderRoom>())));
+                if (to != null) foreach (var c in rf.transform.Cast<Transform>().ToList()) c.SetParent(to.transform, true);
+                var scene = rf.gameObject.scene;
+                Object.DestroyImmediate(rf.gameObject);
+                if (scene.IsValid()) EditorSceneManager.MarkSceneDirty(scene);
+            }
+        }
+    }
+}

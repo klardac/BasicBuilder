@@ -529,6 +529,87 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void SizeCube_StretchesItsSide_OrBothWithCtrl()
+        {
+            // a 2 m size; the +end dragged 0.5 m out (1.5 m from the middle)
+            Assert.AreEqual(2.5f, PartHandles.Resize(2f, 1.5f, false, 0.05f, 0.1f, out float shift), 1e-5f);
+            Assert.AreEqual(0.25f, shift, 1e-5f, "the middle follows by half: the other end stays");
+            Assert.AreEqual(3f, PartHandles.Resize(2f, 1.5f, true, 0.05f, 0.1f, out shift), 1e-5f);
+            Assert.AreEqual(0f, shift, 1e-5f, "both ends: the middle stays");
+            Assert.AreEqual(0.1f, PartHandles.Resize(2f, -5f, false, 0.05f, 0.1f, out _), 1e-5f, "never under the smallest");
+        }
+
+        [Test]
+        public void FloorEdges_CarryOnTheTopsTiles()
+        {
+            var mb = new MeshBuilder();
+            var box = new List<Node2> { Node2.Hard(2.2f, -2f), Node2.Hard(4.2f, -2f), Node2.Hard(4.2f, -0.1f), Node2.Hard(2.2f, -0.1f) };
+            Shapes.Slab(mb, box, new List<List<Node2>>(), -0.15f, 0f, 2, 0, 1);
+            var m = ToMesh(mb, created);
+            AssertClosed(m);
+            AssertNotMirrored(m);
+            var v = m.vertices; var uv = m.uv; var n = m.normals;
+            foreach (int i in m.GetTriangles(2))
+            {
+                if (Mathf.Abs(v[i].y) > 1e-4f) continue; // the edges' top
+                if (n[i].z < -0.9f) Assert.AreEqual(v[i].x, uv[i].x, 1e-4f, "the front edge goes on with the top's x");
+                if (n[i].x > 0.9f) Assert.AreEqual(v[i].z, uv[i].x, 1e-4f, "the side edge with its z");
+                Assert.AreEqual(0f, uv[i].y, 1e-4f, "from the top down");
+            }
+        }
+
+        [Test]
+        public void Moulding_StopsAtShutters()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(8, 0) }, false, Ground.transform, 0.25f);
+            var go = new GameObject("Window");
+            go.transform.SetParent(w.transform, false);
+            go.transform.localPosition = new Vector3(4f, 0.9f, 0f);
+            var o = go.AddComponent<BuilderOpening>();
+            o.width = 1.2f; o.height = 1.4f;
+            BuilderSystem.Refresh(w, true);
+            var model = OpeningOps.AddModel(o);
+            model.shutters = true;
+            var md = MouldingOps.Add(w, MouldingPreset.StringCourse, MouldingSides.Front);
+            md.anchor = MouldingAnchor.Bottom; md.height = 1.2f;
+            BuilderSystem.RefreshAll();
+            float near = 4f - 0.6f - 0.6f, far = 4f + 0.6f + 0.6f; // the shutters reach half the window's width out
+            Assert.IsFalse(MeshOf(md).vertices.Any(p => p.x > near + 0.01f && p.x < far - 0.01f), "nothing over the shutters");
+            Assert.IsTrue(MeshOf(md).vertices.Any(p => p.x < 1f), "it runs on beside them");
+        }
+
+        [Test]
+        public void Solar_LiesOnTheRoof([Values(RoofType.Gable, RoofType.Flat)] RoofType type, [Values(SolarKind.Panels, SolarKind.WaterHeater)] SolarKind kind)
+        {
+            var r = RoofOn(out _, type);
+            var s = RoofOps.AddSolar(r, kind, new Vector2(4f, 1.2f));
+            AssertClosed(MeshOf(s));
+            float lean = Vector3.Angle(s.transform.forward, Vector3.up);
+            Assert.AreEqual(type == RoofType.Flat ? 0f : 30f, lean, 0.1f);
+            Assert.Greater(r.transform.InverseTransformPoint(s.transform.position).y, 0.1f, "on the roof's surface");
+            if (type == RoofType.Flat) Assert.Greater(MeshOf(s).bounds.size.z, 0.5f, "tilted up on legs");
+            if (kind == SolarKind.WaterHeater && type != RoofType.Flat) Assert.Greater(MeshOf(s).bounds.size.y, s.rows * s.panelLength + 0.4f, "the tank along the top");
+        }
+
+        [Test]
+        public void Rug_LiesOnItsFloor()
+        {
+            var f = PartOps.CreateFloor(new[] { new PlanPoint(0, 0), new PlanPoint(6, 0), new PlanPoint(6, 4), new PlanPoint(0, 4) }, Ground.transform);
+            f.topOffset = 0.05f;
+            BuilderSystem.Refresh(f, true);
+            var rug = PartOps.AddRug(f, new Vector2(2f, 2f));
+            rug.cornerRadius = 0.3f;
+            rug.transform.localPosition = new Vector3(2f, 1f, 2f); // lifted: it falls back
+            rug.transform.localRotation = Quaternion.Euler(20f, 30f, 0f); // tipped: it lies flat, still turned
+            BuilderSystem.RefreshAll();
+            AssertClosed(MeshOf(rug));
+            Assert.AreEqual(0.05f, rug.transform.localPosition.y, 1e-4f);
+            Assert.AreEqual(0f, Vector3.Angle(rug.transform.up, Vector3.up), 1e-2f);
+            Assert.AreEqual(30f, rug.transform.localEulerAngles.y, 0.1f);
+            Assert.AreEqual(rug.thickness, MeshOf(rug).bounds.size.y, 1e-4f);
+        }
+
+        [Test]
         public void RoofFollowsItsWall()
         {
             var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(8, 0), new PlanPoint(8, 5), new PlanPoint(0, 5) }, true, Ground.transform, 0.2f);

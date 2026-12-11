@@ -152,5 +152,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var t in targets) BuilderSystem.Refresh((BuilderSpiralStairs)t);
             }
         }
+
+        void OnSceneGUI() => PartHandles.Move(((Component)target).transform, true);
     }
 }
