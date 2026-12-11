@@ -154,10 +154,12 @@ namespace BasicBuilder.EditorTools
             var mode = serializedObject.FindProperty("mode");
             EditorGUILayout.PropertyField(mode);
             var m = (ArrayMode)mode.enumValueIndex;
-            if (m != ArrayMode.Fit || serializedObject.FindProperty("fitByCount").boolValue) Prop("count", m == ArrayMode.Grid ? "Count (first axis)" : "Count");
+            bool fill = m == ArrayMode.FillWall;
+            if (fill) { Prop("startMargin", "Start Margin"); Prop("endMargin", "End Margin"); Prop("center", "Center Between Margins"); Prop("fitByCount", "By Count"); }
+            if (m != ArrayMode.Fit && !fill || serializedObject.FindProperty("fitByCount").boolValue) Prop("count", m == ArrayMode.Grid ? "Count (first axis)" : "Count");
             if (m == ArrayMode.Grid) Prop("countB", "Count (second axis)");
             if (m == ArrayMode.Fit) Prop("fitByCount", "Spread By Count");
-            if (m != ArrayMode.Fit || !serializedObject.FindProperty("fitByCount").boolValue) Prop("spacing", "Spacing");
+            if (m != ArrayMode.Fit && !fill || !serializedObject.FindProperty("fitByCount").boolValue) Prop("spacing", "Spacing");
             if (m == ArrayMode.Grid) Prop("spacingB", "Spacing (second axis)");
             if (m != ArrayMode.Fit) Prop("gap", "Spacing Is The Gap");
             if (!onWall && (m == ArrayMode.Line || m == ArrayMode.Grid)) Prop("axis", m == ArrayMode.Grid ? "First Axis" : "Axis");
@@ -170,8 +172,9 @@ namespace BasicBuilder.EditorTools
                 BuilderSystem.MarkDirty();
             }
             if (onWall)
-                EditorGUILayout.HelpBox(m == ArrayMode.Path ? "A window or a door is copied along its wall: use Line, Fit or Grid." :
+                EditorGUILayout.HelpBox(m == ArrayMode.Path ? "A window or a door is copied along its wall: use Line, Fit, Grid or Fill Wall." :
                     "Copies go along the wall (round its corners onto the next wall); a grid's Y axis stacks them up the wall.", m == ArrayMode.Path ? MessageType.Warning : MessageType.None);
+            if (!onWall && m == ArrayMode.FillWall) EditorGUILayout.HelpBox("Fill Wall is for a window or a door on a wall.", MessageType.Warning);
             if (a.leftOut > 0) EditorGUILayout.HelpBox($"{a.leftOut} cop{(a.leftOut == 1 ? "y does" : "ies do")} not fit (past the wall's end or a corner, or over another opening) and are left out.", MessageType.Warning);
             EditorGUILayout.HelpBox("The copies follow this object: edit it, not them. Drag the end or the path's corners in the Scene view.", MessageType.None);
             if (GUILayout.Button(new GUIContent("Apply (keep the copies, remove the array)", "The copies stay as they are, on their own.")))

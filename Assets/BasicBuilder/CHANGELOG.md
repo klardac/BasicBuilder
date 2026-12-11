@@ -2,6 +2,12 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.16.0] - 2026-12-12
+
+### Added
+- Array **Fill Wall**: windows or doors across their straight stretch of wall, by count or spacing, inside start and
+  end margins, centred.
+
 ## [2.15.0] - 2026-12-12
 
 ### Added

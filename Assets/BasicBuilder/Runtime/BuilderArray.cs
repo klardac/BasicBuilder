@@ -14,6 +14,8 @@ namespace BasicBuilder
         Path = 2,
         /// <summary>In rows and columns.</summary>
         Grid = 3,
+        /// <summary>A window or door: as many as asked (or as fit) across its straight stretch of wall, inside margins at its ends.</summary>
+        FillWall = 4,
     }
 
     /// <summary>An axis of the original's parent.</summary>
@@ -42,6 +44,9 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Path: its corners after the original, from it (the parent's axes, m). Drag them in the Scene view.")]
         internal List<Vector3> path = new List<Vector3> { new Vector3(4f, 0f, 0f), new Vector3(4f, 0f, 4f) };
         [SerializeField, Tooltip("Path: each copy turns with the path.")] internal bool followPath = true;
+        [SerializeField, Min(0f), Tooltip("Fill Wall: from the start of the straight stretch of wall to the first opening's edge (m).")] internal float startMargin = 1f;
+        [SerializeField, Min(0f), Tooltip("Fill Wall: from the last opening's edge to the end of the stretch (m).")] internal float endMargin = 1f;
+        [SerializeField, Tooltip("Fill Wall: the row sits in the middle of the room between the margins (else it starts at the first margin).")] internal bool center = true;
         // what the original looked like when the copies were made: they are made again when it changes
         [SerializeField, HideInInspector] internal string made = "";
         // how many copies were left out (did not fit on the wall)

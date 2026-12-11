@@ -1,4 +1,4 @@
-# Basic Builder 2.15.0
+# Basic Builder 2.16.0
 
 *English: [README.md](README.md)*
 
@@ -210,6 +210,7 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   parçaları baş aşağı aynalanmaz; başka duvara düşen pencere o duvara geçer. **Add Array** seçime canlı bir dizi ekler: çizgi
   (sayı + aralık), iki uç arasına yayma, kendi yolu boyunca ya da ızgara; eksenler seçilir, aralık pivottan pivota ya da boşluk.
   Kopyalar aslını izler (prefab prefab kalır); pencere/kapı duvarı boyunca ve köşeden dönerek kopyalanır, sığmayanlar konmaz.
+  **Fill Wall** pencereyi düz duvar parçasına, baş ve bitiş mesafesi içinde, sayıyla ya da aralıkla, ortalayarak dizer.
   **Apply** kopyaları bırakıp diziyi kaldırır.
 - **House:** iki karşı köşeye tıkla: içinde (dış duvarlar alanın içinde) 1-3 katlı, odalara bölünmüş, iç kapıları,
   pencereleri, ön kapısı, korkuluklu merdiveni ve tek çatısı olan hazır bir ev; Brick, Modern ya da Rustic temada. Ön cephe

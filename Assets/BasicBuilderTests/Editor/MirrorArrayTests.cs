@@ -130,6 +130,25 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void FillWall_SpreadsWindowsBetweenTheMargins()
+        {
+            var w = Wall(false, new Vector2(0f, 0f), new Vector2(10f, 0f));
+            var o = Window(w, 3f, 0f);
+            var a = o.gameObject.AddComponent<BuilderArray>();
+            a.mode = ArrayMode.FillWall;
+            a.count = 4;
+            ArrayOps.UpdateAll();
+            var xs = w.GetComponentsInChildren<BuilderOpening>().Select(x => Mathf.Round(x.transform.position.x * 100f) / 100f).OrderBy(x => x).ToList();
+            CollectionAssert.AreEqual(new[] { 1.5f, 3.83f, 6.17f, 8.5f }, xs, "1 m from each end to the windows' edges");
+            Assert.AreEqual(1.5f, o.transform.position.x, 1e-3f, "the original is the first");
+            a.fitByCount = false;
+            a.spacing = 2f;
+            ArrayOps.UpdateAll();
+            xs = w.GetComponentsInChildren<BuilderOpening>().Select(x => Mathf.Round(x.transform.position.x * 100f) / 100f).OrderBy(x => x).ToList();
+            CollectionAssert.AreEqual(new[] { 2f, 4f, 6f, 8f }, xs, "as many as fit, in the middle");
+        }
+
+        [Test]
         public void AWindowArray_RunsAlongItsWall_AndLeavesOutWhatDoesNotFit()
         {
             var w = Wall(false, new Vector2(0f, 0f), new Vector2(6f, 0f));

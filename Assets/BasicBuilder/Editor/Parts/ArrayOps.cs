@@ -203,6 +203,42 @@ namespace BasicBuilder.EditorTools
             float half = o.width * 0.5f + (o.trim ? o.trimWidth : 0f) + 0.05f;
             Vector3 along = Vector3.right, up = Vector3.up;
             var offsets = a.mode == ArrayMode.Path ? new List<(Vector3, Quaternion, int)>() : Offsets(a, along, up);
+            if (a.mode == ArrayMode.FillWall)
+            {
+                // the straight stretch the original is on: between the hard corners round it
+                var path = info.path;
+                int first = path.Piece(s0), last = first + 1;
+                while (first > 0 && !path.IsHard(first)) first--;
+                while (last < path.NodeCount - 1 && !path.IsHard(last)) last++;
+                float t = wall.thickness * 0.5f;
+                float from = path.stations[first] + (path.closed || first > 0 ? t : 0f), to = path.stations[last] - (path.closed || last < path.NodeCount - 1 ? t : 0f);
+                float w = o.width * 0.5f, lo = from + a.startMargin + w, hi = to - a.endMargin - w;
+                var at = new List<float>();
+                if (hi >= lo - 1e-4f)
+                {
+                    if (a.fitByCount)
+                    {
+                        int n = Mathf.Max(1, a.count);
+                        for (int k = 0; k < n; k++) at.Add(n == 1 ? (a.center ? (lo + hi) * 0.5f : lo) : lo + (hi - lo) * k / (n - 1));
+                    }
+                    else
+                    {
+                        float step = Mathf.Max(0.05f, a.spacing + (a.gap ? o.width : 0f));
+                        int n = Mathf.FloorToInt((hi - lo) / step + 1e-4f) + 1;
+                        float start = a.center ? lo + ((hi - lo) - (n - 1) * step) * 0.5f : lo;
+                        for (int k = 0; k < n; k++) at.Add(start + step * k);
+                    }
+                }
+                else a.leftOut = 1;
+                if (at.Count > 0)
+                {
+                    // the original takes the first place
+                    Vector3 home = path.Position(at[0], info.spec.offset, y0);
+                    if ((wall.transform.TransformPoint(home) - o.transform.position).sqrMagnitude > 1e-8f) o.transform.position = wall.transform.TransformPoint(home);
+                    s0 = at[0];
+                }
+                offsets = at.Skip(1).Select(s => (Vector3.right * (s - s0), Quaternion.identity, 0)).ToList();
+            }
             if (a.mode == ArrayMode.Fit) offsets = offsets.Select(x => (Vector3.right * x.Item1.magnitude * Mathf.Sign(Vector3.Dot(x.Item1, Vector3.right) + 1e-6f) + Vector3.up * x.Item1.y, x.Item2, x.Item3)).ToList();
             // the other openings on a wall, as stretches along it, to keep clear of
             var taken = new Dictionary<BuilderWall, List<Vector2>>();

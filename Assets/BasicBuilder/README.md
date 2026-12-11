@@ -1,4 +1,4 @@
-# Basic Builder 2.15.0
+# Basic Builder 2.16.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -106,7 +106,8 @@ which is installed first if it is not there yet.
   parts are not mirrored upside down; a window mirrored onto another wall moves to it. **Add Array** gives the selection a
   live array: a line (count and spacing), spread between two ends, along a path of its own or a grid, on the axes you choose,
   spacing pivot to pivot or as a gap. Copies follow the original (prefabs stay prefabs); a window or door is copied along its
-  wall and round corners, leaving out copies that do not fit. **Apply** keeps the copies and removes the array.
+  wall and round corners, leaving out copies that do not fit; **Fill Wall** spreads a number of them (or as many as a
+  spacing allows) across their straight stretch of wall, inside a start and end margin, centred. **Apply** keeps the copies and removes the array.
 - **House:** click two opposite corners: a finished house inside them (its outer walls stay inside), one to three storeys,
   split into rooms with inside doors, windows, a front door, stairs with railings and one roof, in the Brick, Modern or Rustic
   theme. Its front faces the camera; change the front, size, storeys, wall thickness or theme on the **House** component and it
