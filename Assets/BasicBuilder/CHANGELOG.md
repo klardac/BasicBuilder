@@ -2,6 +2,11 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.16.1] - 2026-12-12
+
+### Fixed
+- A grid array of windows up a wall left out its upper rows: rows over each other no longer count as overlapping.
+
 ## [2.16.0] - 2026-12-12
 
 ### Added

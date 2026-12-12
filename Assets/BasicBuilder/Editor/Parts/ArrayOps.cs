@@ -241,16 +241,18 @@ namespace BasicBuilder.EditorTools
             }
             if (a.mode == ArrayMode.Fit) offsets = offsets.Select(x => (Vector3.right * x.Item1.magnitude * Mathf.Sign(Vector3.Dot(x.Item1, Vector3.right) + 1e-6f) + Vector3.up * x.Item1.y, x.Item2, x.Item3)).ToList();
             // the other openings on a wall, as stretches along it, to keep clear of
-            var taken = new Dictionary<BuilderWall, List<Vector2>>();
-            List<Vector2> Taken(BuilderWall w, BuilderSystem.WallInfo wi)
+            // (from, to along the wall, bottom, top)
+            var taken = new Dictionary<BuilderWall, List<Vector4>>();
+            List<Vector4> Taken(BuilderWall w, BuilderSystem.WallInfo wi)
             {
                 if (taken.TryGetValue(w, out var l2)) return l2;
-                l2 = new List<Vector2>();
+                l2 = new List<Vector4>();
                 foreach (var other in wi.openings)
                 {
                     if (other == o || other.GetComponent<BuilderArrayCopy>() is BuilderArrayCopy c && c.source == a) continue;
-                    float s = wi.path.Project(w.transform.InverseTransformPoint(other.transform.position), wi.spec.offset, out _);
-                    l2.Add(new Vector2(s - other.width * 0.5f, s + other.width * 0.5f));
+                    Vector3 at = w.transform.InverseTransformPoint(other.transform.position);
+                    float s = wi.path.Project(at, wi.spec.offset, out _);
+                    l2.Add(new Vector4(s - other.width * 0.5f, s + other.width * 0.5f, at.y, at.y + other.height));
                 }
                 return taken[w] = l2;
             }
@@ -276,10 +278,10 @@ namespace BasicBuilder.EditorTools
                     way = fromStart ? 1f : -1f;
                 }
                 bool fits = s - half >= (wi.path.closed ? -1e9f : 0f) && s + half <= (wi.path.closed ? 1e9f : wi.path.Length)
-                            && !wi.path.HasHardNodeInside(s - half, s + half) && !Taken(w, wi).Any(r => r.x < s + half && r.y > s - half)
+                            && !wi.path.HasHardNodeInside(s - half, s + half) && !Taken(w, wi).Any(r => r.x < s + half && r.y > s - half && r.z < y + o.height + 0.05f && r.w > y - 0.05f)
                             && y >= wi.Bottom - 1e-3f && y + o.height <= wi.Top + 1e-3f;
                 if (!fits) { a.leftOut++; continue; }
-                Taken(w, wi).Add(new Vector2(s - half, s + half));
+                Taken(w, wi).Add(new Vector4(s - half, s + half, y, y + o.height));
                 Vector3 at = wi.path.Position(s, wi.spec.offset, y);
                 Vector3 to = w.transform.TransformDirection(wi.path.Tangent(s)) * way;
                 var turn = Quaternion.FromToRotation(new Vector3(from.x, 0f, from.z), new Vector3(to.x, 0f, to.z));

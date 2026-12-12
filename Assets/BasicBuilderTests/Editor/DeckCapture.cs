@@ -69,7 +69,7 @@ namespace BasicBuilder.Tests
     /// the script behind it. Run the editor (not batch mode) with -executeMethod BasicBuilder.Tests.DeckCapture.Run.
     /// Writes Logs/deck. Windows are read from the editor itself, so nothing else on the screen gets in.
     /// </summary>
-    public static class DeckCapture
+    public static partial class DeckCapture
     {
         const string Out = "Logs/deck";
         const int W = 1360, H = 1080, Super = 2;
@@ -109,6 +109,7 @@ namespace BasicBuilder.Tests
             Inspectors();
             SceneShots();
             MoreScenes();
+            NewShots();
             Windows();
             Last();
             Add(0.5f, () =>
@@ -479,6 +480,7 @@ namespace BasicBuilder.Tests
                 shown["colliders"] = w;
             }
             MoreStages();
+            NewStages();
             for (int i = 0; i < 3; i++) BuilderSystem.RefreshAll();
             var up = levels.GetLevels()[1].transform;
             up.localPosition += Vector3.up * 1.5f;
@@ -1073,11 +1075,16 @@ namespace BasicBuilder.Tests
                 var f = stages["room"].GetComponentInChildren<BuilderFloor>();
                 f.topMaterial = M("Oak Planks"); f.edgeMaterial = M("Stone Trim");
                 BuilderSystem.Refresh(w, true);
-                Open(w, "Interior Door", 1.2f, 0f);
-                Open(w, "Casement Window", 3.1f, 0f, 0.6f);
+                // the room's middle is its origin: its front wall runs along z = -(depth + thickness) / 2
+                var room = w.GetComponentInParent<BuilderRoom>();
+                float front = -(room.depth + room.thickness) * 0.5f;
+                Open(w, "Interior Door", -1.05f, front);
+                Open(w, "Casement Window", 0.85f, front, 0.6f);
                 BuilderSystem.RefreshAll();
                 Selection.activeObject = null;
                 shown["room"] = f;
+                shown["roomobj"] = room;
+                sceneEditor = Editor.CreateEditor(room); // its blue square and size cubes
             });
             Add(0.6f, () =>
             {

@@ -161,6 +161,13 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(2, copies.Count);
             Assert.AreEqual(2, a.leftOut);
             CollectionAssert.AreEquivalent(new[] { 3f, 5f }, copies.Select(c => Mathf.Round(c.transform.position.x * 1000f) / 1000f));
+            // a grid up the wall: rows over each other are not in each other's way
+            w.autoHeight = false; w.height = 6f;
+            a.mode = ArrayMode.Grid; a.count = 2; a.countB = 2; a.axisB = ArrayAxis.Y; a.spacingB = 2.5f;
+            BuilderSystem.Refresh(w, true);
+            ArrayOps.UpdateAll();
+            Assert.AreEqual(3, w.GetComponentsInChildren<BuilderArrayCopy>().Length);
+            Assert.AreEqual(0, a.leftOut);
             BuilderSystem.RefreshAll(true);
             foreach (var c in copies) Assert.IsFalse(BuilderSystem.OpeningIssues.ContainsKey(c.GetComponent<BuilderOpening>().GetInstanceID()), "every copy cuts the wall");
         }

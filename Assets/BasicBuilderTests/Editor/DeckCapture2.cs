@@ -1,0 +1,261 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using BasicBuilder.EditorTools;
+using UnityEditor;
+using UnityEditor.EditorTools;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace BasicBuilder.Tests
+{
+    /// <summary>The deck's pictures of what came after 2.11: houses, rooms, themes, roof parts, handles, mesh checks, mirror, arrays, history.</summary>
+    public static partial class DeckCapture
+    {
+        static bool hadBackups;
+
+        /// <summary>A whole building made elsewhere, moved onto a stage (its ground stays).</summary>
+        static void Onto(string stage, GameObject building, Vector3 at)
+        {
+            building.transform.SetParent(stages[stage].transform, false);
+            building.transform.localPosition = at;
+        }
+
+        static void NewStages()
+        {
+            hadBackups = AssetDatabase.IsValidFolder(HistoryOps.Root);
+            // a house: two storeys, rooms, stairs, one roof
+            {
+                var s = Stage("house");
+                Object.DestroyImmediate(s.gameObject);
+                var h = HouseOps.Create(Vector3.zero, 11f, 9f, 2, 0.2f, Library.Theme("Brick"), HouseSide.MinusZ);
+                Onto("house", h.gameObject, new Vector3(5.5f, 0f, 4.5f));
+                shown["house"] = h;
+            }
+            // the three themes
+            {
+                var s = Stage("themes");
+                Object.DestroyImmediate(s.gameObject);
+                var names = new[] { "Brick", "Modern", "Rustic" };
+                for (int i = 0; i < 3; i++)
+                {
+                    var h = HouseOps.Create(Vector3.zero, 7.5f, 6.5f, 1, 0.2f, Library.Theme(names[i]), HouseSide.MinusZ);
+                    h.name = names[i];
+                    Onto("themes", h.gameObject, new Vector3(3.75f + i * 9.5f, 0f, 3.25f));
+                }
+            }
+            // rooms that meet: one shares a wall, one overlaps and is cut, one roof over all
+            {
+                var b = Stage("rooms");
+                b.theme = Library.Theme("Brick");
+                var g = b.GetLevels()[0];
+                g.height = 2.8f; LevelOps.Restack(b);
+                var a = RoomLayout.Create(g.transform, new Vector3(2.3f, 0f, 2f), Quaternion.identity, 4f, 3.5f, 0.2f, true, "Living Room");
+                var r2 = RoomLayout.Create(g.transform, new Vector3(6.1f, 0f, 1.6f), Quaternion.identity, 3.2f, 2.7f, 0.2f, true, "Kitchen");
+                var r3 = RoomLayout.Create(g.transform, new Vector3(1.8f, 0f, 4.9f), Quaternion.identity, 3.4f, 3f, 0.2f, true, "Bedroom");
+                Open(a.GetComponentInChildren<BuilderWall>(), "Casement Window", 0f, -1.85f);
+                Open(r2.GetComponentInChildren<BuilderWall>(), "Oak Front Door", 0f, -1.45f);
+                foreach (var rf in a.GetComponentsInChildren<BuilderRoof>()) { rf.pitch = 32f; rf.overhang = 0.3f; rf.gutters = true; }
+                shown["rooms"] = r3;
+            }
+            // roof parts on a gable, and an L roof with hips
+            {
+                var b = Stage("roofparts");
+                var g = b.GetLevels()[0];
+                g.height = 2.6f; LevelOps.Restack(b);
+                var w = Wall(g, 0.25f, "Red Brick", "Drywall", true, P(0, 0), P(7, 0), P(7, 5), P(0, 5));
+                Open(w, "Oak Front Door", 3.5f, 0f);
+                var r = RoofOps.OnWall(w);
+                r.pitch = 35f; r.overhang = 0.4f; r.gutters = r.ridgeTiles = true;
+                r.roofMaterial = M("Clay Roof Tiles"); r.edgeMaterial = M("Frame White"); r.undersideMaterial = M("Painted Wall"); r.gableMaterial = M("Red Brick"); r.gutterMaterial = M("Frame Anthracite");
+                var win = RoofOps.AddWindow(r, new Vector2(1.6f, 3.9f)); win.frameMaterial = M("Frame Anthracite"); win.glassMaterial = M("Glass");
+                var ch = RoofOps.AddChimney(r, new Vector2(5.9f, 3.6f)); ch.material = M("Red Brick"); ch.capMaterial = M("Stone Trim");
+                foreach (var (kind, x) in new[] { (SolarKind.Panels, 2.2f), (SolarKind.WaterHeater, 5.3f) })
+                {
+                    var so = RoofOps.AddSolar(r, kind, new Vector2(x, 1.1f));
+                    so.panelMaterial = M("Solar Cells"); so.frameMaterial = M("Frame Anthracite"); so.tankMaterial = M("Frame White");
+                    if (kind == SolarKind.Panels) shown["solar"] = so;
+                }
+                var l = Wall(g, 0.25f, "Painted Cream", "Drywall", true, P(9, 0), P(15, 0), P(15, 3.5f), P(12, 3.5f), P(12, 7), P(9, 7));
+                Open(l, "Shuttered Window", 10.5f, 0f);
+                Open(l, "Shuttered Window", 13.5f, 0f);
+                var lr = RoofOps.OnWall(l);
+                lr.type = RoofType.Hip; lr.pitch = 30f; lr.overhang = 0.4f; lr.gutters = lr.ridgeTiles = true;
+                lr.roofMaterial = M("Slate Roof"); lr.edgeMaterial = M("Frame White"); lr.undersideMaterial = M("Painted Wall"); lr.gutterMaterial = M("Frame White");
+            }
+            // parts with their move squares and size cubes
+            {
+                var b = Stage("handles");
+                var g = b.GetLevels()[0];
+                var f = Floor(g, "Oak Planks", P(0, 0), P(5, 0), P(5, 4), P(0, 4));
+                var hole = PartOps.AddFloorHole(f);
+                hole.transform.localPosition = new Vector3(3.6f, 0f, 2.6f);
+                hole.width = 1.4f; hole.depth = 1.1f;
+                var rug = PartOps.AddRug(f, new Vector2(1.6f, 1.7f));
+                rug.material = M("Wool Rug"); rug.borderMaterial = M("Red Rug");
+                shown["h_hole"] = hole;
+                shown["h_column"] = Column(g, ColumnSection.Round, ColumnPreset.Classical, 7f, 1f);
+                var st = StairOps.Create(StairPreset.Straight, g.transform, new Vector3(9.5f, 0f, 0f));
+                st.style = StairStyle.Slab; st.stepMaterial = M("Oak Planks"); st.sideMaterial = st.undersideMaterial = M("Painted Wall");
+                shown["h_stairs"] = st;
+                var roof = RoofOps.Create(new[] { P(13, 0), P(17, 0), P(17, 3), P(13, 3) }, g.transform, new Vector3(0f, 3f, 0f), "Canopy");
+                roof.pitch = 25f; roof.roofMaterial = M("Standing Seam"); roof.edgeMaterial = M("Frame Anthracite"); roof.undersideMaterial = M("Oak Planks"); roof.fillGables = false;
+                foreach (var (x, z) in new[] { (13.2f, 0.2f), (16.8f, 0.2f), (13.2f, 2.8f), (16.8f, 2.8f) }) Column(g, ColumnSection.Rectangle, ColumnPreset.Plain, x, z, "Frame Anthracite").width = 0.15f;
+                shown["h_roof"] = roof;
+            }
+            // a mesh with a hole, faces turned inside out and a badly shared edge
+            {
+                var s = Stage("checks");
+                var mb = new MeshBuilder();
+                Shapes.Prism(mb, new List<Node2> { Node2.Hard(0, 0), Node2.Hard(4, 0), Node2.Hard(4, 0.3f), Node2.Hard(0, 0.3f) }, 0f, 2.6f);
+                var m = mb.ToMesh("Broken", null, false);
+                var t = m.triangles.ToList();
+                (t[0], t[1]) = (t[1], t[0]);   // one face inside out
+                t.RemoveRange(6, 3);           // a hole
+                m.triangles = t.ToArray();
+                var go = new GameObject("Imported Wall");
+                go.transform.SetParent(s.transform, false);
+                go.transform.localPosition = new Vector3(1f, 0f, 1f);
+                go.AddComponent<MeshFilter>().sharedMesh = m;
+                go.AddComponent<MeshRenderer>().sharedMaterial = M("Painted Cream");
+                shown["checks"] = go.transform;
+            }
+            // a wing and its mirror image
+            {
+                var b = Stage("mirror");
+                var g = b.GetLevels()[0];
+                var w = Wall(g, 0.25f, "Buff Brick", "Drywall", true, P(0, 0), P(4, 0), P(4, 3.5f), P(0, 3.5f));
+                Open(w, "Georgian Window", 1.2f, 0f);
+                Open(w, "Oak Front Door", 3f, 0f);
+                var c = Column(g, ColumnSection.Round, ColumnPreset.Classical, 3.2f, -1.2f);
+                foreach (var go in MirrorOps.Mirror(new[] { w.gameObject, c.gameObject }, b.transform.TransformPoint(new Vector3(5f, 0f, 0f)), b.transform.right, true)) { }
+                shown["mirror"] = w;
+            }
+            // arrays: a facade grid, a row of columns, a wall filled between its margins
+            {
+                var b = Stage("array");
+                var g = b.GetLevels()[0];
+                g.height = 6.4f; LevelOps.Restack(b);
+                var w = Wall(g, 0.3f, "Buff Brick", "Drywall", false, P(0, 0), P(12, 0));
+                var o = Open(w, "Casement Window", 1.4f, 0f);
+                var a = o.gameObject.AddComponent<BuilderArray>();
+                a.mode = ArrayMode.Grid; a.count = 5; a.countB = 2; a.axisB = ArrayAxis.Y; a.spacing = 2.3f; a.spacingB = 3.1f;
+                shown["array"] = a;
+                var col = Column(g, ColumnSection.Round, ColumnPreset.Classical, 0.6f, -2.2f);
+                var ca = col.gameObject.AddComponent<BuilderArray>();
+                ca.count = 6; ca.spacing = 2.15f;
+                var f = Wall(g, 0.3f, "Painted Sage", "Drywall", false, P(14, 0), P(22, 0));
+                f.autoHeight = false; f.height = 3f;
+                var fo = Open(f, "Georgian Window", 15f, 0f);
+                var fa = fo.gameObject.AddComponent<BuilderArray>();
+                fa.mode = ArrayMode.FillWall; fa.count = 4;
+                ArrayOps.UpdateAll();
+            }
+            // a small building, baked: its backup is in the history
+            {
+                var b = Stage("history");
+                Wall(b.GetLevels()[0], 0.25f, "Red Brick", "Drywall", true, P(0, 0), P(4, 0), P(4, 3), P(0, 3));
+                shown["history"] = b;
+            }
+            // the sample house
+            {
+                var s = Stage("sample");
+                Object.DestroyImmediate(s.gameObject);
+                Onto("sample", SampleHouse.Build().gameObject, Vector3.zero);
+            }
+        }
+
+        static void Mark(BakeChecks.Issue issue) =>
+            typeof(SceneWarnings).GetMethod("Mark", BindingFlags.NonPublic | BindingFlags.Static).Invoke(null, new object[] { issue });
+
+        static List<BakeChecks.Issue> marking;
+
+        static void NewShots()
+        {
+            // renders
+            Add(0.5f, () =>
+            {
+                Backdrop(false);
+                Shot("house", "house", new Vector3(-9f, 9.5f, -15.5f), new Vector3(5.5f, 4.2f, 4.5f), 44f);
+                Shot("themes", "themes", new Vector3(13.25f, 12.5f, -26f), new Vector3(13.25f, 3.4f, 3.25f), 50f);
+                Shot("rooms", "rooms", new Vector3(-3.5f, 6.8f, -8f), new Vector3(3.6f, 1.2f, 3f), 44f);
+                Shot("roofparts", "roofparts", new Vector3(5f, 11f, -12.5f), new Vector3(7.5f, 2.5f, 3f), 44f);
+                Shot("mirror", "mirror", new Vector3(5f, 6f, -12f), new Vector3(5f, 1.4f, 1.5f), 44f);
+                Shot("array", "array", new Vector3(11f, 6f, -23f), new Vector3(11f, 3.6f, 0f), 50f);
+                Shot("sample", "sample", new Vector3(-10f, 11f, -15f), new Vector3(5f, 4.2f, 5f), 42f);
+            });
+            // inspectors
+            PagesOf("insp_house", () => { Only("house"); inspector.Show(shown["house"]); });
+            PagesOf("insp_room", () => { Only("room"); inspector.Show(shown["roomobj"]); });
+            PagesOf("insp_solar", () => { Only("roofparts"); inspector.Show(shown["solar"]); });
+            PagesOf("insp_array", () => { Only("array"); inspector.Show(shown["array"]); });
+            // rooms without their roof, the newest one with its blue square
+            Add(0.5f, () =>
+            {
+                scene.position = new Rect(10, 40, 1236, 980);
+                foreach (var r in stages["rooms"].GetComponentsInChildren<BuilderRoom>()) r.roof = false;
+                Backdrop(true);
+                SceneOn("rooms", "rooms", new Vector3(3.6f, 1.0f, 3f), Quaternion.Euler(50f, -18f, 0f), 5.6f, null);
+            });
+            Add(2.5f, () => Grab(scene, "scene_rooms"));
+            // the handles, two by two
+            foreach (var (part, pivot, rot, size) in new[]
+                     {
+                         ("h_hole", new Vector3(2.6f, 0.2f, 2.2f), new Vector3(52f, 18f, 0f), 3.2f),
+                         ("h_column", new Vector3(7f, 1.6f, 1f), new Vector3(22f, 24f, 0f), 2.9f),
+                         ("h_stairs", new Vector3(9.5f, 1.2f, 2.3f), new Vector3(34f, 42f, 0f), 4.2f),
+                         ("h_roof", new Vector3(15f, 3.2f, 1.5f), new Vector3(46f, 24f, 0f), 4.2f),
+                     })
+            {
+                string n = part; Vector3 p = pivot; var q = Quaternion.Euler(rot); float sz = size;
+                Add(0.5f, () => { scene.position = new Rect(10, 40, 676, 857); SceneOn("handles", n, p, q, sz, null); });
+                Add(2.5f, () => Grab(scene, "scene_" + n));
+            }
+            // the mesh checks' red marks
+            Add(0.5f, () =>
+            {
+                scene.position = new Rect(10, 40, 1236, 980);
+                SceneOn("checks", null, new Vector3(3f, 1.3f, 1.2f), Quaternion.Euler(24f, -28f, 0f), 3.4f, null);
+                marking = BakeChecks.Part(shown["checks"]);
+                foreach (var i in marking) Debug.Log("[Deck] check: " + i);
+                SceneView.duringSceneGui += DrawMarks;
+            });
+            Add(2.5f, () => Grab(scene, "scene_checks"));
+            Add(0.2f, () => { SceneView.duringSceneGui -= DrawMarks; marking = null; });
+            // the mirror tool on the wing
+            Add(0.5f, () =>
+            {
+                SceneOn("mirror", null, new Vector3(5f, 1.2f, 1.2f), Quaternion.Euler(38f, 0f, 0f), 6.2f, null);
+                Selection.activeGameObject = ((Component)shown["mirror"]).gameObject;
+                typeof(MirrorArrayTool).GetField("plane", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, (Vector3?)stages["mirror"].transform.TransformPoint(new Vector3(5f, 0f, 1.75f)));
+                ToolManager.SetActiveTool<MirrorArrayTool>();
+                typeof(MirrorArrayTool).GetField("plane", BindingFlags.NonPublic | BindingFlags.Static).SetValue(null, (Vector3?)stages["mirror"].transform.TransformPoint(new Vector3(5f, 0f, 1.75f)));
+            });
+            Add(2.5f, () => Grab(scene, "scene_mirror"));
+            Add(0.3f, () => { ToolManager.RestorePreviousPersistentTool(); Selection.activeObject = null; Backdrop(false); });
+            // a bake, then the history with its backup
+            Add(0.5f, () =>
+            {
+                Only("history");
+                var b = (Building)shown["history"];
+                BakeOps.Bake(new[] { b.gameObject });
+                Selection.activeGameObject = b.gameObject;
+                HistoryWindow.Open();
+                EditorWindow.GetWindow<HistoryWindow>().position = new Rect(60, 80, 760, 420);
+            });
+            Add(2f, () => Grab(EditorWindow.GetWindow<HistoryWindow>(), "win_history"));
+            Add(0.3f, () =>
+            {
+                EditorWindow.GetWindow<HistoryWindow>().Close();
+                Selection.activeObject = null;
+                if (!hadBackups) AssetDatabase.DeleteAsset(HistoryOps.Root);
+            });
+        }
+
+        static void DrawMarks(SceneView v)
+        {
+            if (v != scene || marking == null || Event.current.type != EventType.Repaint) return;
+            foreach (var i in marking) Mark(i);
+        }
+    }
+}
