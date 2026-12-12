@@ -101,7 +101,7 @@ namespace BasicBuilder.EditorTools
             cap = anchor = default;
             float t = Mathf.Max(0.01f, spec.thickness);
             float sOwn = end == 0 ? 1f : -1f;
-            var ends = new List<End> { new End { v = -dIn, lo = sOwn * spec.offset - t * 0.5f, hi = sOwn * spec.offset + t * 0.5f, id = w.GetInstanceID() } };
+            var ends = new List<End> { new End { v = -dIn, lo = sOwn * spec.offset - t * 0.5f, hi = sOwn * spec.offset + t * 0.5f, id = Ids.Of(w) } };
             foreach (var o in others)
             {
                 if (o.closed) continue;
@@ -112,13 +112,13 @@ namespace BasicBuilder.EditorTools
                     Vector2 v = (o.line[b] - o.line[a]).normalized;
                     if (v.sqrMagnitude < 1e-8f) continue;
                     float so = e == 0 ? 1f : -1f;
-                    ends.Add(new End { v = v, lo = so * o.offset - o.thickness * 0.5f, hi = so * o.offset + o.thickness * 0.5f, id = o.wall.GetInstanceID() });
+                    ends.Add(new End { v = v, lo = so * o.offset - o.thickness * 0.5f, hi = so * o.offset + o.thickness * 0.5f, id = Ids.Of(o.wall) });
                 }
             }
             if (ends.Count < 2) return false;
             if (ends.Count == 2 && Mathf.Abs(Vector2.Dot(ends[0].v, ends[1].v)) > 0.999f) return false; // in line: nothing to cut
             ends.Sort((x, y) => Mathf.Atan2(x.v.y, x.v.x).CompareTo(Mathf.Atan2(y.v.y, y.v.x)));
-            int n = ends.Count, me = ends.FindIndex(x => x.id == w.GetInstanceID());
+            int n = ends.Count, me = ends.FindIndex(x => x.id == Ids.Of(w));
             float tMax = t;
             foreach (var x in ends) tMax = Mathf.Max(tMax, x.hi - x.lo);
             // corners[i]: between end i and the next one counter-clockwise (i's left face, the next one's right face)

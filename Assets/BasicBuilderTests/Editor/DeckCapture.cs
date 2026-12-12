@@ -485,7 +485,7 @@ namespace BasicBuilder.Tests
             for (int i = 0; i < 3; i++) BuilderSystem.RefreshAll();
             var up = levels.GetLevels()[1].transform;
             up.localPosition += Vector3.up * 1.5f;
-            foreach (var kv in BuilderSystem.OpeningIssues) Debug.LogWarning($"[Deck] issue {EditorUtility.InstanceIDToObject(kv.Key)}: {kv.Value}");
+            foreach (var kv in BuilderSystem.OpeningIssues) Debug.LogWarning($"[Deck] issue {kv.Key}: {kv.Value}");
             // the previews the swatches show
             AssetPreview.SetPreviewTextureCacheSize(256);
             foreach (var d in Library.Materials) AssetPreview.GetAssetPreview(M(d.name));

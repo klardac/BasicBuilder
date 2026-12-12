@@ -48,7 +48,7 @@ namespace BasicBuilder.EditorTools
 
         public static Counts Of(GameObject root)
         {
-            int id = root.GetInstanceID();
+            int id = Ids.Of(root);
             if (cache.TryGetValue(id, out var c) && c.revision == BuilderSystem.Revision) return c.counts;
             var n = new Counts();
             var mats = new HashSet<Material>();

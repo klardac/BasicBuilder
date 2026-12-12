@@ -426,7 +426,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>The counts now and (estimated) after the bake, and the mesh checks' verdict.</summary>
         void Summarise(GameObject[] roots, BakeOptions o)
         {
-            string target = string.Join(",", roots.Where(r => r != null).Select(r => r.GetInstanceID()));
+            string target = string.Join(",", roots.Where(r => r != null).Select(r => Ids.Of(r)));
             var key = (BuilderSystem.Revision, target, o.combine);
             if (summary != null && key == summaryKey) return;
             summaryKey = key;

@@ -24,9 +24,7 @@ namespace BasicBuilder.EditorTools
             style ??= new GUIStyle(EditorStyles.whiteMiniLabel) { normal = { textColor = new Color(1f, 0.55f, 0.5f) }, wordWrap = false };
             foreach (var kv in BuilderSystem.OpeningIssues)
             {
-#pragma warning disable CS0618 // instance ids are what the rest of the package keys on
-                var o = EditorUtility.InstanceIDToObject(kv.Key) as BuilderOpening;
-#pragma warning restore CS0618
+                var o = kv.Key as BuilderOpening;
                 if (o == null || !o.isActiveAndEnabled) continue;
                 var t = o.transform;
                 using (new Handles.DrawingScope(Red, Matrix4x4.TRS(t.position, t.rotation, Vector3.one)))

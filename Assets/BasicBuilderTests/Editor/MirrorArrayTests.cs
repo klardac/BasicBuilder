@@ -169,7 +169,7 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(3, w.GetComponentsInChildren<BuilderArrayCopy>().Length);
             Assert.AreEqual(0, a.leftOut);
             BuilderSystem.RefreshAll(true);
-            foreach (var c in copies) Assert.IsFalse(BuilderSystem.OpeningIssues.ContainsKey(c.GetComponent<BuilderOpening>().GetInstanceID()), "every copy cuts the wall");
+            foreach (var c in copies) Assert.IsFalse(BuilderSystem.OpeningIssues.ContainsKey(c.GetComponent<BuilderOpening>()), "every copy cuts the wall");
         }
     }
 }

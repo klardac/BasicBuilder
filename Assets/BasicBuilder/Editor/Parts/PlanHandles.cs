@@ -14,11 +14,11 @@ namespace BasicBuilder.EditorTools
         static int selectedOwner;
         static int selectedIndex = -1;
 
-        public static int Selected(Object owner) => owner != null && selectedOwner == owner.GetInstanceID() ? selectedIndex : -1;
+        public static int Selected(Object owner) => owner != null && selectedOwner == Ids.Of(owner) ? selectedIndex : -1;
 
         public static void Select(Object owner, int index)
         {
-            selectedOwner = owner != null ? owner.GetInstanceID() : 0;
+            selectedOwner = owner != null ? Ids.Of(owner) : 0;
             selectedIndex = index;
         }
 

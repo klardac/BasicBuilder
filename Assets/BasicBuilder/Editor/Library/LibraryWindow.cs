@@ -137,7 +137,7 @@ namespace BasicBuilder.EditorTools
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = m != null ? AssetPreview.GetAssetPreview(m) : null;
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
-                else { EditorGUI.DrawRect(img, d.tint); if (m != null && AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint(); }
+                else { EditorGUI.DrawRect(img, d.tint); if (m != null && Ids.PreviewLoading(m)) Repaint(); }
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), d.name, EditorStyles.centeredGreyMiniLabel);
                 Star(r, d.name);
                 Interact(r, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); } });
@@ -173,7 +173,7 @@ namespace BasicBuilder.EditorTools
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = AssetPreview.GetAssetPreview(m);
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
-                else if (AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint();
+                else if (Ids.PreviewLoading(m)) Repaint();
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
                 Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
             });
@@ -210,7 +210,7 @@ namespace BasicBuilder.EditorTools
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = AssetPreview.GetAssetPreview(m);
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
-                else if (AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint();
+                else if (Ids.PreviewLoading(m)) Repaint();
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
                 Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
             });

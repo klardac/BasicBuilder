@@ -152,7 +152,7 @@ namespace BasicBuilder.Tests
             Opening(w, OpeningKind.Window, 1.6f, 0.9f, 1.2f, 1.2f);
             Opening(w, OpeningKind.Window, 2.2f, 0.9f, 1.2f, 1.2f); // over the first: left out
             BuilderSystem.Refresh(w, true);
-            Assert.AreEqual(1, w.GetComponentsInChildren<BuilderOpening>().Count(o => BuilderSystem.OpeningIssues.ContainsKey(o.GetInstanceID())));
+            Assert.AreEqual(1, w.GetComponentsInChildren<BuilderOpening>().Count(o => BuilderSystem.OpeningIssues.ContainsKey(o)));
             Physics.SyncTransforms();
             Assert.IsFalse(Physics.Raycast(new Vector3(1.6f, 1.5f, -3f), Vector3.forward, 6f), "the window is open");
             Assert.IsTrue(Physics.Raycast(new Vector3(2.6f, 1.5f, -3f), Vector3.forward, 6f), "the one left out is wall");

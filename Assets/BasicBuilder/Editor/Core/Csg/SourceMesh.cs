@@ -35,7 +35,7 @@ namespace BasicBuilder.EditorTools
         public static SourceMesh Get(Mesh mesh)
         {
             if (mesh == null) return null;
-            int id = mesh.GetInstanceID();
+            int id = Ids.Of(mesh);
             if (cache.TryGetValue(id, out var sm) && sm.vertexCountCheck == mesh.vertexCount &&
                 sm.indexCountCheck == TotalIndexCount(mesh) && sm.boundsCheck == mesh.bounds)
                 return sm;

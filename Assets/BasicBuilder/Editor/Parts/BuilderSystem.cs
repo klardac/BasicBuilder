@@ -20,10 +20,10 @@ namespace BasicBuilder.EditorTools
         static bool dirty = true;
         static readonly Dictionary<Mesh, Object> owners = new Dictionary<Mesh, Object>();
         static readonly Dictionary<Mesh, string> built = new Dictionary<Mesh, string>();
-        /// <summary>Openings their wall left out (or built without their trim), by instance id: why.</summary>
-        static readonly Dictionary<int, string> issues = new Dictionary<int, string>();
+        /// <summary>Openings their wall left out (or built without their trim), by opening: why.</summary>
+        static readonly Dictionary<Object, string> issues = new Dictionary<Object, string>();
 
-        internal static IReadOnlyDictionary<int, string> OpeningIssues => issues;
+        internal static IReadOnlyDictionary<Object, string> OpeningIssues => issues;
         static readonly Dictionary<int, List<string>> warnings = new Dictionary<int, List<string>>();
         static Material pipelineDefault;
 
@@ -97,8 +97,8 @@ namespace BasicBuilder.EditorTools
         public static IReadOnlyList<string> Warnings(Object part)
         {
             if (part == null) return System.Array.Empty<string>();
-            warnings.TryGetValue(part.GetInstanceID(), out var own);
-            if (!geometry.TryGetValue(part.GetInstanceID(), out var mesh) || mesh.Count == 0) return own ?? (IReadOnlyList<string>)System.Array.Empty<string>();
+            warnings.TryGetValue(Ids.Of(part), out var own);
+            if (!geometry.TryGetValue(Ids.Of(part), out var mesh) || mesh.Count == 0) return own ?? (IReadOnlyList<string>)System.Array.Empty<string>();
             var all = new List<string>(own ?? new List<string>());
             foreach (var issue in mesh) all.Add("Mesh: " + issue.Message);
             return all;
@@ -106,7 +106,7 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>What the mesh checks found in a part's mesh when it was last built (Settings > Check Meshes).</summary>
         internal static IReadOnlyList<BakeChecks.Issue> MeshIssues(Object part) =>
-            part != null && geometry.TryGetValue(part.GetInstanceID(), out var l) ? l : (IReadOnlyList<BakeChecks.Issue>)System.Array.Empty<BakeChecks.Issue>();
+            part != null && geometry.TryGetValue(Ids.Of(part), out var l) ? l : (IReadOnlyList<BakeChecks.Issue>)System.Array.Empty<BakeChecks.Issue>();
 
         static readonly Dictionary<int, List<BakeChecks.Issue>> geometry = new Dictionary<int, List<BakeChecks.Issue>>();
 
@@ -277,7 +277,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             var res = WallMesher.Build(mb, info.spec);
-            foreach (var o in info.openings) issues.Remove(o.GetInstanceID());
+            foreach (var o in info.openings) issues.Remove(o);
             foreach (var (source, reason) in res.refused)
             {
                 if (source is BuilderBooleanCutter rc)
@@ -287,9 +287,9 @@ namespace BasicBuilder.EditorTools
                     Report(rc, w, "boolean (" + reason.TrimEnd('.') + ")");
                     continue;
                 }
-                if (source != null) issues[source.GetInstanceID()] = reason;
+                if (source != null) issues[source] = reason;
             }
-            warnings[w.GetInstanceID()] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
+            warnings[Ids.Of(w)] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
             collider = WithCuts(collider, booleans);
             Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb);
             WallBoxes(w, info, res.built, collider == PartCollider.Simple);
@@ -538,7 +538,7 @@ namespace BasicBuilder.EditorTools
                 if (holes[i].cutter != null) { if (!booleans.Contains(holes[i].cutter)) booleans.Add(holes[i].cutter); Report(holes[i].cutter, f, "boolean"); continue; }
                 msgs.Add($"{holes[i].name}: does not fit inside the floor, or overlaps another hole.");
             }
-            warnings[f.GetInstanceID()] = msgs;
+            warnings[Ids.Of(f)] = msgs;
             collider = WithCuts(collider, booleans);
             Apply(f, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Floor", fields.ToArray(), booleans, 2);
             var cut = new List<List<Vector2>>();
@@ -834,7 +834,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             var res = RoofMesher.Build(mb, spec);
-            warnings[r.GetInstanceID()] = res.warnings;
+            warnings[Ids.Of(r)] = res.warnings;
             Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial", "gutterMaterial"), booleans, 2);
             r.signature = sig;
             built[mf.sharedMesh] = sig;
@@ -862,8 +862,8 @@ namespace BasicBuilder.EditorTools
             if (Off(w)) return false;
             if (w == null) return false;
             var roof = w.Roof;
-            if (roof == null) { warnings[w.GetInstanceID()] = new List<string> { "A roof window belongs under a Basic Builder roof (make it a child of one)." }; return false; }
-            warnings.Remove(w.GetInstanceID());
+            if (roof == null) { warnings[Ids.Of(w)] = new List<string> { "A roof window belongs under a Basic Builder roof (make it a child of one)." }; return false; }
+            warnings.Remove(Ids.Of(w));
             var frame = ThemeOps.Pick(w, "frameMaterial", w.frameMaterial, DefaultMaterial(null));
             var mats = new[] { frame, ThemeOps.Pick(w, "glassMaterial", w.glassMaterial, frame) };
             var booleans = new List<BuilderBooleanCutter>();
@@ -891,7 +891,7 @@ namespace BasicBuilder.EditorTools
             if (Off(c)) return false;
             if (c == null) return false;
             var roof = c.Roof;
-            if (roof == null) { warnings[c.GetInstanceID()] = new List<string> { "A chimney belongs under a Basic Builder roof (make it a child of one)." }; return false; }
+            if (roof == null) { warnings[Ids.Of(c)] = new List<string> { "A chimney belongs under a Basic Builder roof (make it a child of one)." }; return false; }
             var stack = ThemeOps.Pick(c, "material", c.material, DefaultMaterial(BuilderSettings.instance.wallMaterial));
             var mats = new[] { stack, ThemeOps.Pick(c, "capMaterial", c.capMaterial, stack) };
             var booleans = new List<BuilderBooleanCutter>();
@@ -907,7 +907,7 @@ namespace BasicBuilder.EditorTools
             var turn = Quaternion.LookRotation(ahead.sqrMagnitude > 1e-6f ? ahead.normalized : Vector3.forward, Vector3.up);
             var surface = new RoofMesher.Surface(Describe(roof));
             bool on = surface.At(new Vector2(l.x, l.z), out float y, out _, out _);
-            warnings[c.GetInstanceID()] = on ? new List<string>() : new List<string> { "It is not over its roof." };
+            warnings[Ids.Of(c)] = on ? new List<string>() : new List<string> { "It is not over its roof." };
             if (!on) y = l.y;
             c.transform.SetPositionAndRotation(rt.TransformPoint(new Vector3(l.x, y, l.z)), rt.rotation * turn);
             string sig = Sign();
@@ -932,7 +932,7 @@ namespace BasicBuilder.EditorTools
             if (Off(so)) return false;
             if (so == null) return false;
             var roof = so.Roof;
-            if (roof == null) { warnings[so.GetInstanceID()] = new List<string> { "Solar panels belong under a Basic Builder roof (make them a child of one)." }; return false; }
+            if (roof == null) { warnings[Ids.Of(so)] = new List<string> { "Solar panels belong under a Basic Builder roof (make them a child of one)." }; return false; }
             var panel = so.panelMaterial != null ? so.panelMaterial : DefaultMaterial(null);
             var mount = so.frameMaterial != null ? so.frameMaterial : panel;
             var mats = new[] { panel, mount, so.tankMaterial != null ? so.tankMaterial : mount };
@@ -956,7 +956,7 @@ namespace BasicBuilder.EditorTools
                 }
                 so.transform.SetPositionAndRotation(rt.TransformPoint(new Vector3(l.x, y, l.z)), rt.rotation * Quaternion.LookRotation(normal, up));
             }
-            warnings[so.GetInstanceID()] = new List<string>();
+            warnings[Ids.Of(so)] = new List<string>();
             string sig = Sign();
             var mb = new MeshBuilder();
             RoofPartMesher.Solar(mb, so.kind, so.columns, so.rows, so.panelWidth, so.panelLength, flat ? so.tilt : 0f);
@@ -972,8 +972,8 @@ namespace BasicBuilder.EditorTools
             if (Off(ru)) return false;
             if (ru == null) return false;
             var floor = ru.Floor;
-            if (floor == null) { warnings[ru.GetInstanceID()] = new List<string> { "A rug lies on the Basic Builder floor it is placed under (make it a child of one)." }; return false; }
-            warnings.Remove(ru.GetInstanceID());
+            if (floor == null) { warnings[Ids.Of(ru)] = new List<string> { "A rug lies on the Basic Builder floor it is placed under (make it a child of one)." }; return false; }
+            warnings.Remove(Ids.Of(ru));
             // on the floor's top, upright, turned as it was
             var ft = floor.transform;
             Vector3 l = ft.InverseTransformPoint(ru.transform.position);
@@ -1299,7 +1299,7 @@ namespace BasicBuilder.EditorTools
             var cutters = BooleanOps.Touching(BooleanOps.PartBounds(t), CutterTargets.ImportedMeshes);
             var mc = t.GetComponent<MeshCollider>();
             var msgs = new List<string>();
-            warnings[t.GetInstanceID()] = msgs;
+            warnings[Ids.Of(t)] = msgs;
             if (openings.Count + cutters.Count == 0 || !orig.isReadable)
             {
                 if (!orig.isReadable && openings.Count + cutters.Count > 0) msgs.Add($"'{orig.name}' cannot be read: turn on Read/Write in its import settings.");
@@ -1313,7 +1313,7 @@ namespace BasicBuilder.EditorTools
             float depth = orig.bounds.size.magnitude * Mathf.Max(1f, tt.lossyScale.magnitude) + 1f;
             var volumes = new List<List<VolumeTri>>();
             var sb = new StringBuilder("X");
-            sb.Append(orig.GetInstanceID()).Append(':').Append(orig.vertexCount).Append(';');
+            sb.Append(Ids.Of(orig)).Append(':').Append(orig.vertexCount).Append(';');
             foreach (var o in openings)
             {
                 var outline = OpeningOps.Outline(o);
@@ -1501,13 +1501,13 @@ namespace BasicBuilder.EditorTools
 
         static void Report(BuilderBooleanCutter c, Object part, string how)
         {
-            if (!reports.TryGetValue(c.GetInstanceID(), out var d)) reports[c.GetInstanceID()] = d = new Dictionary<int, (Object, string)>();
-            d[part.GetInstanceID()] = (part, how);
+            if (!reports.TryGetValue(Ids.Of(c), out var d)) reports[Ids.Of(c)] = d = new Dictionary<int, (Object, string)>();
+            d[Ids.Of(part)] = (part, how);
         }
 
         internal static IEnumerable<(Object part, string how)> ReportOf(BuilderBooleanCutter c)
         {
-            if (!reports.TryGetValue(c.GetInstanceID(), out var d)) yield break;
+            if (!reports.TryGetValue(Ids.Of(c), out var d)) yield break;
             foreach (var kv in d) if (kv.Value.part != null) yield return kv.Value;
         }
 
@@ -1569,8 +1569,8 @@ namespace BasicBuilder.EditorTools
             else if (mc != null && mc.sharedMesh == mesh) Object.DestroyImmediate(mc); // our collider, no longer wanted
             if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
             // every mesh made (and cut) is checked at once, so a problem shows where it happens
-            if (BuilderSettings.instance.checkMeshes) geometry[part.GetInstanceID()] = BakeChecks.Part(part);
-            else geometry.Remove(part.GetInstanceID());
+            if (BuilderSettings.instance.checkMeshes) geometry[Ids.Of(part)] = BakeChecks.Part(part);
+            else geometry.Remove(Ids.Of(part));
             Revision++;
         }
 

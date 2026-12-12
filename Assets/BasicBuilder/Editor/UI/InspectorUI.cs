@@ -275,7 +275,7 @@ namespace BasicBuilder.EditorTools
                 else GUI.Label(r, p.hasMultipleDifferentValues ? "—" : "none", EditorStyles.centeredGreyMiniLabel);
                 if (r.Contains(e.mousePosition)) EditorGUI.DrawRect(new Rect(r.x, r.yMax - 2f, r.width, 2f), Accent);
                 // the preview is made in the background: draw again until it is there
-                if (m != null && AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) EditorApplication.delayCall += UnityEditorInternal.InternalEditorUtility.RepaintAllViews;
+                if (m != null && Ids.PreviewLoading(m)) EditorApplication.delayCall += UnityEditorInternal.InternalEditorUtility.RepaintAllViews;
             }
             GUI.Label(r, new GUIContent("", $"{label}: {(m != null ? m.name : "none")}\n{(string.IsNullOrEmpty(p.tooltip) ? "" : p.tooltip + "\n")}Click to pick, drop a material here, right click to clear."));
             switch (e.type)

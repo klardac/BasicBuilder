@@ -227,7 +227,7 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ visibility (Scene view only)
 
-        static string VisibilityKey(Building b) => "BasicBuilder.LevelVisibility." + b.GetInstanceID();
+        static string VisibilityKey(Building b) => "BasicBuilder.LevelVisibility." + Ids.Of(b);
 
         public static LevelVisibility GetVisibility(Building b) => (LevelVisibility)SessionState.GetInt(VisibilityKey(b), 0);
 
@@ -266,7 +266,7 @@ namespace BasicBuilder.EditorTools
             else SceneVisibilityManager.instance.EnablePicking(l.gameObject, true);
         }
 
-        static string GhostKey(BuildingLevel l) => "BasicBuilder.Ghost." + l.GetInstanceID();
+        static string GhostKey(BuildingLevel l) => "BasicBuilder.Ghost." + Ids.Of(l);
 
         public static bool IsGhost(BuildingLevel l) => SessionState.GetBool(GhostKey(l), false);
 

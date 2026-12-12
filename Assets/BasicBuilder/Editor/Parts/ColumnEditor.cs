@@ -21,11 +21,11 @@ namespace BasicBuilder.EditorTools
         static int selectedRing = -1;
         static ColumnPreset preset = ColumnPreset.Classical;
 
-        static int Selected(Object owner) => owner != null && selectedOwner == owner.GetInstanceID() ? selectedRing : -1;
+        static int Selected(Object owner) => owner != null && selectedOwner == Ids.Of(owner) ? selectedRing : -1;
 
         static void Select(Object owner, int ring)
         {
-            selectedOwner = owner != null ? owner.GetInstanceID() : 0;
+            selectedOwner = owner != null ? Ids.Of(owner) : 0;
             selectedRing = ring;
         }
 

@@ -803,7 +803,7 @@ namespace BasicBuilder.Tests
             o.snapToWall = false;
             o.width = 1f;
             BuilderSystem.Refresh(w, true);
-            Assert.IsTrue(BuilderSystem.OpeningIssues.ContainsKey(o.GetInstanceID()));
+            Assert.IsTrue(BuilderSystem.OpeningIssues.ContainsKey(o));
         }
     
         [Test]

@@ -67,7 +67,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var m in messages) if (!string.IsNullOrEmpty(m)) list.Add(new Problem { part = part, message = m });
             }
             foreach (var o in stage.FindComponentsOfType<BuilderOpening>())
-                if (BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string reason))
+                if (BuilderSystem.OpeningIssues.TryGetValue(o, out string reason))
                     list.Add(new Problem { part = o, message = "Left out: " + reason });
             foreach (var c in stage.FindComponentsOfType<MonoBehaviour>())
             {

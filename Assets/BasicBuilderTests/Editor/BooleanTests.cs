@@ -303,7 +303,7 @@ namespace BasicBuilder.Tests
             var m = MeshOf(w);
             StringAssert.StartsWith("boolean", How(c, w));
             AssertClosed(m);
-            Assert.IsFalse(BuilderSystem.OpeningIssues.ContainsKey(c.GetInstanceID()), "a cutter the grid refuses is not an issue");
+            Assert.IsFalse(BuilderSystem.OpeningIssues.ContainsKey(c), "a cutter the grid refuses is not an issue");
         }
 
         [Test]

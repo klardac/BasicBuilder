@@ -26,7 +26,7 @@ namespace BasicBuilder.EditorTools
                 if (mesh == null) continue;
                 if (WorldBounds(c, mesh).Intersects(world)) r.Add(c);
             }
-            r.Sort((a, b) => a.GetInstanceID().CompareTo(b.GetInstanceID()));
+            r.Sort((a, b) => Ids.Of(a).CompareTo(Ids.Of(b)));
             return r;
         }
 
@@ -62,7 +62,7 @@ namespace BasicBuilder.EditorTools
             {
                 var mesh = Mesh(c);
                 var m = part.worldToLocalMatrix * c.transform.localToWorldMatrix;
-                sb.Append('K').Append(mesh.GetInstanceID()).Append(':').Append(mesh.vertexCount).Append(':').Append((int)c.mode).Append(':');
+                sb.Append('K').Append(Ids.Of(mesh)).Append(':').Append(mesh.vertexCount).Append(':').Append((int)c.mode).Append(':');
                 if (c.revealMaterial != null) sb.Append(c.revealMaterial.name);
                 for (int i = 0; i < 12; i++) sb.Append(',').Append(m[i % 3, i / 3].ToString("R", CultureInfo.InvariantCulture));
                 sb.Append(';');

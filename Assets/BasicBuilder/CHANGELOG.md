@@ -2,6 +2,12 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.22.1] - 2026-12-12
+
+### Fixed
+- Compiles on Unity 6000.6: object ids no longer use `GetInstanceID`, which is an error there
+  (the tools, menus and windows did not load).
+
 ## [2.22.0] - 2026-12-12
 
 ### Added

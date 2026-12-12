@@ -116,7 +116,7 @@ namespace BasicBuilder.EditorTools
                 if (!r.isActiveAndEnabled) continue;
                 var t = r.transform;
                 var pose = (t.position, t.rotation, new Vector3(r.width, r.depth, r.thickness));
-                int id = r.GetInstanceID();
+                int id = Ids.Of(r);
                 // moved or resized since last seen (not by an undo): it gives way now
                 if (!wasUndo && seen.TryGetValue(id, out var was) && was != pose)
                 {

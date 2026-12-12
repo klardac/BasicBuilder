@@ -137,7 +137,7 @@ namespace BasicBuilder.Tests
                     foreach (Component p in b.GetComponentsInChildren(t))
                         Assert.IsEmpty(BuilderSystem.Warnings(p), p.name);
                 foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
-                    Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string why), $"{o.name}: {why}");
+                    Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o, out string why), $"{o.name}: {why}");
                 Assert.AreEqual(1, b.GetComponentsInChildren<BuilderRoof>().Length, "one roof over the top rooms");
                 var stairs = b.GetComponentInChildren<BuilderStairs>();
                 Assert.IsNotNull(stairs);
@@ -181,7 +181,7 @@ namespace BasicBuilder.Tests
                     Assert.IsEmpty(BakeChecks.Part(p).ConvertAll(i => i.ToString()), "its mesh is clean");
                 }
             foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
-                Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string why), $"{o.name}: {why}");
+                Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o, out string why), $"{o.name}: {why}");
             var roof = b.GetComponentInChildren<BuilderRoof>();
             Assert.AreEqual(RoofType.Gable, RoofMesher.Build(new MeshBuilder(), BuilderSystem.Describe(roof)).built);
             foreach (var level in b.GetLevels()) Assert.AreEqual(3, RoomOps.FindRooms(level).Count, level.name + "'s rooms");
