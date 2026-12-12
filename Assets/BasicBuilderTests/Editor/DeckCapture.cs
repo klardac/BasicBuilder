@@ -1063,7 +1063,7 @@ namespace BasicBuilder.Tests
             {
                 sceneEditor = null;
                 SceneOn("room", null, new Vector3(4.7f, 1.6f, 2.2f), Quaternion.Euler(42f, -20f, 0f), 5.4f, null);
-                Backdrop(true);
+                Backdrop(false);
             });
             Add(0.6f, () =>
             {

@@ -194,7 +194,7 @@ namespace BasicBuilder.Tests
             {
                 scene.position = new Rect(10, 40, 1236, 980);
                 foreach (var r in stages["rooms"].GetComponentsInChildren<BuilderRoom>()) r.roof = false;
-                Backdrop(true);
+                Backdrop(false);
                 SceneOn("rooms", "rooms", new Vector3(3.6f, 1.0f, 3f), Quaternion.Euler(50f, -18f, 0f), 5.6f, null);
             });
             Add(2.5f, () => Grab(scene, "scene_rooms"));
@@ -541,7 +541,7 @@ namespace BasicBuilder.Tests
                 Add(0.5f, () =>
                 {
                     scene.position = new Rect(10, 40, 676, 857);
-                    Backdrop(true);
+                    Backdrop(false);
                     SceneOn(st, pt, pv, ro, sz, null);
                     Selection.activeGameObject = ((Component)shown[pt]).gameObject;
                     Overlays((QuickActionsOverlay.Id, new Vector2(330f, 520f)));
@@ -570,7 +570,7 @@ namespace BasicBuilder.Tests
             // painting the gable house's wall
             Add(0.5f, () =>
             {
-                Backdrop(true);
+                Backdrop(false);
                 SceneOn("roofparts", null, new Vector3(3.5f, 1.6f, 0f), Quaternion.Euler(16f, 18f, 0f), 5.2f, null);
                 PaintTool.Current = M("Painted Sage");
                 ToolManager.SetActiveTool<PaintTool>();
