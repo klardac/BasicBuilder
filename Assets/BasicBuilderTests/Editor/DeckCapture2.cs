@@ -369,6 +369,14 @@ namespace BasicBuilder.Tests
                 }
                 Shot("ramps", "ramps", new Vector3(-3.5f, 5.5f, -6.5f), new Vector3(3f, 1.2f, 2f), 42f);
                 Shot("foundation", "foundation", new Vector3(-5f, 3.2f, -9.5f), new Vector3(4f, 0.6f, 3f), 44f);
+                // the masks written right before the shot, whatever ran since the stage was built
+                BuilderSettings.instance.dirtMasks = true;
+                BuilderSettings.instance.dirtHeight = 1.2f;
+                Only("dirt");
+                foreach (var w in stages["dirt"].GetComponentsInChildren<BuilderWall>()) BuilderSystem.Refresh(w, true);
+                foreach (var f in stages["dirt"].GetComponentsInChildren<BuilderFloor>()) BuilderSystem.Refresh(f, true);
+                var walls = stages["dirt"].GetComponentsInChildren<BuilderWall>();
+                Debug.Log($"[Deck] dirt: {walls.Count(w => w.GetComponent<MeshFilter>().sharedMesh.colors32.Length > 0)} of {walls.Length} walls with masks, shader {walls[0].GetComponent<MeshRenderer>().sharedMaterial.shader.name}");
                 Shot("dirt", "dirt", new Vector3(-2.5f, 2.4f, -5.5f), new Vector3(4f, 1.1f, 3.5f), 46f);
             });
             // probes and portals of the rooms, drawn as the Scene view shows them
