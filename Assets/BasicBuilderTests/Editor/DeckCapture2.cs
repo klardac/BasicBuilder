@@ -346,7 +346,7 @@ namespace BasicBuilder.Tests
                 var img = PlanImageOps.Create(g, tex);
                 img.width = 12f;
                 PlanImageOps.Apply(img);
-                img.transform.position = g.transform.TransformPoint(new Vector3(6f, 0.01f, 4.5f));
+                img.transform.position = g.transform.TransformPoint(new Vector3(0f, 0.01f, 0f)); // its bottom left corner on the level's origin, like the walls' plan
                 // the outer walls drawn over it
                 Wall(g, 0.25f, "Red Brick", "Drywall", false, P(0.75f, 0.75f), P(11.25f, 0.75f), P(11.25f, 8.25f));
             }
