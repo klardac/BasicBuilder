@@ -2,6 +2,11 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.20.1] - 2026-12-12
+
+### Fixed
+- The Library window's tab could show its class name: it says Basic Builder Library however it was opened.
+
 ## [2.20.0] - 2026-12-12
 
 ### Added

@@ -233,6 +233,7 @@ namespace BasicBuilder.Tests
             });
             Add(2.5f, () => Grab(scene, "scene_mirror"));
             Add(0.3f, () => { ToolManager.RestorePreviousPersistentTool(); Selection.activeObject = null; Backdrop(false); });
+            EaseShots();
             // a bake, then the history with its backup
             Add(0.5f, () =>
             {
@@ -250,6 +251,102 @@ namespace BasicBuilder.Tests
                 Selection.activeObject = null;
                 if (!hadBackups) AssetDatabase.DeleteAsset(HistoryOps.Root);
             });
+        }
+
+        /// <summary>Shows only these overlays of the Scene view (by id), floating where given.</summary>
+        static void Overlays(params (string id, Vector2 at)[] show)
+        {
+            scene.overlayCanvas.overlaysEnabled = true;
+            var all = (System.Collections.IEnumerable)scene.overlayCanvas.GetType().GetProperty("overlays", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).GetValue(scene.overlayCanvas);
+            foreach (UnityEditor.Overlays.Overlay o in all)
+            {
+                int k = System.Array.FindIndex(show, s => s.id == o.id);
+                o.displayed = k >= 0;
+                if (k < 0) continue;
+                o.collapsed = false;
+                o.Undock();
+                o.floatingPosition = show[k].at;
+            }
+        }
+
+        /// <summary>What makes the tools easier since 2.16: the Quick Actions, the toolbar's settings, painting, repeated openings.</summary>
+        static int repeatWas;
+
+        /// <summary>A tool's panel (drawn at the bottom of the Scene view, this far up) in the inspector's window.</summary>
+        static void Panel(string name, EditorTool tool, float up)
+        {
+            Add(0.3f, () =>
+            {
+                inspector.wide = 440f;
+                inspector.position = new Rect(20, 0, 880, 1080);
+                inspector.Show(() => Call(tool, "DrawPanel", scene));
+                inspector.from = scene.position.height - up;
+            });
+            Add(1f, () => { Grab(inspector, name); inspector.from = 0f; });
+        }
+
+        static void EaseShots()
+        {
+            // the Quick Actions of a wall and of a room
+            foreach (var (stage, part, pivot, rot, size, name) in new[]
+                     {
+                         ("walls", "walls", new Vector3(3.7f, 1.2f, 2.9f), new Vector3(46f, 28f, 0f), 6.2f, "scene_quick_wall"),
+                         ("rooms", "rooms", new Vector3(3.6f, 1.0f, 3f), new Vector3(50f, -18f, 0f), 6.4f, "scene_quick_room"),
+                     })
+            {
+                var (st, pt, pv, ro, sz, nm) = (stage, part, pivot, Quaternion.Euler(rot), size, name);
+                Add(0.5f, () =>
+                {
+                    scene.position = new Rect(10, 40, 676, 857);
+                    Backdrop(true);
+                    SceneOn(st, pt, pv, ro, sz, null);
+                    Selection.activeGameObject = ((Component)shown[pt]).gameObject;
+                    Overlays((QuickActionsOverlay.Id, new Vector2(330f, 520f)));
+                });
+                Add(2.5f, () => Grab(scene, nm));
+            }
+            Add(0.3f, () => { scene.overlayCanvas.overlaysEnabled = false; Selection.activeObject = null; });
+            // the toolbar with icons only, and its settings
+            Add(0.5f, () =>
+            {
+                scene.position = new Rect(10, 40, 1236, 980);
+                Backdrop(false);
+                BuilderSettings.instance.toolbarIconsOnly = true;
+                BuilderSettings.RaiseChanged();
+                SceneOn("cover", null, new Vector3(5.8f, 4.3f, 1.5f), Quaternion.Euler(12f, 26f, 0f), 8.4f, null);
+                Overlays((BuilderOverlay.Id, new Vector2(20f, 880f)));
+            });
+            Add(2f, () => Grab(scene, "scene_toolbar_icons"));
+            Add(0.3f, () =>
+            {
+                scene.overlayCanvas.overlaysEnabled = false;
+                BuilderSettings.instance.toolbarIconsOnly = false;
+                BuilderSettings.RaiseChanged();
+            });
+            PagesOf("win_toolbar", () => inspector.Show(() => ToolbarItems.Settings()), 520f);
+            // painting the gable house's wall
+            Add(0.5f, () =>
+            {
+                Backdrop(true);
+                SceneOn("roofparts", null, new Vector3(3.5f, 1.6f, 0f), Quaternion.Euler(16f, 18f, 0f), 5.2f, null);
+                PaintTool.Current = M("Painted Sage");
+                ToolManager.SetActiveTool<PaintTool>();
+            });
+            Add(2.5f, () => Grab(scene, "scene_paint"));
+            Add(0.3f, () => ToolManager.RestorePreviousPersistentTool());
+            // the Place Openings panel set to fill the wall, over the wall it filled
+            Add(0.5f, () =>
+            {
+                repeatWas = EditorPrefs.GetInt("BasicBuilder.Place.Repeat", 0);
+                EditorPrefs.SetInt("BasicBuilder.Place.Repeat", 2);
+                SceneOn("array", null, new Vector3(18f, 1.6f, 0f), Quaternion.Euler(10f, 0f, 0f), 5.2f, null);
+                ToolManager.SetActiveTool<PlaceOpeningsTool>();
+            });
+            Add(2.5f, () => Grab(scene, "scene_repeat"));
+            // the two tools' panels on their own, for the slides' side
+            Panel("tool_repeat", ScriptableObject.CreateInstance<PlaceOpeningsTool>(), 272f);
+            Add(0.3f, () => { ToolManager.RestorePreviousPersistentTool(); EditorPrefs.SetInt("BasicBuilder.Place.Repeat", repeatWas); Backdrop(false); });
+            Panel("tool_paint", ScriptableObject.CreateInstance<PaintTool>(), 128f);
         }
 
         static void DrawMarks(SceneView v)

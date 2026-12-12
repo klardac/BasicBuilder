@@ -20,6 +20,9 @@ namespace BasicBuilder.EditorTools
         [MenuItem("Tools/Basic Builder/Library/Open Library", false, 45)]
         public static void Open() => GetWindow<LibraryWindow>("Basic Builder Library").minSize = new Vector2(360, 300);
 
+        // its tab says its name however it was opened (not the class's)
+        void OnEnable() => titleContent = new GUIContent("Basic Builder Library");
+
         void OnProjectChange() => Repaint();
 
         void OnGUI()
