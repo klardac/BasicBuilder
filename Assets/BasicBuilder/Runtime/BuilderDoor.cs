@@ -41,6 +41,9 @@ namespace BasicBuilder
         public UnityEvent closed = new UnityEvent();
 
         float angle;
+        [Tooltip("An occlusion portal in the doorway (Building > Add Occlusion Portals): shut while the door is shut, open otherwise.")]
+        public OcclusionPortal portal;
+
         bool open;
         float nextCheck;
 
@@ -80,6 +83,12 @@ namespace BasicBuilder
         }
 
         void Pose()
+        {
+            if (portal != null) portal.open = angle > 0.5f;
+            PoseLeaves();
+        }
+
+        void PoseLeaves()
         {
             for (int i = 0; i < leaves.Length; i++)
                 if (leaves[i] != null) leaves[i].localRotation = Quaternion.Euler(0f, (i < directions.Length ? directions[i] : 1f) * angle, 0f);

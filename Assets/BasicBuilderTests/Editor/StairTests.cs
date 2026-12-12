@@ -241,6 +241,9 @@ namespace BasicBuilder.Tests
             g.height = 3.2f;
             LevelOps.Restack(building);
             var st = StairOps.Create(StairPreset.UShape, g.transform, Vector3.zero);
+            Assert.AreEqual(StairCollider.Ramp, st.colliderMode, "new stairs get a ramp");
+            st.colliderMode = StairCollider.Mesh;
+            BuilderSystem.Refresh(st, true);
             var mesh = st.GetComponent<MeshFilter>().sharedMesh;
             Assert.AreEqual(3.2f, mesh.bounds.max.y, 1e-4f, "floor to floor");
             Assert.AreSame(mesh, st.GetComponent<MeshCollider>().sharedMesh);

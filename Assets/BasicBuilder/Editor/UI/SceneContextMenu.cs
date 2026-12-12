@@ -28,6 +28,7 @@ namespace BasicBuilder.EditorTools
             var go = HandleUtility.PickGameObject(e.mousePosition, false);
             if (go == null) return;
             var ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
+            lastRay = ray;
             var menu = new GenericMenu();
             var wall = go.GetComponentInParent<BuilderWall>();
             var floor = go.GetComponent<BuilderFloor>();
@@ -73,13 +74,18 @@ namespace BasicBuilder.EditorTools
                 menu.AddItem(new GUIContent("Add Water Heater Here"), false, () => Selection.activeGameObject = RoofOps.AddSolar(roof, SolarKind.WaterHeater, at).gameObject);
                 Common(menu, roof);
             }
+            else if (SelectSimilar.PartOf(go) is Component other) Common(menu, other); // columns, stairs, railings...: Select Similar and the rest
             else return;
             menu.ShowAsContext();
             e.Use();
         }
 
+        static Ray lastRay;
+
         static void Common(GenericMenu menu, Component part)
         {
+            menu.AddSeparator("");
+            SelectSimilar.Items(menu, part, SelectSimilar.MaterialAt(part.gameObject, lastRay));
             menu.AddSeparator("");
             var level = part.GetComponentInParent<BuildingLevel>();
             if (level != null) menu.AddItem(new GUIContent($"Select Level ({level.name})"), false, () => Selection.activeGameObject = level.gameObject);

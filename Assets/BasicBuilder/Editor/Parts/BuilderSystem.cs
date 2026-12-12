@@ -495,7 +495,21 @@ namespace BasicBuilder.EditorTools
             foreach (var p in f.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, thick, f.topOffset, (int)collider);
             foreach (var h in holes) { sb.Append('H'); foreach (var n in h.outline) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0); }
-            if (edges != null) foreach (var e in edges.Values) sb.Append(e.low).Append(',').Append(e.high).Append(';');
+            if (edges != null) foreach (var e in edges.Values) sb.Append(e.low).Append(',').Append(e.high).Append(e.outer ? 'o' : '-').Append(';');
+            // a foundation skirt under the ground floor's outer sides
+            var lvl = f.GetComponentInParent<BuildingLevel>();
+            var bld = lvl != null ? lvl.Building : null;
+            float skirt = bld != null && lvl.index == 0 ? bld.foundationDepth : 0f;
+            // the outer sides, also when the edge has a material of its own
+            var outer = skirt > 0f ? edges ?? FloorEdges.Slots(f, f.topOffset - thick, mats, fields) : null;
+            if (outer != null && edges == null) foreach (var e in outer.Values) sb.Append(e.outer ? 'o' : '-');
+            int skirtSlot = -1;
+            if (skirt > 0f && bld.foundationMaterial != null)
+            {
+                skirtSlot = mats.IndexOf(bld.foundationMaterial);
+                if (skirtSlot < 0) { mats.Add(bld.foundationMaterial); fields.Add((bld, "foundationMaterial")); skirtSlot = mats.Count - 1; }
+            }
+            Add(sb, skirt);
             AddCommon(sb, mats.ToArray(), f);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = f.GetComponent<MeshFilter>();
@@ -507,6 +521,17 @@ namespace BasicBuilder.EditorTools
             var outline = PlanOps.ToNodes(f.points, true);
             Shapes.Slab(mb, outline, holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused,
                 edges == null ? null : (a, b) => FloorEdges.At(edges, a, b));
+            if (outer != null)
+                foreach (var e in outer.Values)
+                {
+                    if (!e.outer) continue;
+                    // from the slab's bottom down to the foundation's depth, facing out like the edge
+                    Vector2 d = e.b - e.a;
+                    var n = new Vector3(d.y, 0f, -d.x).normalized;
+                    float top0 = f.topOffset - thick, bottom0 = Mathf.Min(top0 - 0.01f, -skirt);
+                    PlanarFill.Add(mb, new List<Vector3> { new Vector3(e.a.x, bottom0, e.a.y), new Vector3(e.b.x, bottom0, e.b.y), new Vector3(e.b.x, top0, e.b.y), new Vector3(e.a.x, top0, e.a.y) },
+                        n, UvFrame.Planar(n, new Vector3(0f, top0, 0f)), skirtSlot >= 0 ? skirtSlot : e.high);
+                }
             var msgs = new List<string>();
             foreach (int i in refused)
             {
@@ -647,6 +672,35 @@ namespace BasicBuilder.EditorTools
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(st);
             return true;
+        }
+
+        /// <summary>A spiral's collider: an older one takes Give Collider's choice.</summary>
+        static StairCollider SpiralCollider(BuilderSpiralStairs st)
+        {
+            if ((int)st.colliderMode < 0) st.colliderMode = st.generateCollider ? StairCollider.Mesh : StairCollider.None;
+            return st.colliderMode;
+        }
+
+        /// <summary>A helical slope from the column to the stairs' edge, from the floor to the top, its underside too.</summary>
+        static MeshBuilder SpiralRamp(SpiralSpec s)
+        {
+            var mb = new MeshBuilder();
+            int n = Mathf.Max(8, Mathf.CeilToInt(Mathf.Abs(s.turn) / 10f));
+            float sign = s.clockwise ? -1f : 1f;
+            Vector3 P(float r, int i, float lift)
+            {
+                float k = i / (float)n, a = sign * s.turn * k * Mathf.Deg2Rad;
+                return new Vector3(Mathf.Cos(a) * r, s.rise * k + lift, Mathf.Sin(a) * r);
+            }
+            for (int i = 0; i < n; i++)
+                foreach (float lift in new[] { 0f, -0.05f })
+                {
+                    var q = new List<Vector3> { P(s.columnRadius, i, lift), P(s.radius, i, lift), P(s.radius, i + 1, lift), P(s.columnRadius, i + 1, lift) };
+                    var nrm = Vector3.Cross(q[1] - q[0], q[2] - q[0]).normalized;
+                    if (nrm.y > 0f == lift < 0f) { q.Reverse(); nrm = -nrm; } // the top faces up, the underside down
+                    PlanarFill.Add(mb, q, nrm, UvFrame.Planar(nrm, Vector3.zero), 0);
+                }
+            return mb;
         }
 
         // ------------------------------------------------------------------ railings
@@ -1200,7 +1254,7 @@ namespace BasicBuilder.EditorTools
             var mats = new[] { step, col, ThemeOps.Pick(st, "railingMaterial", st.railingMaterial, col) };
             var sb = new StringBuilder("P");
             Add(sb, spec.columnRadius, spec.radius, spec.turn, spec.rise, spec.targetRiser, spec.thickness, spec.railingHeight,
-                spec.clockwise ? 1 : 0, spec.column ? 1 : 0, spec.railing ? 1 : 0, st.generateCollider ? 1 : 0);
+                spec.clockwise ? 1 : 0, spec.column ? 1 : 0, spec.railing ? 1 : 0, st.generateCollider ? 1 : 0, (int)SpiralCollider(st));
             AddCommon(sb, mats, st);
             var booleans = Booleans(st, CutterTargets.OtherParts, sb);
             string sig = Hash128.Compute(sb.ToString()).ToString();
@@ -1208,7 +1262,19 @@ namespace BasicBuilder.EditorTools
             if (!force && UpToDate(mf.sharedMesh, st, sig, st.signature)) return false;
             var mb = new MeshBuilder();
             SpiralMesher.Build(mb, spec);
-            Apply(st, mb, mats, SpiralMesher.SlotCount, st.generateCollider, "Spiral Stairs", Fields(st, "stepMaterial", "columnMaterial", "railingMaterial"), booleans, 0);
+            var mode = SpiralCollider(st);
+            Apply(st, mb, mats, SpiralMesher.SlotCount, mode != StairCollider.None, "Spiral Stairs", Fields(st, "stepMaterial", "columnMaterial", "railingMaterial"), booleans, 0);
+            if (mode == StairCollider.Ramp)
+            {
+                // one smooth slope round the column, in its own mesh
+                var smf = st.GetComponent<MeshFilter>();
+                var smc = st.GetComponent<MeshCollider>();
+                var reuse = smc.sharedMesh != null && smc.sharedMesh != smf.sharedMesh && Owns(smc.sharedMesh, st) ? smc.sharedMesh : null;
+                var ramp = SpiralRamp(spec).ToMesh(MeshPrefix + "Spiral Ramp " + st.name, null, false, reuse);
+                owners[ramp] = st;
+                smc.sharedMesh = null;
+                smc.sharedMesh = ramp;
+            }
             st.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(st);

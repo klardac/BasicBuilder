@@ -20,6 +20,12 @@ namespace BasicBuilder
         [SerializeField, Tooltip("Materials for the whole building: a part uses them wherever it has none of its own.")]
         internal BuildingTheme theme;
 
+        [SerializeField, Min(0f), Tooltip("A foundation skirt round the ground floor's outside, this far down below its floor (m), for uneven ground. 0: none.")]
+        internal float foundationDepth;
+
+        [SerializeField, Tooltip("The foundation skirt's material. Empty: the ground floor's outer wall material.")]
+        internal Material foundationMaterial;
+
         [SerializeField, Tooltip("The level new parts are drawn on.")]
         internal BuildingLevel activeLevel;
 

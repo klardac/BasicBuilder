@@ -15,6 +15,8 @@ namespace BasicBuilder.EditorTools
         {
             public Vector2 a, b;
             public int low, high;
+            /// <summary>On the outer face of a wall standing on the floor (the floor runs under the wall to its outside).</summary>
+            public bool outer;
         }
 
         /// <summary>The material slots of each straight side of the floor's outline (adding the walls' materials to the list).</summary>
@@ -72,7 +74,17 @@ namespace BasicBuilder.EditorTools
                 if ((b - a).sqrMagnitude < 1e-8f) continue;
                 int? low = Face(a, b, below), high = Face(a, b, above);
                 if (low == null && high == null) continue;
-                result[i] = new Edge { a = a, b = b, low = low ?? high.Value, high = high ?? low.Value };
+                // just outside the side: not inside a wall's thickness means the floor runs under the wall to its outside
+                Vector2 d = (b - a).normalized, outside = (a + b) * 0.5f + new Vector2(d.y, -d.x) * 0.05f;
+                bool inWall = above.Any(w =>
+                {
+                    var info = described.TryGetValue(w, out var wi) ? wi : described[w] = BuilderSystem.Describe(w);
+                    if (info.path.PieceCount == 0) return false;
+                    Vector3 l = w.transform.InverseTransformPoint(f.transform.TransformPoint(new Vector3(outside.x, f.topOffset, outside.y)));
+                    float s = info.path.Project(l, info.spec.offset, out float lateral);
+                    return Mathf.Abs(lateral) < w.thickness * 0.5f && (info.path.closed || s > 0f && s < info.path.Length);
+                });
+                result[i] = new Edge { a = a, b = b, low = low ?? high.Value, high = high ?? low.Value, outer = high != null && !inWall };
             }
             return result;
         }

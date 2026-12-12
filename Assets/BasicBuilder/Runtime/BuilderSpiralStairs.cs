@@ -52,6 +52,9 @@ namespace BasicBuilder
         internal Material railingMaterial;
 
         [SerializeField, Tooltip("Give the stairs a collider.")] internal bool generateCollider = true;
+        [SerializeField, Tooltip("Ramp: one smooth slope round the column (characters walk up it). Mesh: the exact steps. None: no collider.")]
+        internal StairCollider colliderMode = (StairCollider)(-1); // -1: an older part, set from Give Collider on its next build
+        void Reset() => colliderMode = StairCollider.Ramp;
 
         [SerializeField, HideInInspector] internal string signature = "";
     }

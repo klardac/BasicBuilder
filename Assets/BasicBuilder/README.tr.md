@@ -1,4 +1,4 @@
-# Basic Builder 2.20.1
+# Basic Builder 2.21.0
 
 *English: [README.md](README.md)*
 
@@ -209,6 +209,11 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   Add Floor, Materials, Reverse, Bake; zemin, açıklık, merdiven, kolon, çatı, oda, ev için kendilerininki). Ayarlardan kapanır.
 - **Toolbar**: Settings > Basic Builder > Toolbar ile düğmeler gösterilir, gizlenir, sıralanır; yalnız ikon da seçilebilir.
 - **Sayılar**: Building inspector'ı tris, quad, collider, materyal ve mesh sayısını canlı gösterir.
+- **Select Similar** (parçaya sağ tık): aynı türdeki bütün parçalar, aynı kattakiler ya da tıklanan yüzün malzemesini
+  kullananlar.
+- **Probe, portal, temel** (Building inspector): Add Reflection Probes her odaya box-projected probe koyar; Add Occlusion
+  Portals her kapı ve pencereye portal koyar (kapınınki kanatla kapanır); Foundation Depth zemin katın dışına aşağı uzayan
+  bir etek ekler (Foundation Material, boşsa dış duvarınki). Yeni merdivenler Ramp collider ile gelir.
 - **History** (`Tools > Basic Builder > History`): bake, ev yeniden kurma, kat silme, Array Apply ve çok objeli Mirror
   sahneyle birlikte listelenir; her birinden önce binanın yedeği alınır (`Assets/Basic Builder Backups`, bina başına son 10;
   Settings > Backups To Keep). **Undo To Here** o işlemi ve sonrasını geri alır; **Restore** yedeği binanın yerine koyar (önce

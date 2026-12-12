@@ -1,4 +1,4 @@
-# Basic Builder 2.20.1
+# Basic Builder 2.21.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -106,6 +106,11 @@ which is installed first if it is not there yet.
   Settings > Quick Actions turns it off.
 - **Toolbar**: Settings > Basic Builder > Toolbar shows, hides and reorders its buttons, and can show icons only.
 - **Counts**: the Building's inspector shows its triangles, quads, colliders, materials and meshes as you build.
+- **Select Similar** (right click a part): every part of its kind, those on its level, or those using the material of
+  the face clicked.
+- **Probes, portals, foundation** (Building inspector): Add Reflection Probes fills each room with a box-projected probe;
+  Add Occlusion Portals puts one in every door and window (a door's shuts with it); Foundation Depth hangs a skirt under
+  the ground floor's outside (Foundation Material, else the outer wall's). New stairs get a Ramp collider.
 - **History** (`Tools > Basic Builder > History`): bakes, house rebuilds, removed levels, applied arrays and mirrors of
   several objects are listed with the scene, each with a backup of its building (a prefab in `Assets/Basic Builder Backups`,
   the newest 10 per building kept; Settings > Backups To Keep). **Undo To Here** undoes an operation and everything after it;

@@ -21,7 +21,18 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.PropertyField(theme, InspectorUI.Tip(theme, "Theme"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultLevelHeight"), InspectorUI.Tip(serializedObject.FindProperty("defaultLevelHeight"), "New Level (m)"));
             EditorGUILayout.PropertyField(serializedObject.FindProperty("defaultSlabThickness"), InspectorUI.Tip(serializedObject.FindProperty("defaultSlabThickness"), "New Slab (m)"));
+            EditorGUILayout.PropertyField(serializedObject.FindProperty("foundationDepth"), InspectorUI.Tip(serializedObject.FindProperty("foundationDepth"), "Foundation Depth (m)"));
+            if (serializedObject.FindProperty("foundationDepth").floatValue > 0f)
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("foundationMaterial"), InspectorUI.Tip(serializedObject.FindProperty("foundationMaterial"), "Foundation Material"));
             if (serializedObject.ApplyModifiedProperties()) BuilderSystem.MarkDirty();
+            if (targets.Length == 1)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(new GUIContent("Add Reflection Probes", "A box-projected reflection probe filling each room (made again on each press).")))
+                        Debug.Log($"[Basic Builder] {ProbeOps.AddReflectionProbes(b)} reflection probe(s) in {b.name}.");
+                    if (GUILayout.Button(new GUIContent("Add Occlusion Portals", "A portal in every door and window; a door's shuts with its leaves (made again on each press).")))
+                        Debug.Log($"[Basic Builder] {ProbeOps.AddOcclusionPortals(b)} occlusion portal(s) in {b.name}.");
+                }
             if (b.theme != null && targets.Length == 1 &&
                 GUILayout.Button(new GUIContent("Use The Theme Everywhere", "Parts keep the materials you gave them by hand. This takes those off wherever the theme has one, so the whole building follows the theme.")) &&
                 EditorUtility.DisplayDialog("Use The Theme Everywhere", $"Take the materials given by hand off every part of {b.name}, wherever the theme has one? Ctrl+Z brings them back.", "Use The Theme", "Cancel"))

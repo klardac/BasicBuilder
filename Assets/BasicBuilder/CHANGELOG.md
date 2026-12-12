@@ -2,6 +2,18 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.21.0] - 2026-12-12
+
+### Added
+- Building: **Add Reflection Probes** (a box-projected probe filling each room) and **Add Occlusion Portals** (every door
+  and window; a door's shuts with its leaves).
+- Building: **Foundation Depth** and **Foundation Material**: a skirt under the ground floor's outside, for uneven ground.
+- **Select Similar** (right click any part): all of its kind, those on its level, or those using the clicked face's material.
+- Spiral stairs: a collider choice, Ramp (one smooth slope), Mesh or None.
+
+### Changed
+- New stairs and spiral stairs get a Ramp collider.
+
 ## [2.20.1] - 2026-12-12
 
 ### Fixed

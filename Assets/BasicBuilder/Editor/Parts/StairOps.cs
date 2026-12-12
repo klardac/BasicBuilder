@@ -144,7 +144,7 @@ namespace BasicBuilder.EditorTools
                 {
                     InspectorUI.Length(serializedObject.FindProperty("targetRiser"), "Preferred Riser", 0.12f, 0.25f);
                     InspectorUI.Length(serializedObject.FindProperty("stepThickness"), "Step Thickness", 0.02f, 0.2f);
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("generateCollider"), InspectorUI.Tip(serializedObject.FindProperty("generateCollider"), "Collider"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("colliderMode"), InspectorUI.Tip(serializedObject.FindProperty("colliderMode"), "Collider"));
                 }
             if (EditorGUI.EndChangeCheck())
             {

@@ -112,7 +112,7 @@ namespace BasicBuilder
         internal Material undersideMaterial;
 
         [SerializeField, Tooltip("Mesh: the exact steps. Ramp: smooth slopes, easier to walk with a character controller.")]
-        internal StairCollider colliderMode = StairCollider.Mesh;
+        internal StairCollider colliderMode = StairCollider.Ramp;
 
         [SerializeField, HideInInspector] internal string signature = "";
 
