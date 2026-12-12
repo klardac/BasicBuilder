@@ -48,6 +48,52 @@ namespace BasicBuilder.EditorTools
             return r;
         }
 
+        /// <summary>
+        /// The same room on the level above (a new level when there is none): its size and its walls' and floor's settings, not
+        /// its openings. A roof it has goes up to it. One undo step.
+        /// </summary>
+        public static BuilderRoom AddAbove(BuilderRoom r)
+        {
+            var level = r.transform.parent != null ? r.transform.parent.GetComponent<BuildingLevel>() : null;
+            var building = level != null ? level.Building : null;
+            if (building == null) return null;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            var levels = building.GetLevels();
+            int at = levels.IndexOf(level);
+            var up = at + 1 < levels.Count ? levels[at + 1] : LevelOps.AddLevel(building, true);
+            var oldRoof = r.transform.Cast<Transform>().Select(c => c.GetComponent<BuilderRoof>()).FirstOrDefault(x => x != null);
+            BuilderRoof keep = null;
+            if (r.roof)
+            {
+                // the roof's settings go up with it
+                if (oldRoof != null) { keep = Object.Instantiate(oldRoof); keep.hideFlags = HideFlags.HideAndDontSave; Undo.DestroyObjectImmediate(oldRoof.gameObject); }
+                Undo.RecordObject(r, "Add Room Above");
+                r.roof = false;
+            }
+            Vector3 centre = up.transform.InverseTransformPoint(r.transform.position);
+            var room = Create(up.transform, new Vector3(centre.x, 0f, centre.z), Quaternion.Inverse(up.transform.rotation) * r.transform.rotation, r.width, r.depth, r.thickness, keep != null || r.roof, r.name);
+            // the walls' and the floor's settings (their shapes are the room's)
+            T First<T>(BuilderRoom x) where T : Component => x.transform.Cast<Transform>().Select(c => c.GetComponent<T>()).FirstOrDefault(c => c != null);
+            var (wFrom, wTo) = (First<BuilderWall>(r), First<BuilderWall>(room));
+            if (wFrom != null && wTo != null) { EditorUtility.CopySerialized(wFrom, wTo); wTo.signature = ""; }
+            var (fFrom, fTo) = (First<BuilderFloor>(r), First<BuilderFloor>(room));
+            if (fFrom != null && fTo != null) { EditorUtility.CopySerialized(fFrom, fTo); fTo.signature = ""; }
+            Update(up.transform);
+            if (keep != null)
+            {
+                var newRoof = First<BuilderRoof>(room) ?? up.GetComponentsInChildren<BuilderRoof>().FirstOrDefault(x => x.transform.parent.GetComponent<BuilderRoom>() != null);
+                if (newRoof != null) { EditorUtility.CopySerialized(keep, newRoof); newRoof.signature = ""; }
+                Object.DestroyImmediate(keep.gameObject);
+                Update(up.transform);
+            }
+            Update(level.transform);
+            BuilderSystem.MarkDirty();
+            Undo.SetCurrentGroupName("Add Room Above");
+            Undo.CollapseUndoOperations(group);
+            return room;
+        }
+
         /// <summary>The rooms under a parent (null: at the scene's top).</summary>
         public static List<BuilderRoom> Rooms(Transform parent)
         {

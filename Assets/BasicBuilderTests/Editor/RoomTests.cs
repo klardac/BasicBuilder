@@ -179,6 +179,25 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void TheSameRoomAbove_TakesTheRoofUp()
+        {
+            var r = Room(1f, 2f, true);
+            var roof = Parts<BuilderRoof>(r).Single();
+            roof.pitch = 42f;
+            Parts<BuilderWall>(r).Single().thickness = 0.2f;
+            var up = RoomLayout.AddAbove(r);
+            Assert.AreEqual(2, b.GetLevels().Count, "a level was added");
+            Assert.AreEqual(b.GetLevels()[1].transform, up.transform.parent);
+            Assert.AreEqual(r.width, up.width); Assert.AreEqual(r.depth, up.depth); Assert.AreEqual(r.thickness, up.thickness);
+            Assert.AreEqual(r.transform.position.x, up.transform.position.x, 1e-4f);
+            Assert.AreEqual(r.transform.position.z, up.transform.position.z, 1e-4f);
+            Assert.IsFalse(r.roof);
+            Assert.IsTrue(up.roof);
+            Assert.AreEqual(0, Parts<BuilderRoof>(r).Count);
+            Assert.AreEqual(42f, Parts<BuilderRoof>(up).Single().pitch, "the roof's settings went up with it");
+        }
+
+        [Test]
         public void RoomsAtAnAngle_DoNotJoin()
         {
             var a = Room(0f, 0f);

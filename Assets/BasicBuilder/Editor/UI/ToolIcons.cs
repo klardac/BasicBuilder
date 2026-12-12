@@ -131,6 +131,7 @@ namespace BasicBuilder.EditorTools
             ["solar"] = L(P(0.06f, 0.22f, 0.34f, 0.8f, 0.94f, 0.8f, 0.66f, 0.22f, 0.06f, 0.22f), P(0.2f, 0.51f, 0.8f, 0.51f), P(0.36f, 0.22f, 0.64f, 0.8f)),
             ["front"] = Join(Into(HouseLines, 0.2f, 0.34f, 0.8f, 1f), TurnArrow(0.5f, 0.22f, 0.3f, 0.11f, 205f, 335f)),
             ["refresh"] = RefreshLines,
+            ["room above"] = Join(L(Box(0.1f, 0.08f, 0.68f, 0.44f), Box(0.1f, 0.5f, 0.68f, 0.86f)), Plus(0.84f, 0.74f)),
             ["combine none"] = L(Box(0.08f, 0.56f, 0.4f, 0.88f), Box(0.6f, 0.56f, 0.92f, 0.88f), Box(0.08f, 0.12f, 0.4f, 0.44f), Box(0.6f, 0.12f, 0.92f, 0.44f)),
             ["combine material"] = L(Box(0.08f, 0.12f, 0.92f, 0.88f), P(0.08f, 0.37f, 0.92f, 0.37f), P(0.08f, 0.63f, 0.92f, 0.63f), Arc(0.25f, 0.75f, 0.06f, 0.06f, 0f, 360f, 8), Arc(0.25f, 0.5f, 0.06f, 0.06f, 0f, 360f, 8), Arc(0.25f, 0.25f, 0.06f, 0.06f, 0f, 360f, 8)),
             ["combine level"] = Join(Slab(0.5f, 0.7f, 0.42f, 0.16f, 0.08f), Slab(0.5f, 0.36f, 0.42f, 0.16f, 0.08f)),

@@ -234,6 +234,8 @@ namespace BasicBuilder.EditorTools
                         foreach (var x in rm) x.roof = on;
                         BuilderSystem.MarkDirty();
                     }));
+                    list.Add(new QuickAction("Room Above", "room above", "The same room on the level above (a new level if there is none); a roof goes up to it.",
+                        () => Select(rm.Select(x => (Component)RoomLayout.AddAbove(x)).ToList()), rm.All(x => x.GetComponentInParent<Building>() != null)));
                     list.Add(new QuickAction("Add Opening", "add opening", "Click on the room's walls to add windows and doors.", PlaceOpeningsTool.Activate));
                     list.Add(new QuickAction("Mirror", "mirror", "Mirror or mirror-copy the room.", MirrorArrayTool.Activate));
                     list.Add(BakeAction(sel));

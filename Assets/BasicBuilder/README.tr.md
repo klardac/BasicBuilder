@@ -1,4 +1,4 @@
-# Basic Builder 2.19.1
+# Basic Builder 2.20.0
 
 *English: [README.md](README.md)*
 
@@ -228,7 +228,7 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 - **Room:** iki karşı köşeye tıkla: duvarları (köşelerin içinde), zemini ve istersen çatısı alt nesnesi olan bir **Room**.
   Boyutu inspector'da ya da küplerle, taşıma zeminin ortasındaki mavi kareyle (başka odaların duvarına ve ızgaraya yapışır;
   Ctrl: serbest). Önce taşınmış ya da yapılmış bir odaya değince ikisi tek duvarı paylaşır; üst üste gelince yeninin eskinin
-  içinde kalan kısmı (zemini de) kesilir. Kesilen duvardaki açıklıklar saklanır, oda çıkınca geri gelir. Üst katın odalarının dışına taşan oda, taşan
+  içinde kalan kısmı (zemini de) kesilir. Kesilen duvardaki açıklıklar saklanır, oda çıkınca geri gelir. **Room Above** aynı odayı üst kata koyar. Üst katın odalarının dışına taşan oda, taşan
   kısmında tek eğimli bir çatı alır. Ortak duvarın iki
   yüzü de iç malzemeyi alır. Çatılı ve birbirine değen odalar tek çatıyı paylaşır (L, T...). Odalar yalnız kenarları
   paralelse birleşir.

@@ -39,6 +39,8 @@ namespace BasicBuilder.EditorTools
                 if (r0.hidden.Count > 0)
                     EditorGUILayout.HelpBox($"{r0.hidden.Count} opening(s) on walls cut away by another room are kept hidden: they come back when the room moves out.", MessageType.None);
             }
+            if (targets.Length == 1 && GUILayout.Button(new GUIContent("Add The Same Room Above", "The same room on the level above (a new level if there is none), with its walls' and floor's settings; a roof goes up to it.")))
+                Selection.activeGameObject = RoomLayout.AddAbove(r0)?.gameObject;
             EditorGUILayout.HelpBox("Where the room meets a room moved or made before it, it shares that room's wall; what lies inside that room is cut away. " +
                                     "Its walls, floor and roof follow the room: edit their materials and openings on them, their shape here.", MessageType.None);
         }

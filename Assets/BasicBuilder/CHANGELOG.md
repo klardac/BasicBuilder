@@ -2,6 +2,12 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.20.0] - 2026-12-12
+
+### Added
+- **Room Above** (Quick Actions, room inspector): the same room on the level above (a new level if there is none), with
+  its walls' and floor's settings; a roof it has goes up to it.
+
 ## [2.19.1] - 2026-12-12
 
 ### Fixed
