@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -179,17 +180,28 @@ namespace BasicBuilder.EditorTools
         /// A slab's edges. Straight ones are mapped like the slab's top (in plan, from the same origin), from the top down, so
         /// tiles run on over the edge; an outline with rounded corners is mapped round it.
         /// </summary>
-        static void Edges(MeshBuilder mb, List<Node2> loop, float bottom, float top, int submesh)
+        static void Edges(MeshBuilder mb, List<Node2> loop, float bottom, float top, int submesh, System.Func<Vector2, Vector2, (int low, int high)> slots = null)
         {
-            if (loop.Exists(n => !n.hard)) { Sides(mb, loop, bottom, top, submesh); return; }
+            // round corners are mapped round them; points that only split a straight side (a hole grid's) are not round
+            bool Bends(int i)
+            {
+                Vector2 p = loop[(i + loop.Count - 1) % loop.Count].p, q = loop[(i + 1) % loop.Count].p, c = loop[i].p;
+                return Mathf.Abs(Polyline.Cross((c - p).normalized, (q - c).normalized)) > 1e-3f;
+            }
+            if (Enumerable.Range(0, loop.Count).Any(i => !loop[i].hard && Bends(i))) { Sides(mb, loop, bottom, top, submesh); return; }
             for (int i = 0; i < loop.Count; i++)
             {
                 Vector2 a = loop[i].p, b = loop[(i + 1) % loop.Count].p, d = b - a;
                 if (d.sqrMagnitude < 1e-10f) continue;
                 // right of travel: out of the slab round its outline, into the void round a hole (run clockwise)
                 var n = new Vector3(d.y, 0f, -d.x).normalized;
-                PlanarFill.Add(mb, new List<Vector3> { new Vector3(a.x, bottom, a.y), new Vector3(b.x, bottom, b.y), new Vector3(b.x, top, b.y), new Vector3(a.x, top, a.y) },
-                    n, UvFrame.Planar(n, new Vector3(0f, top, 0f)), submesh);
+                var uv = UvFrame.Planar(n, new Vector3(0f, top, 0f));
+                var (low, high) = slots != null ? slots(a, b) : (submesh, submesh);
+                // an edge between two walls of different materials: the lower half takes the one below, the upper the one above
+                float mid = low == high ? top : (bottom + top) * 0.5f;
+                PlanarFill.Add(mb, new List<Vector3> { new Vector3(a.x, bottom, a.y), new Vector3(b.x, bottom, b.y), new Vector3(b.x, mid, b.y), new Vector3(a.x, mid, a.y) }, n, uv, low);
+                if (mid < top)
+                    PlanarFill.Add(mb, new List<Vector3> { new Vector3(a.x, mid, a.y), new Vector3(b.x, mid, b.y), new Vector3(b.x, top, b.y), new Vector3(a.x, top, a.y) }, n, uv, high);
             }
         }
 
@@ -198,7 +210,7 @@ namespace BasicBuilder.EditorTools
         /// overlap an earlier hole are skipped; their indices are returned in <paramref name="refused"/>.
         /// </summary>
         public static void Slab(MeshBuilder mb, IReadOnlyList<Node2> outline, IReadOnlyList<List<Node2>> holes, float bottom, float top,
-            int sideSubmesh, int topSubmesh, int bottomSubmesh, List<int> refused = null)
+            int sideSubmesh, int topSubmesh, int bottomSubmesh, List<int> refused = null, System.Func<Vector2, Vector2, (int low, int high)> outerSlots = null)
         {
             var loop = StartAtHardNode(Polyline.EnsureCounterClockwise(new List<Node2>(outline)));
             var kept = new List<List<Node2>>();
@@ -212,7 +224,7 @@ namespace BasicBuilder.EditorTools
             }
             // holes laid out like a wall's openings (rings of quads, rectangles around them) where they can be
             bool grid = SlabGrid.TryBuild(loop, kept, out var gridLoop, out var faces) && Sealed(faces, gridLoop, kept);
-            Edges(mb, grid ? gridLoop : loop, bottom, top, sideSubmesh);
+            Edges(mb, grid ? gridLoop : loop, bottom, top, sideSubmesh, outerSlots);
             var holeTop = new List<IReadOnlyList<Vector3>>();
             var holeBottom = new List<IReadOnlyList<Vector3>>();
             foreach (var h in kept)

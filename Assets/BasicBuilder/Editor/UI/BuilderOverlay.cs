@@ -49,6 +49,52 @@ namespace BasicBuilder.EditorTools
         protected abstract void Run();
     }
 
+    /// <summary>Railings, columns, stairs and roofs in one menu.</summary>
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class PartsMenu : EditorToolbarDropdown
+    {
+        public const string Id = BuilderOverlay.Id + "/parts";
+
+        public PartsMenu()
+        {
+            text = ToolbarItems.Text(Id, "Parts");
+            icon = ToolbarItems.Icon(Id);
+            tooltip = "Railings, columns, stairs and roofs.";
+            clicked += () =>
+            {
+                var m = new GenericMenu();
+                m.AddItem(new GUIContent("Railing"), false, () => DrawTool.Activate(DrawTool.Mode.Railing));
+                m.AddItem(new GUIContent("Columns"), false, PlaceColumnsTool.Activate);
+                AddStairs.Items(m, "Stairs/");
+                m.AddItem(new GUIContent("Roof"), false, AddRoof.Place);
+                m.ShowAsContext();
+            };
+        }
+    }
+
+    /// <summary>What the Scene view shows (walls' lengths, rooms' names and areas) and the measuring tool, in one menu.</summary>
+    [EditorToolbarElement(Id, typeof(SceneView))]
+    sealed class DetailsMenu : EditorToolbarDropdown
+    {
+        public const string Id = BuilderOverlay.Id + "/details";
+
+        public DetailsMenu()
+        {
+            text = ToolbarItems.Text(Id, "Details");
+            icon = ToolbarItems.Icon(Id);
+            tooltip = "Show the walls' lengths and the rooms' areas; measure.";
+            clicked += () =>
+            {
+                var m = new GenericMenu();
+                m.AddItem(new GUIContent("Lengths"), LengthLabels.Show, () => { LengthLabels.Show = !LengthLabels.Show; SceneView.RepaintAll(); });
+                m.AddItem(new GUIContent("Rooms"), RoomLabels.Show, () => { RoomLabels.Show = !RoomLabels.Show; SceneView.RepaintAll(); });
+                m.AddSeparator("");
+                m.AddItem(new GUIContent("Measure"), false, MeasureTool.Activate);
+                m.ShowAsContext();
+            };
+        }
+    }
+
     [EditorToolbarElement(Id, typeof(SceneView))]
     sealed class MirrorArray : BuilderButton
     {
@@ -164,14 +210,20 @@ namespace BasicBuilder.EditorTools
             clicked += () =>
             {
                 var menu = new GenericMenu();
-                foreach (StairPreset p in System.Enum.GetValues(typeof(StairPreset)))
-                {
-                    var pp = p;
-                    menu.AddItem(new GUIContent(ObjectNames.NicifyVariableName(p.ToString())), false, () => Select(StairOps.Create(pp, Parent(out var c), c).gameObject));
-                }
-                menu.AddItem(new GUIContent("Spiral"), false, () => Select(StairOps.CreateSpiral(Parent(out var c), c).gameObject));
+                Items(menu, "");
                 menu.ShowAsContext();
             };
+        }
+
+        /// <summary>The kinds of stairs, as menu items (under a path).</summary>
+        internal static void Items(GenericMenu menu, string path)
+        {
+            foreach (StairPreset p in System.Enum.GetValues(typeof(StairPreset)))
+            {
+                var pp = p;
+                menu.AddItem(new GUIContent(path + ObjectNames.NicifyVariableName(p.ToString())), false, () => Select(StairOps.Create(pp, Parent(out var c), c).gameObject));
+            }
+            menu.AddItem(new GUIContent(path + "Spiral"), false, () => Select(StairOps.CreateSpiral(Parent(out var c), c).gameObject));
         }
 
         internal static Transform Parent(out Vector3 local)
@@ -193,7 +245,9 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/roof";
         public AddRoof() : base("Roof", null, "A roof on the selected closed wall (or a 6 x 4 m roof at the view's centre).") { }
-        protected override void Run()
+        protected override void Run() => Place();
+
+        internal static void Place()
         {
             var w = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponent<BuilderWall>() : null;
             if (w != null && w.closed) { Selection.activeGameObject = RoofOps.OnWall(w).gameObject; return; }

@@ -114,6 +114,23 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Bakes every Basic Builder part under the roots. Returns how many were baked.</summary>
+        /// <summary>How many objects a bake would leave, merging this way (worked out without merging).</summary>
+        internal static int EstimateObjects(List<Component> parts, CombineMode mode, int objects)
+        {
+            switch (mode)
+            {
+                case CombineMode.ByMaterial:
+                    return parts.Select(p => (p.GetComponentInParent<Building>(), p.GetComponent<MeshRenderer>()))
+                        .Where(x => x.Item2 != null).SelectMany(x => x.Item2.sharedMaterials.Where(m => m != null).Select(m => (x.Item1, m))).Distinct().Count();
+                case CombineMode.ByLevel:
+                    return parts.Where(p => p.GetComponent<MeshRenderer>() != null).Select(p => (Object)p.GetComponentInParent<BuildingLevel>() ?? p).Distinct().Count();
+                case CombineMode.ByRoom:
+                    return parts.Select(p => p.GetComponentInParent<BuildingLevel>()).Where(l => l != null).Distinct().Sum(l => RoomOps.FindRooms(l).Count + 1)
+                           + parts.Count(p => p.GetComponentInParent<BuildingLevel>() == null && p.GetComponent<MeshRenderer>() != null);
+                default: return objects;
+            }
+        }
+
         public static int Bake(GameObject[] roots) => Bake(roots, new BakeOptions()).parts;
 
         public static BakeReport Bake(GameObject[] roots, BakeOptions opt)
@@ -268,7 +285,7 @@ namespace BasicBuilder.EditorTools
     {
         const string P = "BasicBuilder.Bake.";
 
-        public static void Open() => GetWindow<BakeWindow>(true, "Basic Builder Bake").minSize = new Vector2(360, 260);
+        public static void Open() => GetWindow<BakeWindow>(true, "Basic Builder Bake").minSize = new Vector2(560, 560);
 
         static BakeOptions Load() => new BakeOptions
         {
@@ -290,28 +307,143 @@ namespace BasicBuilder.EditorTools
 
         void OnSelectionChange() => Repaint();
 
+        bool wholeBuilding;
+        Vector2 scroll;
+        static GUIStyle card, cardTitle, big;
+        // what the summary was worked out for: worked out again when the meshes, the target or the merge change
+        (int revision, string target, CombineMode combine) summaryKey;
+        string[,] summary;
+        string checks;
+
+        static readonly (CombineMode mode, string icon, string label, string tip)[] Modes =
+        {
+            (CombineMode.None, "combine none", "Separate", "Every part stays its own object: easiest to change by hand later."),
+            (CombineMode.ByMaterial, "combine material", "By Material", "One object per material and building: the fewest draw calls."),
+            (CombineMode.ByLevel, "combine level", "By Level", "One object per level, a submesh per material: a floor can be hidden or swapped."),
+            (CombineMode.ByRoom, "combine room", "By Room", "One object per room and one for the level's walls: good for occlusion culling."),
+        };
+
         void OnGUI()
         {
             var o = Load();
-            EditorGUILayout.LabelField("Baked parts keep their mesh and lose their Basic Builder settings. Ctrl+Z undoes it; a backup of the building is kept (History).", EditorStyles.wordWrappedMiniLabel);
-            EditorGUILayout.Space();
-            o.markStatic = EditorGUILayout.Toggle(new GUIContent("Mark Static", "Batching, lightmaps, occlusion and reflection probes."), o.markStatic);
-            o.combine = (CombineMode)EditorGUILayout.EnumPopup(new GUIContent("Combine", "Merge the baked parts: one object per material, per level or per room. None: every part stays its own object."), o.combine);
-            o.removeHiddenFaces = EditorGUILayout.Toggle(new GUIContent("Remove Hidden Faces",
-                "Drop the faces pressed against another part: a wall's bottom on a floor, the ends of walls in a joint, a slab's underside on a wall's top. Fewer triangles, nothing visible changes."), o.removeHiddenFaces);
-            o.saveAssets = EditorGUILayout.Toggle(new GUIContent("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes."), o.saveAssets);
-            using (new EditorGUI.DisabledScope(!o.saveAssets))
-                o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "Project folder the baked meshes are saved to."), o.assetFolder);
+            card ??= new GUIStyle(EditorStyles.helpBox) { padding = new RectOffset(10, 10, 8, 8), margin = new RectOffset(8, 8, 4, 4) };
+            cardTitle ??= new GUIStyle(EditorStyles.boldLabel) { fontSize = 13 };
+            big ??= new GUIStyle(GUI.skin.button) { fontSize = 14, fontStyle = FontStyle.Bold, fixedHeight = 38f };
+            var b = LevelOps.FindBuilding();
+            var selection = Selection.gameObjects;
+            int selected = BakeOps.Collect(selection).Count;
+            int inBuilding = b != null ? BakeOps.Collect(new[] { b.gameObject }).Count : 0;
+            if (selected == 0) wholeBuilding = true;
+            var roots = wholeBuilding && b != null ? new[] { b.gameObject } : selection;
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+
+            InspectorUI.Header("Bake", "Parts keep their meshes and lose their Basic Builder settings. Ctrl+Z undoes it; a backup is kept.", null, "Bake");
+
+            // what is baked
+            using (new EditorGUILayout.VerticalScope(card))
+            {
+                GUILayout.Label("What", cardTitle);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    using (new EditorGUI.DisabledScope(selected == 0))
+                        if (GUILayout.Toggle(!wholeBuilding, $"The selection ({selected} parts)", EditorStyles.miniButtonLeft, GUILayout.Height(24f))) wholeBuilding = false;
+                    using (new EditorGUI.DisabledScope(inBuilding == 0))
+                        if (GUILayout.Toggle(wholeBuilding, b != null ? $"{b.name} ({inBuilding} parts)" : "No building", EditorStyles.miniButtonRight, GUILayout.Height(24f))) wholeBuilding = true;
+                }
+            }
+
+            // how it is merged: four cards with a picture each
+            using (new EditorGUILayout.VerticalScope(card))
+            {
+                GUILayout.Label("Merge", cardTitle);
+                using (new EditorGUILayout.HorizontalScope())
+                    foreach (var m in Modes)
+                    {
+                        bool on = o.combine == m.mode;
+                        var r = GUILayoutUtility.GetRect(new GUIContent(m.label), EditorStyles.miniButton, GUILayout.Height(70f), GUILayout.MinWidth(90f));
+                        if (GUI.Toggle(r, on, new GUIContent("", m.tip), EditorStyles.miniButton) && !on) o.combine = m.mode;
+                        var tex = ToolIcons.Get(m.icon);
+                        if (tex != null) GUI.DrawTexture(new Rect(r.center.x - 16f, r.y + 8f, 32f, 32f), tex, ScaleMode.ScaleToFit, true, 0f, on ? InspectorUI.Accent : Color.white, 0f, 0f);
+                        GUI.Label(new Rect(r.x, r.yMax - 22f, r.width, 18f), m.label, EditorStyles.centeredGreyMiniLabel);
+                    }
+                GUILayout.Label(Modes.First(m => m.mode == o.combine).tip, EditorStyles.wordWrappedMiniLabel);
+            }
+
+            // the rest
+            using (new EditorGUILayout.VerticalScope(card))
+            {
+                GUILayout.Label("Options", cardTitle);
+                o.markStatic = Option("Mark Static", "Batching, lightmaps, occlusion culling and reflection probes.", o.markStatic);
+                o.removeHiddenFaces = Option("Remove Hidden Faces", "Drop faces pressed against another part (a wall's bottom on a floor, ends in a joint): fewer triangles, nothing visible changes.", o.removeHiddenFaces);
+                o.saveAssets = Option("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes.", o.saveAssets);
+                if (o.saveAssets) o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "The project folder the meshes are saved to."), o.assetFolder);
+            }
             Store(o);
 
-            EditorGUILayout.Space();
-            int selected = BakeOps.Collect(Selection.gameObjects).Count;
-            var b = LevelOps.FindBuilding();
-            int inBuilding = b != null ? BakeOps.Collect(new[] { b.gameObject }).Count : 0;
-            using (new EditorGUI.DisabledScope(selected == 0))
-                if (GUILayout.Button($"Bake Selection ({selected} part(s))")) Run(Selection.gameObjects, o);
-            using (new EditorGUI.DisabledScope(inBuilding == 0))
-                if (GUILayout.Button(b != null ? $"Bake {b.name} ({inBuilding} part(s))" : "Bake Building")) Run(new[] { b.gameObject }, o);
+            // now and after
+            using (new EditorGUILayout.VerticalScope(card))
+            {
+                GUILayout.Label("Before and after", cardTitle);
+                Summarise(roots, o);
+                if (summary != null)
+                    for (int row = 0; row < summary.GetLength(0); row++)
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            var style = row == 0 ? EditorStyles.miniBoldLabel : EditorStyles.label;
+                            GUILayout.Label(summary[row, 0], style, GUILayout.Width(110f));
+                            GUILayout.Label(summary[row, 1], style, GUILayout.Width(90f));
+                            GUILayout.Label(summary[row, 2], style, GUILayout.Width(90f));
+                        }
+                if (checks != null) EditorGUILayout.HelpBox(checks, checks.StartsWith("No") ? MessageType.Info : MessageType.Warning);
+            }
+
+            GUILayout.Space(6f);
+            using (new EditorGUI.DisabledScope(roots.Length == 0 || BakeOps.Collect(roots).Count == 0))
+            {
+                var c = GUI.backgroundColor;
+                GUI.backgroundColor = new Color(1f, 0.62f, 0.3f);
+                if (GUILayout.Button(wholeBuilding && b != null ? $"Bake {b.name}" : "Bake The Selection", big)) Run(roots, o);
+                GUI.backgroundColor = c;
+            }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("Ctrl+Z undoes a bake; a backup of the building is saved first.", EditorStyles.miniLabel);
+                if (GUILayout.Button("History", EditorStyles.miniButton, GUILayout.Width(70f))) HistoryWindow.Open();
+            }
+            EditorGUILayout.EndScrollView();
+        }
+
+        static bool Option(string label, string tip, bool value)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                value = EditorGUILayout.ToggleLeft(new GUIContent(label, tip), value, EditorStyles.boldLabel, GUILayout.Width(170f));
+                GUILayout.Label(tip, EditorStyles.wordWrappedMiniLabel);
+            }
+            return value;
+        }
+
+        /// <summary>The counts now and (estimated) after the bake, and the mesh checks' verdict.</summary>
+        void Summarise(GameObject[] roots, BakeOptions o)
+        {
+            string target = string.Join(",", roots.Where(r => r != null).Select(r => r.GetInstanceID()));
+            var key = (BuilderSystem.Revision, target, o.combine);
+            if (summary != null && key == summaryKey) return;
+            summaryKey = key;
+            var parts = BakeOps.Collect(roots);
+            var now = MeshStats.Of(parts, out int objects);
+            int after = BakeOps.EstimateObjects(parts, o.combine, objects);
+            string tris = o.removeHiddenFaces ? $"~{now.tris:N0}" : $"{now.tris:N0}";
+            summary = new[,]
+            {
+                { "", "Now", "After" },
+                { "Objects", $"{objects:N0}", $"{after:N0}" },
+                { "Triangles", $"{now.tris:N0}", o.removeHiddenFaces ? $"under {now.tris:N0}" : tris },
+                { "Materials", $"{now.materials}", $"{now.materials}" },
+                { "Colliders", $"{now.colliders:N0}", $"{now.colliders:N0}" },
+            };
+            var issues = BakeChecks.Run(parts);
+            checks = issues.Count == 0 ? "No mesh problems: ready to bake." : $"{issues.Count} mesh problem(s): see Tools > Basic Builder > Problems.";
         }
 
         static void Run(GameObject[] roots, BakeOptions o)

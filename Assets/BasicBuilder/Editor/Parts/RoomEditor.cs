@@ -8,6 +8,10 @@ namespace BasicBuilder.EditorTools
     {
         internal static readonly Color MoveColor = new Color(0.25f, 0.55f, 1f, 1f);
 
+        // Unity's own move gizmo sits on the blue square and moves the room up and down: hidden while a room is selected
+        void OnEnable() => Tools.hidden = true;
+        void OnDisable() => Tools.hidden = false;
+
         public override void OnInspectorGUI()
         {
             var r0 = (BuilderRoom)target;

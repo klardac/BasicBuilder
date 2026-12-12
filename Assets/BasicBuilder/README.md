@@ -1,4 +1,4 @@
-# Basic Builder 2.17.0
+# Basic Builder 2.18.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -96,6 +96,11 @@ which is installed first if it is not there yet.
 
 - **Draw:** `Draw Walls` / `Draw Floor`. Clicking the first corner or pressing Enter finishes; Backspace removes the last corner,
   Esc cancels, a right click finishes and leaves the tool.
+- **Paint** (press I in the Scene view): the first click takes the material of the face under the mouse, every click after
+  paints a face with it; Ctrl + click takes another, Shift + click paints the inside of the room's walls. I or Esc leaves.
+- **Dirt masks** (Settings > Dirt Masks): walls, floors, columns and stairs get vertex colours, red near the bottom (Dirt
+  Height) and green in corners and along floor edges (Corner Width). The sample shader `Basic Builder/Lit Dirt` (and its
+  material in Runtime/Shaders) darkens them; use it on your own materials.
 - **Quick Actions**: select a part and a small bar at the Scene view's right offers what fits it (a wall: Add Opening, Add
   Moulding, Add Floor, Materials, Reverse, Bake; a floor, an opening, stairs, a column, a roof, a room, a house: theirs).
   Settings > Quick Actions turns it off.

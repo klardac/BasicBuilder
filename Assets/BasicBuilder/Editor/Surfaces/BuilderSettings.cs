@@ -96,6 +96,15 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Automatic backups kept per building (Assets/Basic Builder Backups); checkpoints are never thrown away."), Min(1)]
         public int backupsToKeep = 10;
 
+        [Tooltip("Write dirt and corner masks into the vertex colours of walls, floors, columns and stairs (red: near the bottom, green: in corners and along floor edges), for a shader such as Basic Builder/Lit Dirt.")]
+        public bool dirtMasks;
+
+        [Tooltip("How high the dirt reaches up a wall, a column or stairs (m)."), Min(0.01f)]
+        public float dirtHeight = 0.6f;
+
+        [Tooltip("How far from a corner (or a floor's edge) the corner shade reaches (m)."), Min(0.01f)]
+        public float cornerWidth = 0.4f;
+
         [Tooltip("A bar of buttons for what is selected, at the Scene view's right.")]
         public bool quickActions = true;
 
@@ -107,6 +116,9 @@ namespace BasicBuilder.EditorTools
 
         [Tooltip("The toolbar's buttons that are hidden.")]
         public List<string> toolbarHidden = new List<string>();
+
+        [Tooltip("Buttons the Parts and Details menus hold, shown on the toolbar too.")]
+        public List<string> toolbarShown = new List<string>();
 
         // no longer shown: each wall, floor, column and railing has its own Collider choice; read once to carry
         // older parts over
@@ -170,6 +182,14 @@ namespace BasicBuilder.EditorTools
                     Field("checkMeshes", "Check Meshes");
                     Field("backupsToKeep", "Backups To Keep");
                     Field("quickActions", "Quick Actions");
+                    Field("dirtMasks", "Dirt Masks (vertex colours)");
+                    if (s.dirtMasks)
+                    {
+                        EditorGUI.indentLevel++;
+                        Field("dirtHeight", "Dirt Height (m)");
+                        Field("cornerWidth", "Corner Width (m)");
+                        EditorGUI.indentLevel--;
+                    }
                     Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();

@@ -139,7 +139,22 @@ namespace BasicBuilder.Tests
                 foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
                     Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o.GetInstanceID(), out string why), $"{o.name}: {why}");
                 Assert.AreEqual(1, b.GetComponentsInChildren<BuilderRoof>().Length, "one roof over the top rooms");
-                Assert.IsNotNull(b.GetComponentInChildren<BuilderStairs>());
+                var stairs = b.GetComponentInChildren<BuilderStairs>();
+                Assert.IsNotNull(stairs);
+                // the bottom step can be reached: there is room in front of it
+                Vector3 before = stairs.transform.position - stairs.transform.forward * 0.8f;
+                Assert.Less(Mathf.Abs(before.x - 50f), 5.3f, "room in front of the bottom step");
+                Assert.Less(Mathf.Abs(before.z), 4.3f, "room in front of the bottom step");
+                // the upper floor's edges go on with the walls round them, not a band of their own
+                foreach (var f in b.GetLevels()[1].GetComponentsInChildren<BuilderFloor>())
+                {
+                    var mesh = f.GetComponent<MeshFilter>().sharedMesh;
+                    var all = f.GetComponent<MeshRenderer>().sharedMaterials;
+                    var used = Enumerable.Range(0, Mathf.Min(all.Length, mesh.subMeshCount)).Where(i => mesh.GetTriangles(i).Length > 0).Select(i => all[i]).ToList();
+                    CollectionAssert.Contains(used, theme.wallOutside, f.transform.parent.name);
+                    if (FloorHoles.Collect(f, 0.2f).Count == 0) // a stairwell's sides keep the floor's own edge
+                        CollectionAssert.DoesNotContain(used, theme.floorEdge, f.name);
+                }
                 Assert.IsTrue(b.GetComponentsInChildren<BuilderRailing>().Any(r => r.name == "Stairwell Railing"));
                 Assert.Less(b.GetComponentsInChildren<BuilderOpening>().Single(o => o.name == "Oak Front Door").transform.position.z, -4f);
                 Assert.IsFalse(HouseOps.Edited(h));

@@ -1,4 +1,4 @@
-# Basic Builder 2.17.0
+# Basic Builder 2.18.0
 
 *English: [README.md](README.md)*
 
@@ -200,6 +200,11 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   görünüşü, çatının kesiti, kolonun profili, merdivenin yandan görünüşü küçük çizimlerle. Katlar tablo halinde.
 - **Sağ tık menüsü (Scene view):** duvarda buraya pencere/kapı/niş ekle, köşe ekle/sil, duvarı burada böl (ya da
   döngüyü aç); zeminde buraya delik ekle, kenar boyunca korkuluk; katı seç, bake.
+- **Paint** (Scene view'da I): ilk tık yüzeyin materyalini alır, sonraki tıklar o materyalle boyar; Ctrl + tık yenisini alır,
+  Shift + tık odanın duvarlarının iç yüzünü boyar. I ya da Esc çıkar.
+- **Kir maskeleri** (Settings > Dirt Masks): duvar, zemin, kolon ve merdivenlere vertex color yazılır; kırmızı dipte (Dirt
+  Height), yeşil köşelerde ve zemin kenarlarında (Corner Width). Örnek `Basic Builder/Lit Dirt` shader'ı (Runtime/Shaders
+  içindeki materyaliyle) bunları koyulaştırır.
 - **Quick Actions**: bir parça seçince Scene view'ın sağında ona uyan düğmeler çıkar (duvar: Add Opening, Add Moulding,
   Add Floor, Materials, Reverse, Bake; zemin, açıklık, merdiven, kolon, çatı, oda, ev için kendilerininki). Ayarlardan kapanır.
 - **Toolbar**: Settings > Basic Builder > Toolbar ile düğmeler gösterilir, gizlenir, sıralanır; yalnız ikon da seçilebilir.

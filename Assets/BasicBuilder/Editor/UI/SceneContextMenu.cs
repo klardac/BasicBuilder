@@ -24,7 +24,7 @@ namespace BasicBuilder.EditorTools
             var e = Event.current;
             if (e.type != EventType.ContextClick) return;
             var tool = ToolManager.activeToolType;
-            if (tool == typeof(DrawTool) || tool == typeof(PlaceOpeningsTool) || tool == typeof(PlaceColumnsTool) || tool == typeof(MirrorArrayTool)) return;
+            if (tool == typeof(DrawTool) || tool == typeof(PlaceOpeningsTool) || tool == typeof(PlaceColumnsTool) || tool == typeof(MirrorArrayTool) || tool == typeof(PaintTool)) return;
             var go = HandleUtility.PickGameObject(e.mousePosition, false);
             if (go == null) return;
             var ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);

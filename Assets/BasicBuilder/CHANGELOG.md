@@ -2,6 +2,28 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.18.0] - 2026-12-12
+
+### Added
+- **Paint mode** (I): the first click takes a face's material, the next ones paint faces with it; Ctrl + click takes
+  another, Shift + click paints the room's walls. I, Esc or a right click leaves it.
+- **Dirt masks** (Settings): vertex colours on walls, floors, columns and stairs (red near the bottom, green in corners and
+  along floor edges), and a sample URP shader **Basic Builder/Lit Dirt** with a material that darkens them.
+- Place Openings: **Repeat** one, a row or the wall filled between margins (an array on the placed opening).
+- Toolbar: **Parts** (railing, columns, stairs, roof) and **Details** (lengths, rooms, measure) menus keep it short;
+  their buttons can still be shown on the bar in the settings.
+
+### Changed
+- The **Bake** window is laid out again: what to bake, the four ways to merge with a picture each, the options with
+  what they do, the counts now and after, the mesh checks' verdict and one big Bake button.
+- A floor's edge on a wall's face takes the walls' material (the lower half the wall below's, the upper half the one
+  above's when they differ), unless it has a material of its own.
+- A selected room hides Unity's move gizmo, so its blue square is easy to grab.
+
+### Fixed
+- The House tool's stairs started in the corner, against the wall: they start in the room now and climb to the corner,
+  with a way off beside the top.
+
 ## [2.17.0] - 2026-12-12
 
 ### Added

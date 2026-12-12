@@ -260,7 +260,8 @@ namespace BasicBuilder.EditorTools
             {
                 var (preset, up) = options[oi];
                 StairOps.ApplyPreset(st, preset);
-                Vector2 dir = up ? f.Plan(0f, 1f) - f.Plan(0f, 0f) : f.Plan(1f, 0f) - f.Plan(0f, 0f);
+                // they climb towards the corner: the bottom step is out in the room, where it can be reached
+                Vector2 dir = up ? f.Plan(0f, -1f) - f.Plan(0f, 0f) : f.Plan(-1f, 0f) - f.Plan(0f, 0f);
                 st.transform.SetPositionAndRotation(f.level.position, f.level.rotation * Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y)));
                 var lay = StairMesher.Plan(BuilderSystem.Describe(st));
                 Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = -min;
@@ -273,11 +274,12 @@ namespace BasicBuilder.EditorTools
                             max = Vector2.Max(max, q);
                         }
                 Vector2 size = max - min;
-                bool fits = up ? size.x + 0.4f <= inside.width && size.y + 0.4f <= inside.height
-                               : size.x + 0.4f <= inside.width && size.y + 0.6f <= inside.height;
+                // room to walk up to the bottom step
+                bool fits = up ? size.x + 0.4f <= inside.width && size.y + 0.92f <= inside.height
+                               : size.x + 0.92f <= inside.width && size.y + 0.6f <= inside.height;
                 if (!fits && oi < options.Length - 1) continue; // the last one goes in anyway
-                // against the left end wall from just inside the front, or against the back wall from the left end
-                Vector2 to = up ? new Vector2(inside.xMin + 0.02f, inside.yMin + 0.3f) : new Vector2(inside.xMin + 0.02f, inside.yMax - 0.02f - size.y);
+                // against the left end wall up to the front, or against the back wall up to the left end
+                Vector2 to = up ? new Vector2(inside.xMin + 0.02f, inside.yMin + 0.02f) : new Vector2(inside.xMin + 0.02f, inside.yMax - 0.02f - size.y);
                 Vector2 shift = to - min;
                 Vector2 move = f.Plan(shift.x, shift.y) - f.Plan(0f, 0f);
                 st.transform.position += f.level.TransformVector(new Vector3(move.x, 0f, move.y));
@@ -287,7 +289,7 @@ namespace BasicBuilder.EditorTools
             Undo.RecordObject(st, "Build House");
             st.style = StairStyle.Slab;
             BuilderSystem.Refresh(st, true);
-            RailingOps.ForStairs(st, RailingSide.Right);
+            RailingOps.ForStairs(st, RailingSide.Left); // the side away from the wall
             return st;
         }
 
@@ -321,6 +323,15 @@ namespace BasicBuilder.EditorTools
                 else runs.Add(new List<Vector2> { c[i], c[(i + 1) % 4] });
             }
             if (runs.Count > 1 && runs[runs.Count - 1].Last() == runs[0][0]) { runs[runs.Count - 1].AddRange(runs[0].Skip(1)); runs.RemoveAt(0); }
+            // the stairs arrive at a wall: leave a way off at the top, beside them
+            foreach (var run in runs)
+                foreach (int k in new[] { 0, run.Count - 1 })
+                    if (run[k] == c[arrive] || run[k] == c[(arrive + 1) % 4])
+                    {
+                        Vector2 next = run[k == 0 ? 1 : run.Count - 2];
+                        float len = (next - run[k]).magnitude;
+                        run[k] = Vector2.MoveTowards(run[k], next, Mathf.Min(1f, len * 0.6f));
+                    }
             foreach (var run in runs)
             {
                 var pts = run.Select(q => { var l = inside.InverseTransformPoint(f.World(q.x, q.y)); return new PlanPoint(l.x, l.z); }).ToList();

@@ -22,14 +22,16 @@ namespace BasicBuilder.EditorTools
             (DrawRoom.Id, "Room", "room"),
             (DrawWalls.Id, "Walls", "walls"),
             (DrawFloor.Id, "Floor", "floor"),
-            (DrawRailing.Id, "Railing", "railing"),
             (PlaceOpenings.Id, "Openings", "openings"),
+            (PartsMenu.Id, "Parts (railing, columns, stairs, roof)", "stairs"),
+            (DrawRailing.Id, "Railing", "railing"),
             (PlaceColumns.Id, "Columns", "columns"),
             (AddStairs.Id, "Stairs", "stairs"),
             (AddRoof.Id, "Roof", "roof"),
             (AddCutter.Id, "Cutter", "cutter"),
             (MirrorArray.Id, "Mirror / Array", "mirror"),
             (LibraryButton.Id, "Library", "library"),
+            (DetailsMenu.Id, "Details (lengths, rooms, measure)", "lengths"),
             (ShowLengths.Id, "Lengths", "lengths"),
             (ShowRooms.Id, "Rooms", "rooms"),
             (MeasureButton.Id, "Measure", "measure"),
@@ -38,13 +40,23 @@ namespace BasicBuilder.EditorTools
             (Help.Id, "Help", "help"),
         };
 
+        /// <summary>Buttons the Parts and Details menus hold: hidden until shown in the settings.</summary>
+        static readonly string[] InMenus = { DrawRailing.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id, ShowLengths.Id, ShowRooms.Id, MeasureButton.Id };
+
+        /// <summary>Whether a button is hidden: by hand, or because a menu holds it and it was not shown by hand.</summary>
+        public static bool Hidden(string id)
+        {
+            var s = BuilderSettings.instance;
+            return s.toolbarHidden.Contains(id) || System.Array.IndexOf(InMenus, id) >= 0 && !s.toolbarShown.Contains(id);
+        }
+
         /// <summary>The buttons in the chosen order, the hidden ones left out (or kept, for the settings' list).</summary>
         public static string[] Ordered(bool withHidden = false)
         {
             var s = BuilderSettings.instance;
             var ids = s.toolbarOrder.Where(id => All.Any(a => a.id == id)).Distinct().ToList();
             ids.AddRange(All.Select(a => a.id).Where(id => !ids.Contains(id)));
-            return ids.Where(id => withHidden || !s.toolbarHidden.Contains(id)).ToArray();
+            return ids.Where(id => withHidden || !Hidden(id)).ToArray();
         }
 
         /// <summary>A button's icon (null when Unity has none by that name).</summary>
@@ -84,11 +96,13 @@ namespace BasicBuilder.EditorTools
                 {
                     string id = rows[i];
                     var item = All.First(a => a.id == id);
-                    bool shown = !s.toolbarHidden.Contains(id);
+                    bool shown = !Hidden(id);
                     var tex = Icon(id);
                     bool now = EditorGUI.ToggleLeft(new Rect(r.x, r.y + 1f, r.width, 18f), new GUIContent(item.name, tex), shown);
                     if (now == shown) return;
-                    if (now) s.toolbarHidden.Remove(id); else s.toolbarHidden.Add(id);
+                    s.toolbarHidden.Remove(id);
+                    s.toolbarShown.Remove(id);
+                    if (now) s.toolbarShown.Add(id); else s.toolbarHidden.Add(id);
                     Save();
                 };
                 list.onReorderCallback = _ => { s.toolbarOrder = new List<string>(rows); Save(); };
@@ -98,6 +112,7 @@ namespace BasicBuilder.EditorTools
             {
                 s.toolbarOrder.Clear();
                 s.toolbarHidden.Clear();
+                s.toolbarShown.Clear();
                 s.toolbarIconsOnly = false;
                 list = null;
                 Save();

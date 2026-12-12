@@ -299,7 +299,7 @@ namespace BasicBuilder.EditorTools
             return true;
         }
 
-        static Material[] WallMaterials(BuilderWall w)
+        internal static Material[] WallMaterials(BuilderWall w)
         {
             var front = ThemeOps.Pick(w, "frontMaterial", w.frontMaterial, DefaultMaterial(BuilderSettings.instance.wallMaterial));
             return new[]
@@ -314,7 +314,7 @@ namespace BasicBuilder.EditorTools
         public const string CollidersName = SimpleColliders.Name;
 
         /// <summary>Bumped when the meshes change for the same settings (a UV fix): parts made before rebuild once.</summary>
-        const string GeometryVersion = "g6";
+        const string GeometryVersion = "g7";
 
         /// <summary>Boxes know nothing of a free-form cut: a part with one gets its mesh as the collider instead.</summary>
         static PartCollider WithCuts(PartCollider collider, List<BuilderBooleanCutter> booleans) =>
@@ -484,24 +484,29 @@ namespace BasicBuilder.EditorTools
             var collider = SimpleColliders.Resolve(ref f.colliderType, f.generateCollider, false);
             var s = BuilderSettings.instance;
             var top = ThemeOps.Pick(f, "topMaterial", f.topMaterial, DefaultMaterial(s.floorMaterial));
-            var mats = new[] { top, ThemeOps.Pick(f, "bottomMaterial", f.bottomMaterial, top), ThemeOps.Pick(f, "edgeMaterial", f.edgeMaterial, top) };
+            var mats = new List<Material> { top, ThemeOps.Pick(f, "bottomMaterial", f.bottomMaterial, top), ThemeOps.Pick(f, "edgeMaterial", f.edgeMaterial, top) };
+            var fields = new List<(Object, string)>(Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"));
             float thick = FloorThickness(f);
+            // an edge without a material of its own, on a wall's face: it goes on with the walls under it and over it
+            var edges = f.edgeMaterial == null ? FloorEdges.Slots(f, f.topOffset - thick, mats, fields) : null;
             var holes = FloorHoles.Collect(f, thick, out var cutters, out var booleans);
             var sb = new StringBuilder("F");
             BooleanOps.Sign(sb, f.transform, cutters);
             foreach (var p in f.points) Add(sb, p.position.x, p.position.y, p.radius, p.segments);
             Add(sb, thick, f.topOffset, (int)collider);
             foreach (var h in holes) { sb.Append('H'); foreach (var n in h.outline) Add(sb, n.p.x, n.p.y, n.hard ? 1 : 0); }
-            AddCommon(sb, mats, f);
+            if (edges != null) foreach (var e in edges.Values) sb.Append(e.low).Append(',').Append(e.high).Append(';');
+            AddCommon(sb, mats.ToArray(), f);
             string sig = Hash128.Compute(sb.ToString()).ToString();
             var mf = f.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, f, sig, f.signature)) return false;
 
             var mb = new MeshBuilder();
-            mb.EnsureSubmeshes(3);
+            mb.EnsureSubmeshes(mats.Count);
             var refused = new List<int>();
             var outline = PlanOps.ToNodes(f.points, true);
-            Shapes.Slab(mb, outline, holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused);
+            Shapes.Slab(mb, outline, holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused,
+                edges == null ? null : (a, b) => FloorEdges.At(edges, a, b));
             var msgs = new List<string>();
             foreach (int i in refused)
             {
@@ -510,7 +515,7 @@ namespace BasicBuilder.EditorTools
             }
             warnings[f.GetInstanceID()] = msgs;
             collider = WithCuts(collider, booleans);
-            Apply(f, mb, mats, 3, collider == PartCollider.Mesh, "Floor", Fields(f, "topMaterial", "bottomMaterial", "edgeMaterial"), booleans, 2);
+            Apply(f, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Floor", fields.ToArray(), booleans, 2);
             var cut = new List<List<Vector2>>();
             for (int i = 0; i < holes.Count; i++) if (!refused.Contains(i)) cut.Add(holes[i].outline.ConvertAll(n => n.p));
             FloorBoxes(f, outline.ConvertAll(n => n.p), cut, f.topOffset - thick, f.topOffset, collider == PartCollider.Simple);
@@ -1345,6 +1350,7 @@ namespace BasicBuilder.EditorTools
             }
             // GeometryVersion: meshes made by an older version are rebuilt once
             sb.Append(s.lightmapUvs ? "L" : "-").Append(s.detailShadows ? "S" : "-").Append(GeometryVersion);
+            if (s.dirtMasks && VertexDirt.For(part)) sb.Append("D").Append(s.dirtHeight).Append('/').Append(s.cornerWidth);
         }
 
         /// <summary>
@@ -1460,6 +1466,7 @@ namespace BasicBuilder.EditorTools
             var mf = part.GetComponent<MeshFilter>();
             var mesh = Owns(mf.sharedMesh, part) ? mf.sharedMesh : null;
             mesh = mb.ToMesh(MeshPrefix + kind + " " + part.name, surfaces, BuilderSettings.instance.lightmapUvs, mesh);
+            if (BuilderSettings.instance.dirtMasks && VertexDirt.For(part)) VertexDirt.Write(part, mesh);
             owners[mesh] = part;
             if (fields != null)
             {

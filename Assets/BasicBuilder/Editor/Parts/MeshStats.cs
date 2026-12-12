@@ -14,6 +14,38 @@ namespace BasicBuilder.EditorTools
 
         static readonly Dictionary<int, (int revision, Counts counts)> cache = new Dictionary<int, (int, Counts)>();
 
+        /// <summary>The counts of some parts' own meshes (not their children's), and how many objects draw them.</summary>
+        public static Counts Of(IEnumerable<Component> parts, out int objects)
+        {
+            var n = new Counts();
+            var mats = new HashSet<Material>();
+            objects = 0;
+            foreach (var p in parts)
+            {
+                if (p == null) continue;
+                var mf = p.GetComponent<MeshFilter>();
+                var m = mf != null ? mf.sharedMesh : null;
+                if (m == null) continue;
+                objects++;
+                n.meshes++;
+                var r = p.GetComponent<MeshRenderer>();
+                if (r != null) foreach (var mat in r.sharedMaterials) if (mat != null) mats.Add(mat);
+                var v = m.vertices;
+                for (int s = 0; s < m.subMeshCount; s++)
+                {
+                    if (m.GetTopology(s) != MeshTopology.Triangles) continue;
+                    var t = m.GetTriangles(s);
+                    n.tris += t.Length / 3;
+                    n.quads += Quads(t, v);
+                }
+                n.colliders += p.GetComponents<Collider>().Length;
+                var cols = p.transform.Find(BuilderSystem.CollidersName);
+                if (cols != null) n.colliders += cols.GetComponentsInChildren<Collider>().Length;
+            }
+            n.materials = mats.Count;
+            return n;
+        }
+
         public static Counts Of(GameObject root)
         {
             int id = root.GetInstanceID();

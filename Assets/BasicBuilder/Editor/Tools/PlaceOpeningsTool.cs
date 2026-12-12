@@ -46,6 +46,25 @@ namespace BasicBuilder.EditorTools
         static float Height { get => EditorPrefs.GetFloat(P + "Height", 1.4f); set => EditorPrefs.SetFloat(P + "Height", Mathf.Max(0.1f, value)); }
         static float Sill { get => EditorPrefs.GetFloat(P + "Sill", 0.9f); set => EditorPrefs.SetFloat(P + "Sill", Mathf.Max(0f, value)); }
         static float Step { get => EditorPrefs.GetFloat(P + "Step", 0.25f); set => EditorPrefs.SetFloat(P + "Step", Mathf.Max(0f, value)); }
+        // more than one: a row along the wall (a live array), or the wall filled between margins
+        static readonly string[] Repeats = { "One", "Row", "Fill Wall" };
+        static int Repeat { get => EditorPrefs.GetInt(P + "Repeat", 0); set => EditorPrefs.SetInt(P + "Repeat", value); }
+        static int RepeatCount { get => EditorPrefs.GetInt(P + "RepeatCount", 4); set => EditorPrefs.SetInt(P + "RepeatCount", Mathf.Max(1, value)); }
+        static float RepeatSpacing { get => EditorPrefs.GetFloat(P + "RepeatSpacing", 2f); set => EditorPrefs.SetFloat(P + "RepeatSpacing", Mathf.Max(0.1f, value)); }
+        static float RepeatMargin { get => EditorPrefs.GetFloat(P + "RepeatMargin", 1f); set => EditorPrefs.SetFloat(P + "RepeatMargin", Mathf.Max(0f, value)); }
+
+        /// <summary>The placed opening's copies, as the panel's Repeat says (an array: change it in the inspector after).</summary>
+        static void AddRepeat(GameObject go)
+        {
+            if (Repeat == 0 || go == null) return;
+            var a = Undo.AddComponent<BuilderArray>(go);
+            a.mode = Repeat == 1 ? ArrayMode.Line : ArrayMode.FillWall;
+            a.count = RepeatCount;
+            a.spacing = RepeatSpacing;
+            a.startMargin = a.endMargin = RepeatMargin;
+            a.fitByCount = true;
+            BuilderSystem.MarkDirty();
+        }
         static OpeningStyle Style
         {
             get
@@ -149,6 +168,22 @@ namespace BasicBuilder.EditorTools
                 Step = EditorGUILayout.FloatField(new GUIContent("Step", "Snap step along the wall (m). 0 = no snapping."), Step);
                 EditorGUIUtility.labelWidth = 0;
             }
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUIUtility.labelWidth = 50;
+                Repeat = EditorGUILayout.Popup(new GUIContent("Repeat", "One opening, a row of them a spacing apart, or the wall filled between margins (an array: change it in the inspector after)."), Repeat, Repeats);
+                using (new EditorGUI.DisabledScope(Repeat == 0))
+                    RepeatCount = EditorGUILayout.IntField(new GUIContent("Count", "How many, the clicked one included."), RepeatCount);
+                EditorGUIUtility.labelWidth = 0;
+            }
+            if (Repeat != 0)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUIUtility.labelWidth = 50;
+                    if (Repeat == 1) RepeatSpacing = EditorGUILayout.FloatField(new GUIContent("Spacing", "From one opening's middle to the next (m)."), RepeatSpacing);
+                    else RepeatMargin = EditorGUILayout.FloatField(new GUIContent("Margin", "From each end of the straight stretch of wall to the nearest opening's edge (m)."), RepeatMargin);
+                    EditorGUIUtility.labelWidth = 0;
+                }
             GUILayout.Label("Click a wall: place   Esc / right click: exit   (Step: snap along the wall, 0 = off)", EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();
             Handles.EndGUI();
@@ -222,7 +257,7 @@ namespace BasicBuilder.EditorTools
             var wall = hv.wall;
             var style = Style;
             var prefab = style != null ? (style.model == StyleModel.Prefab ? style.prefab : null) : Prefab;
-            if (style == null && prefab != null && prefab.GetComponent<BuilderOpening>() != null) { PlacePrefab(prefab, hv, s, v0); return; }
+            if (style == null && prefab != null && prefab.GetComponent<BuilderOpening>() != null) { AddRepeat(PlacePrefab(prefab, hv, s, v0)); return; }
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             GameObject go;
@@ -258,6 +293,7 @@ namespace BasicBuilder.EditorTools
             go.transform.position = wall.transform.TransformPoint(hv.info.path.Position(s, hv.info.spec.offset, y));
             BuilderSystem.Refresh(wall);
             Undo.SetCurrentGroupName("Place Opening");
+            AddRepeat(go);
             Undo.CollapseUndoOperations(group);
             Selection.activeGameObject = go;
         }
