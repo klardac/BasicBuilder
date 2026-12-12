@@ -99,6 +99,7 @@ namespace BasicBuilder.EditorTools
                 Floors(rooms[i], older);
             }
             Roofs(rooms);
+            foreach (var r in rooms) LeanTos(r);
         }
 
         /// <summary>Half the room's size at its walls' centre line.</summary>
@@ -108,13 +109,13 @@ namespace BasicBuilder.EditorTools
         /// Another room's centre-line rectangle in this room's plan, grown by <paramref name="grow"/>; false when the two are not
         /// parallel (0, 90, 180 or 270 degrees apart) or not on one floor.
         /// </summary>
-        internal static bool In(BuilderRoom a, BuilderRoom b, float grow, out Box box)
+        internal static bool In(BuilderRoom a, BuilderRoom b, float grow, out Box box, bool anyHeight = false)
         {
             box = default;
             var m = a.transform.worldToLocalMatrix * b.transform.localToWorldMatrix;
             Vector3 c = m.MultiplyPoint3x4(Vector3.zero);
             Vector3 ax = m.MultiplyVector(Vector3.right).normalized;
-            if (Mathf.Abs(c.y) > 0.5f || Mathf.Abs(ax.y) > 0.01f) return false;
+            if (!anyHeight && Mathf.Abs(c.y) > 0.5f || Mathf.Abs(ax.y) > 0.01f) return false;
             float angle = Mathf.Atan2(ax.z, ax.x) * Mathf.Rad2Deg;
             if (Mathf.Abs(Mathf.DeltaAngle(angle, Mathf.Round(angle / 90f) * 90f)) > 0.5f) return false;
             var h = Half(b) + Vector2.one * grow;
@@ -383,7 +384,7 @@ namespace BasicBuilder.EditorTools
         /// The outlines (counter-clockwise) of a box less some boxes (<paramref name="union"/> false), or of the boxes together
         /// (true, the box is then only the first of them): one outline when it is one piece without holes, else rectangles.
         /// </summary>
-        static List<List<Vector2>> Region(Box own, List<Box> boxes, bool union)
+        static List<List<Vector2>> Region(Box own, List<Box> boxes, bool union, bool rectangles = false)
         {
             var xs = new List<float> { own.x0, own.x1 };
             var zs = new List<float> { own.z0, own.z1 };
@@ -412,7 +413,7 @@ namespace BasicBuilder.EditorTools
             bool K(int i, int j) => i >= 0 && j >= 0 && i < nx && j < nz && keep[i, j];
             // the cells' outer edges, counter-clockwise round the kept cells
             var next = new Dictionary<(int, int), (int, int)>();
-            bool simple = true;
+            bool simple = !rectangles;
             void Edge((int, int) a, (int, int) b) { if (next.ContainsKey(a)) simple = false; else next[a] = b; }
             for (int i = 0; i < nx; i++)
                 for (int j = 0; j < nz; j++)
@@ -545,5 +546,104 @@ namespace BasicBuilder.EditorTools
                 if (scene.IsValid()) EditorSceneManager.MarkSceneDirty(scene);
             }
         }
+            // ------------------------------------------------------------------ lean-to roofs
+
+        const string LeanToName = "Lean-to Roofs";
+
+        /// <summary>
+        /// A room without a roof of its own whose top a room on the level above covers only in part: the rest gets roofs that
+        /// slope down and away from the walls above (one per rectangle of it), under a child of the room.
+        /// </summary>
+        static void LeanTos(BuilderRoom r)
+        {
+            var holder = r.transform.Find(LeanToName);
+            var have = holder != null ? holder.Cast<Transform>().Select(c => c.GetComponent<BuilderRoof>()).Where(c => c != null).ToList() : new List<BuilderRoof>();
+            var pieces = new List<(List<Vector2> outline, int high)>();
+            var level = r.transform.parent != null ? r.transform.parent.GetComponent<BuildingLevel>() : null;
+            var building = level != null ? level.Building : null;
+            if (!r.roof && building != null)
+            {
+                var levels = building.GetLevels();
+                int at = levels.IndexOf(level);
+                var above = new List<Box>();
+                if (at >= 0 && at + 1 < levels.Count)
+                    foreach (var o in Rooms(levels[at + 1].transform))
+                        if (In(r, o, o.thickness * 0.5f, out var b, true)) above.Add(b);
+                var h = Half(r) + Vector2.one * r.thickness * 0.5f;
+                var own = new Box { x0 = -h.x, x1 = h.x, z0 = -h.y, z1 = h.y };
+                // only where a room above stands over part of it: a room with nothing above keeps its own roof setting
+                if (above.Any(b => b.x0 < own.x1 && b.x1 > own.x0 && b.z0 < own.z1 && b.z1 > own.z0))
+                    foreach (var rect in Region(own, above, false, true))
+                    {
+                        // the high side is the one against a room above
+                        float x0 = rect.Min(p => p.x), x1 = rect.Max(p => p.x), z0 = rect.Min(p => p.y), z1 = rect.Max(p => p.y);
+                        var mids = new[] { new Vector2((x0 + x1) * 0.5f, z0 - 0.05f), new Vector2(x1 + 0.05f, (z0 + z1) * 0.5f), new Vector2((x0 + x1) * 0.5f, z1 + 0.05f), new Vector2(x0 - 0.05f, (z0 + z1) * 0.5f) };
+                        var len = new[] { x1 - x0, z1 - z0, x1 - x0, z1 - z0 };
+                        int high = Enumerable.Range(0, 4).Where(i => above.Any(b => b.Contains(mids[i]))).OrderByDescending(i => len[i]).DefaultIfEmpty(-1).First();
+                        if (high < 0) continue;
+                        pieces.Add((new List<Vector2> { new Vector2(x0, z0), new Vector2(x1, z0), new Vector2(x1, z1), new Vector2(x0, z1) }, high));
+                    }
+            }
+            bool changed = false;
+            if (pieces.Count > 0 && holder == null)
+            {
+                holder = new GameObject(LeanToName).transform;
+                holder.SetParent(r.transform, false);
+                changed = true;
+            }
+            var firstWall = r.transform.Cast<Transform>().Select(c => c.GetComponent<BuilderWall>()).FirstOrDefault(w => w != null);
+            float top = firstWall != null ? BuilderSystem.WallHeight(firstWall) + firstWall.baseOffset : 2.8f;
+            for (int k = 0; k < pieces.Count; k++)
+            {
+                BuilderRoof roof;
+                if (k < have.Count) roof = have[k];
+                else
+                {
+                    var go = new GameObject("Lean-to Roof");
+                    go.transform.SetParent(holder, false);
+                    roof = go.AddComponent<BuilderRoof>();
+                    roof.type = RoofType.Shed;
+                    roof.pitch = 20f;
+                    roof.overhang = 0.3f;
+                    roof.gutters = true;
+                    roof.thickness = 0.12f;
+                    have.Add(roof);
+                    changed = true;
+                }
+                var (outline, high) = pieces[k];
+                // the outline starts at the low side, so the shed rises towards the walls above; that side stops short of
+                // them by the overhang, which brings it back to their face
+                var c = new List<Vector2>(outline);
+                float o = roof.overhang;
+                if (high == 0) { c[0] += new Vector2(0, o); c[1] += new Vector2(0, o); }
+                if (high == 1) { c[1] -= new Vector2(o, 0); c[2] -= new Vector2(o, 0); }
+                if (high == 2) { c[2] -= new Vector2(0, o); c[3] -= new Vector2(0, o); }
+                if (high == 3) { c[3] += new Vector2(o, 0); c[0] += new Vector2(o, 0); }
+                int low = (high + 2) % 4;
+                var pts = Enumerable.Range(0, 4).Select(i => c[(low + i) % 4]).ToList();
+                if (!Same(roof.points, pts) || roof.type != RoofType.Shed || roof.turn || roof.wall != null)
+                {
+                    roof.points = pts.Select(p => new PlanPoint(p)).ToList();
+                    roof.type = RoofType.Shed;
+                    roof.turn = false;
+                    roof.wall = null;
+                    roof.gableThickness = r.thickness;
+                    roof.signature = "";
+                    Changed(roof);
+                    changed = true;
+                }
+                var t = roof.transform;
+                if (t.localPosition != new Vector3(0f, top, 0f) || t.localRotation != Quaternion.identity)
+                {
+                    t.localPosition = new Vector3(0f, top, 0f);
+                    t.localRotation = Quaternion.identity;
+                    changed = true;
+                }
+            }
+            for (int k = pieces.Count; k < have.Count; k++) { Object.DestroyImmediate(have[k].gameObject); changed = true; }
+            if (pieces.Count == 0 && holder != null && holder.childCount == 0) { Object.DestroyImmediate(holder.gameObject); changed = true; }
+            if (changed) Changed(r);
+        }
+
     }
 }

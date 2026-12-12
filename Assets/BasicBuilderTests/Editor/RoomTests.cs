@@ -121,6 +121,26 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ARoomOutFromUnderTheFloorAbove_GetsALeanTo()
+        {
+            var up = LevelOps.AddLevel(b, true).transform;
+            var low = RoomLayout.Create(level, Vector3.zero, Quaternion.identity, 6f, 3f, 0.2f, false);
+            var high = RoomLayout.Create(up, new Vector3(-1f, 0f, 0f), Quaternion.identity, 4f, 3f, 0.2f, true);
+            RoomLayout.UpdateAll();
+            var lean = low.GetComponentsInChildren<BuilderRoof>();
+            Assert.AreEqual(1, lean.Length, "a roof over the part out from under the room above");
+            var r = lean[0];
+            Assert.AreEqual(RoofType.Shed, r.type);
+            Assert.AreEqual(1.2f + r.overhang, r.points.Min(p => p.position.x), 1e-3f, "its high side stops at the wall above, less the overhang");
+            Assert.AreEqual(3.2f, r.points.Max(p => p.position.x), 1e-3f);
+            Assert.AreEqual(1.2f + r.overhang, r.points[2].position.x, 1e-3f, "it rises towards the room above");
+            high.transform.localPosition = Vector3.zero;
+            high.width = 6f;
+            RoomLayout.UpdateAll();
+            Assert.AreEqual(0, low.GetComponentsInChildren<BuilderRoof>().Length, "covered again: no lean-to");
+        }
+
+        [Test]
         public void RoomsAtAnAngle_DoNotJoin()
         {
             var a = Room(0f, 0f);

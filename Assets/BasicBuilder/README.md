@@ -1,4 +1,4 @@
-# Basic Builder 2.18.0
+# Basic Builder 2.19.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -126,7 +126,8 @@ which is installed first if it is not there yet.
   its children. Size it in its inspector or with its cubes, move it with the blue square in the middle of its floor (it lands
   on other rooms' walls and the grid; Ctrl: freely). Where a room meets one moved or made before it, the two share one wall;
   where they overlap, the part of the newer one inside the older is cut away, its floor too. Openings on a cut-away wall are
-  kept hidden and come back when the room moves out. Shared walls take the inside material on both faces. Touching rooms with
+  kept hidden and come back when the room moves out. A room reaching out from under the rooms of the level above gets a
+  lean-to roof over that part. Shared walls take the inside material on both faces. Touching rooms with
   a roof share one roof (an L, a T...). Rooms join only when their sides are parallel.
 - **Edit in the Scene view:** drag corners and side middles. Shift+click a side's middle adds a corner, Delete removes the selected one.
   Pull a selected corner's blue handle to round it (one segment: a chamfer; half the width: a half circle). The green

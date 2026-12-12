@@ -2,6 +2,12 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.19.0] - 2026-12-12
+
+### Added
+- A room that reaches out from under the rooms of the level above gets a lean-to roof over that part, sloping down
+  and away from the walls above; it goes when the room is covered again.
+
 ## [2.18.0] - 2026-12-12
 
 ### Added
