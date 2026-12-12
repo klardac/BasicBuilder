@@ -45,3 +45,6 @@ desktop.ini
 
 # presentation slides (made by the renderer, kept out of the repo)
 /[Pp]resentation/
+
+# exported .unitypackage files
+/[Bb]uilds/
