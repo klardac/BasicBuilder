@@ -102,6 +102,30 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ThePalette_FindsToolsAndTheSelectionsActions()
+        {
+            Assert.AreEqual("Draw Walls", CommandPalette.Find("draw wall").First().name);
+            var w = Room();
+            UnityEditor.Selection.activeGameObject = w.gameObject;
+            try { Assert.IsTrue(CommandPalette.Find("selection opening").Any(c => c.name == "Selection: Add Opening")); }
+            finally { UnityEditor.Selection.activeObject = null; }
+        }
+
+        [Test]
+        public void LibraryFavorites_AreKept()
+        {
+            string was = UnityEditor.EditorPrefs.GetString("BasicBuilder.Library.Favorites", "");
+            try
+            {
+                LibraryWindow.SetFavorite("Red Brick", true);
+                Assert.IsTrue(LibraryWindow.Favorites.Contains("Red Brick"));
+                LibraryWindow.SetFavorite("Red Brick", false);
+                Assert.IsFalse(LibraryWindow.Favorites.Contains("Red Brick"));
+            }
+            finally { UnityEditor.EditorPrefs.SetString("BasicBuilder.Library.Favorites", was); }
+        }
+
+        [Test]
         public void TheFoundation_HangsUnderTheGroundFloorsOutside()
         {
             var w = Room();

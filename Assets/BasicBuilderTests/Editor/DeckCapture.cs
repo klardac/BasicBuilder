@@ -481,6 +481,7 @@ namespace BasicBuilder.Tests
             }
             MoreStages();
             NewStages();
+            LaterStages();
             for (int i = 0; i < 3; i++) BuilderSystem.RefreshAll();
             var up = levels.GetLevels()[1].transform;
             up.localPosition += Vector3.up * 1.5f;

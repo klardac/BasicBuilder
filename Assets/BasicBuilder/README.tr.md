@@ -1,4 +1,4 @@
-# Basic Builder 2.21.0
+# Basic Builder 2.22.0
 
 *English: [README.md](README.md)*
 
@@ -209,6 +209,8 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   Add Floor, Materials, Reverse, Bake; zemin, açıklık, merdiven, kolon, çatı, oda, ev için kendilerininki). Ayarlardan kapanır.
 - **Toolbar**: Settings > Basic Builder > Toolbar ile düğmeler gösterilir, gizlenir, sıralanır; yalnız ikon da seçilebilir.
 - **Sayılar**: Building inspector'ı tris, quad, collider, materyal ve mesh sayısını canlı gösterir.
+- **Command Palette**: Ctrl+K ve `bb:` (ya da Alt+Shift+Space): bütün araçlar, pencereler, seçimin işlemleri ve kütüphane
+  öğeleri adıyla. **Library**'de her öğede yıldız ve bir Favorites sekmesi var.
 - **Select Similar** (parçaya sağ tık): aynı türdeki bütün parçalar, aynı kattakiler ya da tıklanan yüzün malzemesini
   kullananlar.
 - **Probe, portal, temel** (Building inspector): Add Reflection Probes her odaya box-projected probe koyar; Add Occlusion

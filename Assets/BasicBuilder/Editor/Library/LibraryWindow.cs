@@ -43,7 +43,7 @@ namespace BasicBuilder.EditorTools
                                         "you made to the library's own materials and prefabs.", MessageType.Warning);
                 if (GUILayout.Button("Update")) UpdateLibrary();
             }
-            var cats = tab == 0 ? new[] { "All", "Windows", "Doors", "Niches" } : new[] { "All", "Recent", "Floor", "Wall", "Roof", "Openings", "Mine" };
+            var cats = tab == 0 ? new[] { "All", "Favorites", "Windows", "Doors", "Niches" } : new[] { "All", "Favorites", "Recent", "Floor", "Wall", "Roof", "Openings", "Mine" };
             if (!cats.Contains(category)) category = "All";
             category = cats[GUILayout.Toolbar(System.Array.IndexOf(cats, category), cats, EditorStyles.miniButton)];
             search = EditorGUILayout.TextField(search, EditorStyles.toolbarSearchField);
@@ -109,7 +109,7 @@ namespace BasicBuilder.EditorTools
         void Openings()
         {
             const float w = 160f, h = 150f;
-            var defs = Library.Openings.Where(d => (category == "All" || d.category == category) && Matches(d.name, search)).ToList();
+            var defs = Library.Openings.Where(d => In(d.category, d.name) && Matches(d.name, search)).ToList();
             Grid(defs.Count, w, h, (i, r) =>
             {
                 var d = defs[i];
@@ -119,6 +119,7 @@ namespace BasicBuilder.EditorTools
                 EditorGUI.DrawRect(img, new Color(0.16f, 0.16f, 0.17f));
                 if (icon != null) GUI.DrawTexture(img, icon, ScaleMode.ScaleToFit);
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), d.name, EditorStyles.centeredGreyMiniLabel);
+                Star(r, d.name);
                 Interact(r, prefab, () => { if (prefab != null) PlaceOpeningsTool.Use(prefab); });
             });
         }
@@ -128,7 +129,7 @@ namespace BasicBuilder.EditorTools
             const float w = 110f, h = 128f;
             if (category == "Mine") { MyMaterials(w, h); return; }
             if (category == "Recent") { MaterialGrid(Recent().Where(m => Matches(m.name, search)).ToList(), w, h); return; }
-            var defs = Library.Materials.Where(d => (category == "All" || d.category == category) && Matches(d.name, search)).ToList();
+            var defs = Library.Materials.Where(d => In(d.category, d.name) && Matches(d.name, search)).ToList();
             Grid(defs.Count, w, h, (i, r) =>
             {
                 var d = defs[i];
@@ -138,6 +139,7 @@ namespace BasicBuilder.EditorTools
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
                 else { EditorGUI.DrawRect(img, d.tint); if (m != null && AssetPreview.IsLoadingAssetPreview(m.GetInstanceID())) Repaint(); }
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), d.name, EditorStyles.centeredGreyMiniLabel);
+                Star(r, d.name);
                 Interact(r, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); } });
             });
         }
@@ -222,6 +224,34 @@ namespace BasicBuilder.EditorTools
             var area = GUILayoutUtility.GetRect(cols * w, rows * h);
             for (int i = 0; i < count; i++)
                 cell(i, new Rect(area.x + (i % cols) * w, area.y + (i / cols) * h, w - 4f, h - 4f));
+        }
+
+        // ------------------------------------------------------------------ favorites (kept on this computer, for every project)
+
+        const string FavoritesKey = "BasicBuilder.Library.Favorites";
+
+        internal static HashSet<string> Favorites =>
+            new HashSet<string>(EditorPrefs.GetString(FavoritesKey, "").Split(new[] { '|' }, System.StringSplitOptions.RemoveEmptyEntries));
+
+        internal static void SetFavorite(string name, bool on)
+        {
+            var f = Favorites;
+            if (on) f.Add(name); else f.Remove(name);
+            EditorPrefs.SetString(FavoritesKey, string.Join("|", f.OrderBy(x => x)));
+        }
+
+        bool In(string itemCategory, string name) => category == "All" || category == "Favorites" ? category == "All" || Favorites.Contains(name) : itemCategory == category;
+
+        /// <summary>A star in a cell's corner: click it to add or remove a favorite (before the cell takes the click).</summary>
+        void Star(Rect r, string name)
+        {
+            bool on = Favorites.Contains(name);
+            var s = new Rect(r.xMax - 22f, r.y + 4f, 18f, 18f);
+            if (!on && !r.Contains(Event.current.mousePosition)) return;
+            var c = GUI.color;
+            GUI.color = on ? new Color(1f, 0.75f, 0.2f) : new Color(1f, 1f, 1f, 0.6f);
+            if (GUI.Button(s, new GUIContent(on ? "★" : "☆", on ? "Remove from favorites" : "Add to favorites"), EditorStyles.boldLabel)) { SetFavorite(name, !on); Repaint(); }
+            GUI.color = c;
         }
 
         /// <summary>Click (the action) or drag (the asset) from a cell.</summary>

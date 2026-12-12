@@ -1,4 +1,4 @@
-# Basic Builder 2.21.0
+# Basic Builder 2.22.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -106,6 +106,8 @@ which is installed first if it is not there yet.
   Settings > Quick Actions turns it off.
 - **Toolbar**: Settings > Basic Builder > Toolbar shows, hides and reorders its buttons, and can show icons only.
 - **Counts**: the Building's inspector shows its triangles, quads, colliders, materials and meshes as you build.
+- **Command Palette**: press Ctrl+K and type `bb:` (or Alt+Shift+Space): every tool, window, action on the selection and
+  library item by name. The **Library** has a star on each item and a Favorites tab.
 - **Select Similar** (right click a part): every part of its kind, those on its level, or those using the material of
   the face clicked.
 - **Probes, portals, foundation** (Building inspector): Add Reflection Probes fills each room with a box-projected probe;

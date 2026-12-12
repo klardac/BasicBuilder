@@ -234,6 +234,8 @@ namespace BasicBuilder.Tests
             Add(2.5f, () => Grab(scene, "scene_mirror"));
             Add(0.3f, () => { ToolManager.RestorePreviousPersistentTool(); Selection.activeObject = null; Backdrop(false); });
             EaseShots();
+            MoreShots();
+            PaletteShots();
             // a bake, then the history with its backup
             Add(0.5f, () =>
             {
@@ -271,6 +273,247 @@ namespace BasicBuilder.Tests
 
         /// <summary>What makes the tools easier since 2.16: the Quick Actions, the toolbar's settings, painting, repeated openings.</summary>
         static int repeatWas;
+        static bool dirtWas;
+
+        /// <summary>The stages of what came after 2.20: ramps, probes and portals, a foundation on a slope, dirt, a traced plan.</summary>
+        static void LaterStages()
+        {
+            dirtWas = BuilderSettings.instance.dirtMasks;
+            BuilderSettings.instance.dirtMasks = true;
+            BuilderSettings.instance.dirtHeight = 1f;
+            // stairs with their ramp colliders shown as green ramps
+            {
+                var b = Stage("ramps");
+                var g = b.GetLevels()[0];
+                var st = StairOps.Create(StairPreset.Straight, g.transform, new Vector3(0f, 0f, 0f));
+                var sp = StairOps.CreateSpiral(g.transform, new Vector3(4f, 0f, 2f));
+                st.stepMaterial = sp.stepMaterial = M("Oak Planks");
+                shown["ramps"] = b;
+            }
+            // a small house on a slope, its foundation reaching down into it
+            {
+                var s = Stage("foundation");
+                Object.DestroyImmediate(s.gameObject);
+                var h = HouseOps.Create(Vector3.zero, 8f, 6f, 1, 0.2f, Library.Theme("Brick"), HouseSide.MinusZ);
+                Onto("foundation", h.gameObject, new Vector3(4f, 0f, 3f));
+                var bd = h.GetComponent<Building>();
+                bd.foundationDepth = 1.4f;
+                bd.foundationMaterial = M("Stone Trim");
+                var slope = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                Object.DestroyImmediate(slope.GetComponent<Collider>());
+                slope.transform.SetParent(stages["foundation"].transform, false);
+                slope.transform.localPosition = new Vector3(4f, -0.9f, 3f);
+                var flat = stages["foundation"].transform.Find("Ground");
+                if (flat != null) Object.DestroyImmediate(flat.gameObject);
+                slope.transform.localRotation = Quaternion.Euler(0f, 0f, 9f);
+                slope.transform.localScale = Vector3.one * 3f;
+                slope.GetComponent<MeshRenderer>().sharedMaterial = ground;
+            }
+            // dirt and corner shade through the sample shader
+            {
+                var s = Stage("dirt");
+                Object.DestroyImmediate(s.gameObject);
+                var h = HouseOps.Create(Vector3.zero, 9f, 7f, 1, 0.2f, Library.Theme("Brick"), HouseSide.MinusZ);
+                Onto("dirt", h.gameObject, new Vector3(4.5f, 0f, 3.5f));
+                Material Dirty(Material from)
+                {
+                    var m = new Material(Shader.Find("Basic Builder/Lit Dirt")) { name = from.name + " Dirt" };
+                    m.SetTexture("_BaseMap", from.GetTexture("_BaseMap"));
+                    m.SetTextureScale("_BaseMap", from.GetTextureScale("_BaseMap"));
+                    m.SetColor("_DirtColor", new Color(0.12f, 0.1f, 0.08f));
+                    m.SetFloat("_DirtStrength", 1f);
+                    m.SetFloat("_CornerStrength", 1f);
+                    return m;
+                }
+                var brick = Dirty(M("Red Brick"));
+                foreach (var w in h.GetComponentsInChildren<BuilderWall>()) { w.frontMaterial = brick; }
+                foreach (var rm in h.GetComponentsInChildren<BuilderRoom>()) rm.roof = false;
+            }
+            // a plan image under a level, half traced
+            {
+                var b = Stage("plan");
+                var g = b.GetLevels()[0];
+                var tex = new Texture2D(512, 384) { name = "Plan" };
+                var px = Enumerable.Repeat(new Color(0.96f, 0.95f, 0.9f), 512 * 384).ToArray();
+                void Line(int x0, int y0, int x1, int y1)
+                {
+                    for (int x = Mathf.Min(x0, x1) - 3; x <= Mathf.Max(x0, x1) + 3; x++)
+                        for (int y = Mathf.Min(y0, y1) - 3; y <= Mathf.Max(y0, y1) + 3; y++)
+                            if (x >= 0 && y >= 0 && x < 512 && y < 384) px[y * 512 + x] = new Color(0.15f, 0.17f, 0.25f);
+                }
+                Line(32, 32, 480, 32); Line(480, 32, 480, 352); Line(480, 352, 32, 352); Line(32, 352, 32, 32); Line(280, 32, 280, 352); Line(32, 200, 280, 200);
+                tex.SetPixels(px); tex.Apply();
+                var img = PlanImageOps.Create(g, tex);
+                img.width = 12f;
+                PlanImageOps.Apply(img);
+                img.transform.position = g.transform.TransformPoint(new Vector3(6f, 0.01f, 4.5f));
+                // the outer walls drawn over it
+                Wall(g, 0.25f, "Red Brick", "Drywall", false, P(0.75f, 0.75f), P(11.25f, 0.75f), P(11.25f, 8.25f));
+            }
+        }
+
+        static void MoreShots()
+        {
+            Add(0.5f, () =>
+            {
+                // the ramps as green see-through slopes over the stairs
+                var green = Tone(new Color(0.2f, 0.85f, 0.35f));
+                foreach (var mc in stages["ramps"].GetComponentsInChildren<MeshCollider>())
+                {
+                    if (mc.sharedMesh == null || !mc.sharedMesh.name.Contains("Ramp")) continue;
+                    var go = new GameObject("Ramp View");
+                    go.transform.SetParent(mc.transform, false);
+                    go.transform.localPosition = Vector3.up * 0.02f;
+                    go.AddComponent<MeshFilter>().sharedMesh = mc.sharedMesh;
+                    go.AddComponent<MeshRenderer>().sharedMaterial = green;
+                }
+                Shot("ramps", "ramps", new Vector3(-3.5f, 5.5f, -6.5f), new Vector3(3f, 1.2f, 2f), 42f);
+                Shot("foundation", "foundation", new Vector3(-5f, 3.2f, -9.5f), new Vector3(4f, 0.6f, 3f), 44f);
+                Shot("dirt", "dirt", new Vector3(-2.5f, 2.4f, -5.5f), new Vector3(4f, 1.1f, 3.5f), 46f);
+            });
+            // probes and portals of the rooms, drawn as the Scene view shows them
+            Add(0.5f, () =>
+            {
+                Only("rooms");
+                var bd = stages["rooms"].GetComponentInChildren<Building>();
+                ProbeOps.AddReflectionProbes(bd);
+                ProbeOps.AddOcclusionPortals(bd);
+                scene.position = new Rect(10, 40, 1236, 980);
+                Backdrop(false);
+                SceneOn("rooms", null, new Vector3(3.6f, 1.0f, 3f), Quaternion.Euler(50f, -18f, 0f), 6f, null);
+                SceneView.duringSceneGui += DrawProbes;
+            });
+            Add(2.5f, () => Grab(scene, "scene_probes"));
+            Add(0.2f, () => SceneView.duringSceneGui -= DrawProbes);
+            // Select Similar: the ground floor's walls of the house selected
+            Add(0.5f, () =>
+            {
+                Only("house");
+                var w = stages["house"].GetComponentInChildren<BuilderWall>();
+                SelectSimilar.Select(SelectSimilar.OnLevel(w));
+                SceneOn("house", null, new Vector3(5.5f, 2.5f, 4.5f), Quaternion.Euler(30f, 30f, 0f), 9f, null);
+                SceneView.duringSceneGui += DrawSelected;
+            });
+            Add(2.5f, () => Grab(scene, "scene_select"));
+            Add(0.2f, () => SceneView.duringSceneGui -= DrawSelected);
+            // the plan image from above, half traced
+            Add(0.5f, () =>
+            {
+                Selection.activeObject = null;
+                SceneOn("plan", null, new Vector3(6f, 0f, 4.5f), Quaternion.Euler(70f, 0f, 0f), 7.5f, null);
+            });
+            Add(2.5f, () => Grab(scene, "scene_plan"));
+            Add(0.2f, () => { Backdrop(false); BuilderSettings.instance.dirtMasks = dirtWas; });
+        }
+
+        static void DrawSelected(SceneView v)
+        {
+            if (v != scene || Event.current.type != EventType.Repaint) return;
+            using (new Handles.DrawingScope(new Color(1f, 0.55f, 0.15f)))
+                foreach (var go in Selection.gameObjects)
+                    if (go.TryGetComponent<Renderer>(out var r)) Handles.DrawWireCube(r.bounds.center, r.bounds.size);
+        }
+
+        /// <summary>Only the shots of what came after 2.20 (the other pictures stay as they are in Logs/deck).</summary>
+        public static void RunNew()
+        {
+            hadLibrary = AssetDatabase.IsValidFolder(Library.Folder);
+            hadStyles = AssetDatabase.IsValidFolder("Assets/BasicBuilderStyles");
+            hadChecker = TexelChecker.Enabled;
+            savedMode = (int)DrawTool.CurrentMode;
+            savedThickness = EditorPrefs.GetFloat("BasicBuilder.Draw.Thickness", -1f);
+            System.IO.Directory.CreateDirectory(Out);
+            steps.Clear();
+            ShaderUtil.allowAsyncCompilation = false;
+            System.Globalization.CultureInfo.CurrentCulture = System.Globalization.CultureInfo.InvariantCulture;
+            Add(1f, () => Library.Install());
+            Add(1f, Build);
+            Add(0.5f, () =>
+            {
+                inspector = ScriptableObject.CreateInstance<DeckInspector>();
+                inspector.ShowPopup();
+                inspector.position = new Rect(20, 0, inspector.wide * DeckInspector.Zoom, 1080);
+                scene = EditorWindow.CreateWindow<SceneView>();
+                scene.position = new Rect(10, 40, 1236, 980);
+                scene.showGrid = false;
+                scene.sceneLighting = true;
+                scene.sceneViewState.showFog = true;
+                scene.sceneViewState.showSkybox = true;
+                scene.drawGizmos = false;
+                scene.overlayCanvas.overlaysEnabled = false;
+                scene.cameraSettings.fieldOfView = 44f;
+            });
+            MoreShots();
+            PaletteShots();
+            Add(0.5f, () =>
+            {
+                if (!hadLibrary) AssetDatabase.DeleteAsset(Library.Folder);
+                if (!hadStyles) AssetDatabase.DeleteAsset("Assets/BasicBuilderStyles");
+                TexelChecker.Enabled = hadChecker;
+                DrawTool.CurrentMode = (DrawTool.Mode)savedMode;
+                if (savedThickness < 0f) EditorPrefs.DeleteKey("BasicBuilder.Draw.Thickness");
+                else EditorPrefs.SetFloat("BasicBuilder.Draw.Thickness", savedThickness);
+                if (inspector != null) inspector.Close();
+                if (scene != null) scene.Close();
+                Debug.Log("[Deck] done");
+                EditorApplication.Exit(0);
+            });
+            index = 0;
+            due = EditorApplication.timeSinceStartup + steps[0].wait;
+            EditorApplication.update += Tick;
+        }
+
+        static string favoritesWas;
+
+        /// <summary>Unity's search with Basic Builder's commands, and the library's favorites.</summary>
+        static void PaletteShots()
+        {
+            Add(0.5f, () =>
+            {
+                Only("house");
+                Selection.activeGameObject = stages["house"].GetComponentInChildren<BuilderWall>().gameObject;
+                var view = UnityEditor.Search.SearchService.ShowContextual(CommandPalette.ProviderId);
+                view.SetSearchText("bb: wall");
+                var w = Resources.FindObjectsOfTypeAll<EditorWindow>().FirstOrDefault(x => x.GetType().Name.Contains("Search"));
+                if (w != null) w.position = new Rect(60, 80, 760, 560);
+            });
+            Add(3f, () =>
+            {
+                var w = Resources.FindObjectsOfTypeAll<EditorWindow>().FirstOrDefault(x => x.GetType().Name.Contains("Search"));
+                if (w != null) { Grab(w, "win_palette"); w.Close(); }
+                Selection.activeObject = null;
+            });
+            Add(0.5f, () =>
+            {
+                favoritesWas = EditorPrefs.GetString("BasicBuilder.Library.Favorites", "");
+                EditorPrefs.SetString("BasicBuilder.Library.Favorites", "Red Brick|Oak Planks|Clay Roof Tiles|Painted Sage|Stone Trim|Herringbone Parquet");
+                LibraryWindow.Open();
+                var lw = EditorWindow.GetWindow<LibraryWindow>();
+                lw.position = new Rect(40, 60, 900, 700);
+                Tab(1);
+                typeof(LibraryWindow).GetField("category", BindingFlags.Instance | BindingFlags.NonPublic)?.SetValue(lw, "Favorites");
+                lw.Repaint();
+            });
+            Add(5f, () => Grab(EditorWindow.GetWindow<LibraryWindow>(), "win_favorites"));
+            Add(0.3f, () =>
+            {
+                EditorWindow.GetWindow<LibraryWindow>().Close();
+                EditorPrefs.SetString("BasicBuilder.Library.Favorites", favoritesWas);
+            });
+        }
+
+        static void DrawProbes(SceneView v)
+        {
+            if (v != scene || Event.current.type != EventType.Repaint) return;
+            foreach (var p in stages["rooms"].GetComponentsInChildren<ReflectionProbe>())
+                using (new Handles.DrawingScope(new Color(0.3f, 0.8f, 1f), p.transform.localToWorldMatrix)) Handles.DrawWireCube(Vector3.zero, p.size);
+            foreach (var o in stages["rooms"].GetComponentsInChildren<OcclusionPortal>())
+            {
+                var so = new SerializedObject(o);
+                using (new Handles.DrawingScope(o.open ? new Color(1f, 0.85f, 0.2f) : new Color(1f, 0.4f, 0.3f), o.transform.localToWorldMatrix))
+                    Handles.DrawWireCube(so.FindProperty("m_Center").vector3Value, so.FindProperty("m_Size").vector3Value);
+            }
+        }
 
         /// <summary>A tool's panel (drawn at the bottom of the Scene view, this far up) in the inspector's window.</summary>
         static void Panel(string name, EditorTool tool, float up)

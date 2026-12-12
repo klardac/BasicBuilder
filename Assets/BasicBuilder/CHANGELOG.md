@@ -2,6 +2,13 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.22.0] - 2026-12-12
+
+### Added
+- **Command Palette**: Basic Builder's tools, windows, the selection's actions and the library in Unity's search
+  (Ctrl+K; "bb:" for only them; Alt+Shift+Space opens it so).
+- Library **favorites**: a star on each item, a Favorites tab (kept on this computer).
+
 ## [2.21.0] - 2026-12-12
 
 ### Added
