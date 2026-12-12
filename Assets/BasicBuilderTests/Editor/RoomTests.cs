@@ -108,6 +108,44 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ARoomNearlyLinedUp_StillSharesTheWall_WithoutStubs()
+        {
+            var a = Room(0f, 0f);
+            var r = Room(4.3f, 0.05f); // 10 cm off the other's wall, 5 cm along it
+            var walls = Parts<BuilderWall>(r);
+            Assert.IsTrue(walls.All(w => !w.closed), "its side by the other's wall is gone");
+            foreach (var w in walls)
+            {
+                float len = 0f;
+                for (int i = 0; i + 1 < w.points.Count; i++) len += (w.points[i + 1].position - w.points[i].position).magnitude;
+                Assert.Greater(len, r.thickness + 0.05f, "no stubs");
+            }
+        }
+
+        [Test]
+        public void AnOpeningThatNoLongerFits_IsHidden_NotPushedAlong()
+        {
+            Room(0f, 0f);
+            var r = Room(10f, 0f);
+            var go = new GameObject("Window");
+            go.transform.SetParent(Parts<BuilderWall>(r).Single().transform, false);
+            go.transform.position = new Vector3(10f - 1.2f, 0.9f, -1.6f);
+            go.AddComponent<BuilderOpening>();
+            BuilderSystem.Refresh(Parts<BuilderWall>(r).Single(), true);
+            Vector3 local = r.transform.InverseTransformPoint(go.transform.position);
+            RoomLayout.UpdateAll();
+            r.transform.position = new Vector3(3.6f, 0f, 0f); // its front wall now starts 30 cm from the window
+            RoomLayout.UpdateAll();
+            BuilderSystem.RefreshAll();
+            Assert.IsFalse(go.activeSelf, "kept hidden");
+            r.transform.position = new Vector3(10f, 0f, 0f);
+            RoomLayout.UpdateAll();
+            BuilderSystem.RefreshAll();
+            Assert.IsTrue(go.activeSelf);
+            Assert.AreEqual(local.x, r.transform.InverseTransformPoint(go.transform.position).x, 1e-3f, "back where it was");
+        }
+
+        [Test]
         public void RoomsWithRoofsThatTouch_ShareOne()
         {
             var a = Room(0f, 0f, true);

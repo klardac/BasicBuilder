@@ -149,7 +149,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The part of an axis-aligned segment (from a to e) inside a box (its sides included), as distances along it.</summary>
-        static bool Clip(Vector2 a, Vector2 e, Box b, out float t0, out float t1)
+        static bool Clip(Vector2 a, Vector2 e, Box b, out float t0, out float t1, float near = Eps)
         {
             t0 = t1 = 0f;
             Vector2 d = e - a;
@@ -158,7 +158,7 @@ namespace BasicBuilder.EditorTools
             Vector2 u = d / len;
             bool alongX = Mathf.Abs(u.x) > 0.5f;
             float across = alongX ? a.y : a.x;
-            if (across < (alongX ? b.z0 : b.x0) - Eps || across > (alongX ? b.z1 : b.x1) + Eps) return false;
+            if (across < (alongX ? b.z0 : b.x0) - near || across > (alongX ? b.z1 : b.x1) + near) return false;
             float s = alongX ? a.x : a.y, ds = alongX ? u.x : u.y;
             float ta = ((alongX ? b.x0 : b.z0) - s) / ds, tb = ((alongX ? b.x1 : b.z1) - s) / ds;
             t0 = Mathf.Max(0f, Mathf.Min(ta, tb));
@@ -195,8 +195,12 @@ namespace BasicBuilder.EditorTools
             var cuts = new List<Vector2>();
             foreach (var o in older)
                 if (In(r, o, 0f, out var box))
+                {
+                    // a side within a wall's thickness of the older room's wall (not lined up exactly) still merges into it
+                    float near = Mathf.Max(Eps, (r.thickness + o.thickness) * 0.5f);
                     for (int i = 0; i < 4; i++)
-                        if (Clip(loop[i], loop[(i + 1) % 4], box, out float t0, out float t1)) cuts.Add(new Vector2(start[i] + t0, start[i] + t1));
+                        if (Clip(loop[i], loop[(i + 1) % 4], box, out float t0, out float t1, near)) cuts.Add(new Vector2(start[i] + t0, start[i] + t1));
+                }
             cuts.Sort((a, b) => a.x.CompareTo(b.x));
             var merged = new List<Vector2>();
             foreach (var c in cuts)
@@ -209,7 +213,7 @@ namespace BasicBuilder.EditorTools
                 for (int k = 0; k < merged.Count; k++)
                 {
                     float s0 = merged[k].y, s1 = k + 1 < merged.Count ? merged[k + 1].x : merged[0].x + total;
-                    if (s1 - s0 < 0.02f) continue;
+                    if (s1 - s0 < r.thickness + 0.05f) continue; // a stub that would stick out of the wall it meets
                     var p = new Piece { s0 = s0, s1 = s1 };
                     p.points.Add(At(s0));
                     for (int i = 0; i < 8; i++)
@@ -264,7 +268,10 @@ namespace BasicBuilder.EditorTools
                     float dist = (a + (e - a).normalized * t - q).magnitude;
                     if (dist < best) { best = dist; s = start[i] + t; }
                 }
-                int on = pieces.FindIndex(p => p.closed || s >= p.s0 && s <= p.s1 || s + total >= p.s0 && s + total <= p.s1);
+                // it must fit on the piece, clear of the walls its ends meet: else it is kept hidden, not pushed along
+                float half = o.width * 0.5f + (o.trim ? o.trimWidth : 0f) + r.thickness * 0.5f + 0.05f;
+                bool Fits(Piece p, float at) => at - half >= p.s0 && at + half <= p.s1;
+                int on = pieces.FindIndex(p => p.closed || Fits(p, s) || Fits(p, s + total));
                 if (on >= 0)
                 {
                     if (o.transform.parent != walls[on].transform) { o.transform.SetParent(walls[on].transform, true); changed = true; }

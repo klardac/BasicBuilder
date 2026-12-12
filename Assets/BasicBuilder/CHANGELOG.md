@@ -2,6 +2,14 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.19.1] - 2026-12-12
+
+### Fixed
+- A window or door on a room's wall that a moved room cut short was pushed along the wall: it is kept hidden now and
+  comes back where it was.
+- Rooms a little off each other's walls (within a wall's thickness) did not share the wall, and short stubs of wall
+  could stick out of the house: they merge now, and stubs are left out.
+
 ## [2.19.0] - 2026-12-12
 
 ### Added
