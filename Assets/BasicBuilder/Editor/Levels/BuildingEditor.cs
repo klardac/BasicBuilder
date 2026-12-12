@@ -14,6 +14,8 @@ namespace BasicBuilder.EditorTools
             var b = (Building)target;
             var lv = b.GetLevels();
             InspectorUI.Header("Building", $"{lv.Count} level(s) · {Units.Length(lv.Sum(x => x.height))} high · active: {(b.ActiveLevel != null ? b.ActiveLevel.name : "none")}", null, "Building");
+            if (targets.Length == 1)
+                EditorGUILayout.LabelField(new GUIContent(MeshStats.Of(b.gameObject).ToString(), "What the building weighs now: its triangles (and the quads among them), colliders, materials and meshes. Check them before a bake."), EditorStyles.miniLabel);
             serializedObject.Update();
             var theme = serializedObject.FindProperty("theme");
             EditorGUILayout.PropertyField(theme, InspectorUI.Tip(theme, "Theme"));

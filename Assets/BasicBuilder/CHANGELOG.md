@@ -2,6 +2,14 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.17.0] - 2026-12-12
+
+### Added
+- **Quick Actions** bar for the selected part, at the Scene view's right (Settings > Quick Actions).
+- The toolbar can be reordered, its buttons hidden, and shown as icons only (Settings > Toolbar).
+- The Building inspector counts triangles, quads, colliders, materials and meshes.
+- Basic Builder's own icons for the toolbar and the Quick Actions.
+
 ## [2.16.1] - 2026-12-12
 
 ### Fixed

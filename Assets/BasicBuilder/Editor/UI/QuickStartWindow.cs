@@ -31,7 +31,7 @@ namespace BasicBuilder.EditorTools
             Step("4. Columns, stairs, railings, roofs", "Stairs come from the toolbar's Stairs menu; select stairs to add railings. Select a closed wall to add a roof or mouldings.",
                 ("Place Columns", PlaceColumnsTool.Activate), ("Draw Railing", () => DrawTool.Activate(DrawTool.Mode.Railing)));
             Step("5. Materials", "Drag a material from the Project window onto a face in the Scene view: it goes to that face only (front, back, top, reveal, trim...).");
-            Step("6. Bake", "When you are done, bake: the meshes stay and the settings go. A bake cannot be undone; everything else can (Ctrl+Z).",
+            Step("6. Bake", "When you are done, bake: the meshes stay and the settings go. Ctrl+Z undoes it too, and a backup is kept (History).",
                 ("Bake...", BakeWindow.Open));
             EditorGUILayout.Space();
             EditorGUILayout.LabelField("Shortcuts: Alt+Shift+W walls, F floor, R railing, O openings, C columns, S styles (Edit > Shortcuts > Basic Builder).", EditorStyles.wordWrappedMiniLabel);

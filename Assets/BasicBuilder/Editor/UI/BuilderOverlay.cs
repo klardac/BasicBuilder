@@ -16,18 +16,32 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = "basic-builder-toolbar";
 
-        BuilderOverlay() : base(
-            LevelDropdown.Id, DrawHouse.Id, DrawRoom.Id, DrawWalls.Id, DrawFloor.Id, DrawRailing.Id, PlaceOpenings.Id, PlaceColumns.Id, AddStairs.Id, AddRoof.Id,
-            AddCutter.Id, MirrorArray.Id, LibraryButton.Id, ShowLengths.Id, ShowRooms.Id, MeasureButton.Id, Styles.Id, Bake.Id, Help.Id)
-        { }
+        // the buttons in the order and with the look chosen in the settings
+        BuilderOverlay() : base(ToolbarItems.Ordered()) { }
+
+        public override void OnCreated()
+        {
+            base.OnCreated();
+            BuilderSettings.Changed += Relayout;
+        }
+
+        public override void OnWillBeDestroyed()
+        {
+            BuilderSettings.Changed -= Relayout;
+            base.OnWillBeDestroyed();
+        }
+
+        void Relayout() => ToolbarItems.Rebuild(this);
     }
 
     abstract class BuilderButton : EditorToolbarButton
     {
         protected BuilderButton(string text, string icon, string tip)
         {
-            this.text = text;
-            if (!string.IsNullOrEmpty(icon)) this.icon = EditorGUIUtility.IconContent(icon).image as Texture2D;
+            // the icon and name the toolbar's settings give it
+            string id = (string)GetType().GetField("Id")?.GetValue(null);
+            this.icon = ToolbarItems.Icon(id);
+            this.text = ToolbarItems.Text(id, text);
             tooltip = tip;
             clicked += Run;
         }
@@ -66,7 +80,8 @@ namespace BasicBuilder.EditorTools
 
         public ShowLengths()
         {
-            text = "Lengths";
+            text = ToolbarItems.Text(Id, "Lengths");
+            icon = ToolbarItems.Icon(Id);
             tooltip = "Show every wall's lengths in the Scene view, selected or not.";
             value = LengthLabels.Show;
             this.RegisterValueChangedCallback(e => { LengthLabels.Show = e.newValue; SceneView.RepaintAll(); });
@@ -80,7 +95,8 @@ namespace BasicBuilder.EditorTools
 
         public ShowRooms()
         {
-            text = "Rooms";
+            text = ToolbarItems.Text(Id, "Rooms");
+            icon = ToolbarItems.Icon(Id);
             tooltip = "Show every room's name and floor area in the Scene view (rename a room's floor to name the room).";
             value = RoomLabels.Show;
             this.RegisterValueChangedCallback(e => { RoomLabels.Show = e.newValue; SceneView.RepaintAll(); });
@@ -142,7 +158,8 @@ namespace BasicBuilder.EditorTools
 
         public AddStairs()
         {
-            text = "Stairs";
+            text = ToolbarItems.Text(Id, "Stairs");
+            icon = ToolbarItems.Icon(Id);
             tooltip = "Add stairs at the view's centre on the active level.";
             clicked += () =>
             {
@@ -195,7 +212,8 @@ namespace BasicBuilder.EditorTools
 
         public AddCutter()
         {
-            text = "Cutter";
+            text = ToolbarItems.Text(Id, "Cutter");
+            icon = ToolbarItems.Icon(Id);
             tooltip = "A boolean cutter at the view's centre: move it into walls, floors, roofs or meshes to cut them.";
             clicked += () =>
             {
@@ -230,7 +248,7 @@ namespace BasicBuilder.EditorTools
     sealed class Bake : BuilderButton
     {
         public const string Id = BuilderOverlay.Id + "/bake";
-        public Bake() : base("Bake", null, "Bake: keep the meshes, remove the settings (cannot be undone).") { }
+        public Bake() : base("Bake", null, "Bake: keep the meshes, remove the settings (Ctrl+Z undoes it).") { }
         protected override void Run() => BakeWindow.Open();
     }
 

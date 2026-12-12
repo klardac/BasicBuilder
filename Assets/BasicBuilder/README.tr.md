@@ -1,4 +1,4 @@
-# Basic Builder 2.16.1
+# Basic Builder 2.17.0
 
 *English: [README.md](README.md)*
 
@@ -200,6 +200,10 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   görünüşü, çatının kesiti, kolonun profili, merdivenin yandan görünüşü küçük çizimlerle. Katlar tablo halinde.
 - **Sağ tık menüsü (Scene view):** duvarda buraya pencere/kapı/niş ekle, köşe ekle/sil, duvarı burada böl (ya da
   döngüyü aç); zeminde buraya delik ekle, kenar boyunca korkuluk; katı seç, bake.
+- **Quick Actions**: bir parça seçince Scene view'ın sağında ona uyan düğmeler çıkar (duvar: Add Opening, Add Moulding,
+  Add Floor, Materials, Reverse, Bake; zemin, açıklık, merdiven, kolon, çatı, oda, ev için kendilerininki). Ayarlardan kapanır.
+- **Toolbar**: Settings > Basic Builder > Toolbar ile düğmeler gösterilir, gizlenir, sıralanır; yalnız ikon da seçilebilir.
+- **Sayılar**: Building inspector'ı tris, quad, collider, materyal ve mesh sayısını canlı gösterir.
 - **History** (`Tools > Basic Builder > History`): bake, ev yeniden kurma, kat silme, Array Apply ve çok objeli Mirror
   sahneyle birlikte listelenir; her birinden önce binanın yedeği alınır (`Assets/Basic Builder Backups`, bina başına son 10;
   Settings > Backups To Keep). **Undo To Here** o işlemi ve sonrasını geri alır; **Restore** yedeği binanın yerine koyar (önce

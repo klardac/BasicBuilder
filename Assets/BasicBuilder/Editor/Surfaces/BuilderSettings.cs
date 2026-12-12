@@ -96,6 +96,18 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Automatic backups kept per building (Assets/Basic Builder Backups); checkpoints are never thrown away."), Min(1)]
         public int backupsToKeep = 10;
 
+        [Tooltip("A bar of buttons for what is selected, at the Scene view's right.")]
+        public bool quickActions = true;
+
+        [Tooltip("The toolbar's buttons show their icon only (those without an icon keep their name).")]
+        public bool toolbarIconsOnly;
+
+        [Tooltip("The toolbar's buttons in this order (the ones missing go at the end).")]
+        public List<string> toolbarOrder = new List<string>();
+
+        [Tooltip("The toolbar's buttons that are hidden.")]
+        public List<string> toolbarHidden = new List<string>();
+
         // no longer shown: each wall, floor, column and railing has its own Collider choice; read once to carry
         // older parts over
         [Tooltip("Colliders of parts made before each part had its own Collider choice.")]
@@ -157,6 +169,7 @@ namespace BasicBuilder.EditorTools
                     Field("detailShadows", "Small Parts Cast Shadows");
                     Field("checkMeshes", "Check Meshes");
                     Field("backupsToKeep", "Backups To Keep");
+                    Field("quickActions", "Quick Actions");
                     Field("centimetres", "Lengths In Centimetres");
 
                     EditorGUILayout.Space();
@@ -172,6 +185,11 @@ namespace BasicBuilder.EditorTools
                     Field("cornerSegments", "Rounded Corner Segments");
                     Field("wallMaterial", "Default Wall Material");
                     Field("floorMaterial", "Default Floor Material");
+
+                    EditorGUILayout.Space();
+                    EditorGUILayout.LabelField("Toolbar", EditorStyles.boldLabel);
+                    Field("toolbarIconsOnly", "Icons Only");
+                    ToolbarItems.Settings();
 
                     EditorGUILayout.Space();
                     EditorGUILayout.LabelField("Surfaces", EditorStyles.boldLabel);

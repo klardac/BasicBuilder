@@ -1,4 +1,4 @@
-# Basic Builder 2.16.1
+# Basic Builder 2.17.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -96,6 +96,11 @@ which is installed first if it is not there yet.
 
 - **Draw:** `Draw Walls` / `Draw Floor`. Clicking the first corner or pressing Enter finishes; Backspace removes the last corner,
   Esc cancels, a right click finishes and leaves the tool.
+- **Quick Actions**: select a part and a small bar at the Scene view's right offers what fits it (a wall: Add Opening, Add
+  Moulding, Add Floor, Materials, Reverse, Bake; a floor, an opening, stairs, a column, a roof, a room, a house: theirs).
+  Settings > Quick Actions turns it off.
+- **Toolbar**: Settings > Basic Builder > Toolbar shows, hides and reorders its buttons, and can show icons only.
+- **Counts**: the Building's inspector shows its triangles, quads, colliders, materials and meshes as you build.
 - **History** (`Tools > Basic Builder > History`): bakes, house rebuilds, removed levels, applied arrays and mirrors of
   several objects are listed with the scene, each with a backup of its building (a prefab in `Assets/Basic Builder Backups`,
   the newest 10 per building kept; Settings > Backups To Keep). **Undo To Here** undoes an operation and everything after it;
