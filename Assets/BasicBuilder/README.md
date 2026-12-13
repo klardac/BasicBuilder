@@ -1,4 +1,4 @@
-# Basic Builder 2.22.1
+# Basic Builder 2.23.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -125,10 +125,11 @@ which is installed first if it is not there yet.
   spacing pivot to pivot or as a gap. Copies follow the original (prefabs stay prefabs); a window or door is copied along its
   wall and round corners, leaving out copies that do not fit; **Fill Wall** spreads a number of them (or as many as a
   spacing allows) across their straight stretch of wall, inside a start and end margin, centred. **Apply** keeps the copies and removes the array.
-- **House:** click two opposite corners: a finished house inside them (its outer walls stay inside), one to three storeys,
-  split into rooms with inside doors, windows, a front door, stairs with railings and one roof, in the Brick, Modern or Rustic
-  theme. Its front faces the camera; change the front, size, storeys, wall thickness or theme on the **House** component and it
-  is built again (it asks first if you changed it by hand).
+- **House:** click its corners like walls (square corners only, so L, T or U plans; two corners and Enter make a rectangle):
+  a finished house inside them (its outer walls stay inside), one to three storeys, a hall from the front door that the
+  rooms open onto, inside doors, windows, stairs going up from the hall with railings and one roof, in the Brick, Modern or
+  Rustic theme. Its front faces the camera; drag its corner handles in the Scene view, or change the front, storeys, wall
+  thickness or theme on the **House** component, and it is built again (it asks first if you changed it by hand).
 - **Room:** click two opposite corners: a **Room** object whose walls (inside the corners), floor and, if you like, roof are
   its children. Size it in its inspector or with its cubes, move it with the blue square in the middle of its floor (it lands
   on other rooms' walls and the grid; Ctrl: freely). Where a room meets one moved or made before it, the two share one wall;

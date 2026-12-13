@@ -151,6 +151,12 @@ namespace BasicBuilder.EditorTools
                 Undo.RegisterFullObjectHierarchyUndo(r, "Bake");
             foreach (var p in parts)
                 if (p.gameObject.scene.IsValid()) scenes.Add(p.gameObject.scene);
+            // arrays are done: their copies stay as they are, and an opening left with nothing else on it can go
+            foreach (var r in roots.Where(r => r != null))
+            {
+                foreach (var c in r.GetComponentsInChildren<BuilderArrayCopy>(true)) Undo.DestroyObjectImmediate(c);
+                foreach (var a in r.GetComponentsInChildren<BuilderArray>(true)) Undo.DestroyObjectImmediate(a);
+            }
             // rooms are found from the walls, which the bake removes: find them first
             Dictionary<BuildingLevel, List<List<Vector2>>> rooms = null;
             HashSet<GameObject> walls = null;

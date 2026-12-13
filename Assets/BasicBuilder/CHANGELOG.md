@@ -2,6 +2,25 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.23.0] - 2026-12-14
+
+### Added
+- **Any square-cornered house** (L, T, U...): Draw House is drawn corner by corner like walls (two corners and Enter still
+  make a rectangle). A selected house shows corner handles in the Scene view; dragging one rebuilds it.
+- Door **Threshold**: a sill across the wall under the door; the leaf is shortened from below by the same amount.
+  Library front, glazed and patio doors get 2 cm (run Update Library).
+- Quick Actions: a few basic settings of the selected parts under the actions (wall thickness and height, railing infill,
+  stairs style, roof pitch and so on); several selected parts change together.
+- Library, Mine tab: "What makes a good material" explains seamless textures, real size, Wrap Mode and normal maps.
+
+### Changed
+- New houses get a hall from the front door with corridors into the other wings; rooms open onto the hall where they can,
+  and the stairs go up from the hall.
+- A house's Width and Depth are no longer in the inspector; drag its corners instead.
+
+### Fixed
+- Bake left windows that had an array (and their copies or mirrored copies) behind.
+
 ## [2.22.1] - 2026-12-12
 
 ### Fixed

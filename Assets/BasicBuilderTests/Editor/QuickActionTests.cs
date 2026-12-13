@@ -1,6 +1,7 @@
 using System.Linq;
 using BasicBuilder.EditorTools;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 
 namespace BasicBuilder.Tests
@@ -87,6 +88,24 @@ namespace BasicBuilder.Tests
             int mats = parts.SelectMany(p => p.GetComponent<MeshRenderer>().sharedMaterials).Distinct().Count();
             Assert.AreEqual(mats, BakeOps.EstimateObjects(parts, CombineMode.ByMaterial, objects), "one per material");
             Assert.AreEqual(2, BakeOps.EstimateObjects(parts, CombineMode.ByRoom, objects), "the room and the level's walls");
+        }
+
+        [Test]
+        public void QuickSettings_NameRealFields()
+        {
+            foreach (var (type, _, fields) in QuickActions.Settings)
+            {
+                var go = new GameObject("Quick Settings Probe");
+                go.transform.SetParent(b.transform, false);
+                {
+                    var so = new SerializedObject(go.AddComponent(type));
+                    foreach (var (field, _, offWhen) in fields)
+                    {
+                        Assert.IsNotNull(so.FindProperty(field), $"{type.Name}.{field}");
+                        if (offWhen != null) Assert.AreEqual(SerializedPropertyType.Boolean, so.FindProperty(offWhen)?.propertyType, $"{type.Name}.{offWhen}");
+                    }
+                }
+            }
         }
 
         [Test]

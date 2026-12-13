@@ -51,6 +51,33 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void AThreshold_RaisesTheLeafFromBelow()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(new Vector2(0, 0)), new PlanPoint(new Vector2(4, 0)) }, false, G.transform, 0.2f);
+            var m = Door(w, 2f);
+            var leaf = m.GetComponent<BuilderDoor>().leaves[0];
+            Bounds Leaf() { var mb = leaf.GetComponent<MeshFilter>().sharedMesh.bounds; return new Bounds(m.transform.InverseTransformPoint(leaf.TransformPoint(mb.center)), mb.size); }
+            var before = Leaf();
+            var frameMin = m.GetComponent<MeshFilter>().sharedMesh.bounds.min.y;
+
+            m.threshold = 0.05f;
+            BuilderSystem.Refresh(m);
+            var after = Leaf();
+            Assert.AreEqual(before.min.y + 0.05f, after.min.y, 1e-3f, "the leaf starts higher by the threshold");
+            Assert.AreEqual(before.max.y, after.max.y, 1e-3f, "its top stays");
+            var frame = m.GetComponent<MeshFilter>().sharedMesh;
+            Assert.AreEqual(frameMin, frame.bounds.min.y, 1e-3f, "the threshold sits on the floor");
+            Assert.Greater(frame.vertices.Count(v => Mathf.Abs(v.y - 0.05f) < 1e-3f && Mathf.Abs(v.z) > 0.09f), 3, "with its top at the threshold height, across the wall");
+
+            var style = ScriptableObject.CreateInstance<OpeningStyle>();
+            style.modelStyle = OpeningModelStyle.Door;
+            style.threshold = 0.03f;
+            StyleOps.CopyModel(style, m);
+            Assert.AreEqual(0.03f, m.threshold, 1e-5f, "a style brings its threshold");
+            Object.DestroyImmediate(style);
+        }
+
+        [Test]
         public void OpenableDoor_HasALeafOnItsHinge_ThatSwingsTheChosenWay()
         {
             var w = PartOps.CreateWall(new[] { new PlanPoint(new Vector2(0, 0)), new PlanPoint(new Vector2(4, 0)) }, false, G.transform, 0.2f);

@@ -18,6 +18,8 @@ namespace BasicBuilder.EditorTools
         public LeafDesign design;
         public int panels = 2;
         public bool handle;
+        /// <summary>Doors: height of the threshold across the bottom; the leaf starts above it.</summary>
+        public float threshold;
         /// <summary>How far a window's sash is turned open (degrees), to the front or the back.</summary>
         public float sash;
         public bool sashOut;
@@ -45,6 +47,7 @@ namespace BasicBuilder.EditorTools
             Frame(mb, line, !openBottom, fw, fd, s.z, s);
             // the inner opening, inside the frame
             var poly = Inner(s, fw);
+            if (s.door && s.threshold > 0f) Box(mb, s.x0, s.x1, s.y0, s.y0 + s.threshold, -s.face, s.face, FrameSlot);
             if (s.style == OpeningModelStyle.Door)
             {
                 if (s.separateLeaves) return;
@@ -75,11 +78,11 @@ namespace BasicBuilder.EditorTools
 
         static float FrameWidth(OpeningModelSpec s) => Mathf.Clamp(s.frameWidth, 0.01f, Mathf.Min(s.x1 - s.x0, s.y1 - s.y0) * 0.3f);
 
-        /// <summary>The opening inside the frame (a door's reaches down to just above the floor).</summary>
+        /// <summary>The opening inside the frame (a door's reaches down to just above the floor, or its threshold).</summary>
         static List<Vector2> Inner(OpeningModelSpec s, float fw)
         {
             var inner = Outline(s, fw, false);
-            if (s.door) for (int i = 0; i < inner.Count; i++) { var n = inner[i]; if (n.p.y < s.y0 + fw + 1e-4f) n.p.y = s.y0 + 0.01f; inner[i] = n; }
+            if (s.door) for (int i = 0; i < inner.Count; i++) { var n = inner[i]; if (n.p.y < s.y0 + fw + 1e-4f) n.p.y = s.y0 + Mathf.Max(0f, s.threshold) + 0.01f; inner[i] = n; }
             return inner.ConvertAll(n => n.p);
         }
 

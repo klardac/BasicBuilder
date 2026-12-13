@@ -610,6 +610,8 @@ namespace BasicBuilder.EditorTools
                         EditorGUILayout.PropertyField(serializedObject.FindProperty("leafPanels"), InspectorUI.Tip(serializedObject.FindProperty("leafPanels"), "Panels"));
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("handle"));
                 }
+                if (style.enumValueIndex != (int)OpeningModelStyle.Window || style.hasMultipleDifferentValues)
+                    InspectorUI.Length(serializedObject.FindProperty("threshold"), "Threshold", 0f, 0.1f, "Raises the bottom of the door: the leaf gets as much shorter from below.");
                 if (style.enumValueIndex == (int)OpeningModelStyle.Window || style.hasMultipleDifferentValues)
                 {
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("sashAngle"), InspectorUI.Tip(serializedObject.FindProperty("sashAngle"), "Open Sash"));

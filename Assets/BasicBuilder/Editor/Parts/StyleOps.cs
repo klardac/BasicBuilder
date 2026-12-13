@@ -35,7 +35,7 @@ namespace BasicBuilder.EditorTools
         public static void CopyModel(OpeningStyle s, BuilderOpeningModel m)
         {
             m.style = s.modelStyle; m.columns = s.columns; m.rows = s.rows; m.frameWidth = s.frameWidth; m.frameDepth = s.frameDepth;
-            m.leafDesign = s.leafDesign; m.leafPanels = s.leafPanels; m.handle = s.handle; m.shutters = s.shutters; m.flowerBox = s.flowerBox;
+            m.leafDesign = s.leafDesign; m.leafPanels = s.leafPanels; m.handle = s.handle; m.threshold = s.threshold; m.shutters = s.shutters; m.flowerBox = s.flowerBox;
             m.frameMaterial = s.frameMaterial; m.glassMaterial = s.glassMaterial; m.leafMaterial = s.leafMaterial;
             m.handleMaterial = s.handleMaterial; m.shutterMaterial = s.shutterMaterial;
         }
@@ -83,7 +83,7 @@ namespace BasicBuilder.EditorTools
             if (m != null)
             {
                 s.modelStyle = m.style; s.columns = m.columns; s.rows = m.rows; s.frameWidth = m.frameWidth; s.frameDepth = m.frameDepth;
-                s.leafDesign = m.leafDesign; s.leafPanels = m.leafPanels; s.handle = m.handle; s.shutters = m.shutters; s.flowerBox = m.flowerBox;
+                s.leafDesign = m.leafDesign; s.leafPanels = m.leafPanels; s.handle = m.handle; s.threshold = m.threshold; s.shutters = m.shutters; s.flowerBox = m.flowerBox;
                 s.frameMaterial = m.frameMaterial; s.glassMaterial = m.glassMaterial; s.leafMaterial = m.leafMaterial;
                 s.handleMaterial = m.handleMaterial; s.shutterMaterial = m.shutterMaterial;
             }

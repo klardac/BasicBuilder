@@ -169,6 +169,70 @@ namespace BasicBuilder.Tests
             finally { HouseOps.LibraryFolder = Library.Folder; }
         }
 
+        static readonly List<Vector2> LShape = new List<Vector2>
+        {
+            new Vector2(-7f, -5f), new Vector2(7f, -5f), new Vector2(7f, 0f), new Vector2(0f, 0f), new Vector2(0f, 5f), new Vector2(-7f, 5f),
+        };
+
+        [Test]
+        public void HousePlan_OfAnL_FillsIt_AndEveryRoomOpensOntoTheHall()
+        {
+            foreach (bool storeys in new[] { false, true })
+            {
+                var poly = HouseOps.CentreLine(LShape, 0.2f);
+                var plan = HouseOps.Plan(poly, 0.2f, storeys);
+                Assert.IsNotNull(plan.spine, "a hall from the front door");
+                Assert.Greater(plan.halls.Count, 1, "with a corridor into the other wing");
+                Assert.GreaterOrEqual(plan.rooms.Count, 4);
+                var all = plan.halls.Concat(plan.rooms).ToList();
+                Assert.AreEqual(HouseOps.SignedArea(poly), all.Sum(a => a.W * a.H), 0.01f, "rooms and halls fill the house without overlapping");
+                foreach (var r in plan.rooms)
+                {
+                    Assert.GreaterOrEqual(Mathf.Min(r.W, r.H), 2.5f, "no room too narrow");
+                    Assert.IsTrue(plan.halls.Any(h => HouseOps.Shared(r, h, out _, out _, out float lo, out float hi) && hi - lo >= 1.2f), $"a room at {r.U:0.0}, {r.V:0.0} opens onto the hall");
+                }
+                foreach (var (a, b) in plan.links) Assert.IsTrue(HouseOps.Shared(a, b, out _, out _, out float lo, out float hi) && hi - lo >= 1f, "the hall's pieces join");
+            }
+        }
+
+        [Test]
+        public void LShapedHouse_IsBuiltWithoutAWarning_StairsInTheHall()
+        {
+            HouseOps.LibraryFolder = Folder;
+            try
+            {
+                var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+                var h = HouseOps.Create(new Vector3(80f, 0f, 0f), LShape, 2, 0.2f, theme, HouseSide.MinusZ);
+                created.Add(h.gameObject);
+                var b = h.GetComponent<Building>();
+                foreach (var t in BuilderSystem.PartTypes)
+                    foreach (Component p in b.GetComponentsInChildren(t))
+                        Assert.IsEmpty(BuilderSystem.Warnings(p), p.name);
+                foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
+                    Assert.IsFalse(BuilderSystem.OpeningIssues.TryGetValue(o, out string why), $"{o.name}: {why}");
+                Assert.AreEqual(1, b.GetComponentsInChildren<BuilderRoof>().Length, "one roof over the L");
+                var stairs = b.GetComponentInChildren<BuilderStairs>();
+                Assert.AreEqual("Hall", stairs.transform.parent.name, "the stairs go up from the hall");
+                Assert.IsTrue(b.GetComponentsInChildren<BuilderRailing>().Any(r => r.name == "Stairwell Railing"));
+                // the walls stay inside the L (none in its missing corner)
+                foreach (var w in b.GetComponentsInChildren<BuilderWall>())
+                    foreach (var p in w.points.Select(p => w.transform.TransformPoint(new Vector3(p.position.x, 0f, p.position.y)) - new Vector3(80f, 0f, 0f)))
+                        Assert.IsFalse(p.x > 0.05f && p.z > 0.05f, $"{w.name} at {p}");
+                Assert.Less(b.GetComponentsInChildren<BuilderOpening>().Single(o => o.name == "Oak Front Door").transform.position.z, -4.5f);
+
+                // a corner moved: built again on the new outline
+                var outline = new List<Vector2>(LShape);
+                outline[3] = new Vector2(2f, 0f);
+                outline[4] = new Vector2(2f, 5f);
+                Assert.IsNull(HouseOps.Problem(outline));
+                HouseOps.SetOutline(h, outline);
+                HouseOps.Build(h);
+                Assert.AreEqual(1, b.GetComponentsInChildren<BuilderRoof>().Length);
+                Assert.IsNotNull(HouseOps.Problem(new List<Vector2> { Vector2.zero, new Vector2(4f, 1f), new Vector2(4f, 4f), new Vector2(0f, 4f) }), "corners must be square");
+            }
+            finally { HouseOps.LibraryFolder = Library.Folder; }
+        }
+
         [Test]
         public void SampleHouse_IsBuiltWithoutAWarning()
         {

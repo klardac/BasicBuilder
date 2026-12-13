@@ -207,6 +207,7 @@ namespace BasicBuilder.EditorTools
                     break;
                 case BuilderHouse h:
                     if (h.front == HouseSide.MinusX || h.front == HouseSide.PlusX) h.front = h.front == HouseSide.MinusX ? HouseSide.PlusX : HouseSide.MinusX;
+                    if (h.outline.Count > 0) h.outline = h.outline.Select(p => new Vector2(-p.x, p.y)).Reverse().ToList();
                     break;
                 default: return;
             }

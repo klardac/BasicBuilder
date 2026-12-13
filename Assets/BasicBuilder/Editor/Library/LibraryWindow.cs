@@ -147,6 +147,20 @@ namespace BasicBuilder.EditorTools
         /// <summary>Your materials: drop materials or textures here to add them (a texture becomes a material).</summary>
         void MyMaterials(float w, float h)
         {
+            rules = EditorGUILayout.Foldout(rules, "What makes a good material", true);
+            if (rules)
+            {
+                var s = BuilderSettings.instance;
+                float tile = s.defaultTextureSize / Mathf.Max(1f, s.texelDensity);
+                EditorGUILayout.HelpBox(
+                    "• Seamless (tileable): its left edge carries on into its right edge and its top into its bottom. Walls and floors repeat it many times, so any seam shows.\n" +
+                    $"• Real size: one repeat covers its size in pixels ÷ the texel density. At {s.texelDensity:0} px/m a {s.defaultTextureSize} px texture covers {tile:0.##} m, so a {s.defaultTextureSize} px brick texture should show {tile:0.##} m of wall. Another size: add a Material Rule (Project Settings > Basic Builder) with its size in metres.\n" +
+                    "• Square and a power of two: 512, 1024, 2048 px.\n" +
+                    "• Wrap Mode Repeat (the import default), no lighting or shadows painted in: the scene lights it.\n" +
+                    "• A normal map next to it, named like it plus _Normal or _N, is found and set up when you drop the texture.\n" +
+                    "• Drop a texture: a material of this project's render pipeline is made. Drop a material: it is copied here.", MessageType.None);
+                if (GUILayout.Button("Open Material Rules", EditorStyles.miniButton)) SettingsService.OpenProjectSettings(BuilderSettingsProvider.Path);
+            }
             var drop = GUILayoutUtility.GetRect(0f, 44f, GUILayout.ExpandWidth(true));
             GUI.Box(drop, "Drop materials or textures here to add them", EditorStyles.helpBox);
             var e = Event.current;
@@ -180,6 +194,7 @@ namespace BasicBuilder.EditorTools
         }
 
         string presetSearch = "";
+        bool rules;
 
         /// <summary>Case-blind search in names (all words must appear).</summary>
         internal static bool Matches(string name, string query) =>

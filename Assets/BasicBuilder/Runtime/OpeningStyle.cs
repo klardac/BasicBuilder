@@ -51,6 +51,7 @@ namespace BasicBuilder
         [Tooltip("What a door's leaf looks like.")] public LeafDesign leafDesign;
         [Tooltip("Panels on a door's leaf.")] [Range(1, 6)] public int leafPanels = 2;
         [Tooltip("A handle on a door's leaf.")] public bool handle;
+        [Tooltip("Height of a door's threshold (m); its leaf is as much shorter. 0 = none.")] [Min(0f)] public float threshold;
         [Tooltip("Shutters beside a window.")] public bool shutters;
         [Tooltip("A flower box under a window.")] public bool flowerBox;
         [Tooltip("Material of the model's frame and bars.")] public Material frameMaterial;

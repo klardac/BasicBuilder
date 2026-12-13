@@ -68,8 +68,8 @@ namespace BasicBuilder.EditorTools
         static float HouseThickness { get => EditorPrefs.GetFloat("BasicBuilder.House.Thickness", 0.2f); set => EditorPrefs.SetFloat("BasicBuilder.House.Thickness", Mathf.Max(0.05f, value)); }
         static int HouseTheme { get => EditorPrefs.GetInt("BasicBuilder.House.Theme", 0); set => EditorPrefs.SetInt("BasicBuilder.House.Theme", value); }
 
-        /// <summary>A rectangle by two corners: a room or a house.</summary>
-        static bool TwoCorners => CurrentMode == Mode.Room || CurrentMode == Mode.House;
+        /// <summary>A rectangle by two corners: a room.</summary>
+        static bool TwoCorners => CurrentMode == Mode.Room;
 
         static bool FloorUnderRoom
         {
@@ -150,7 +150,7 @@ namespace BasicBuilder.EditorTools
                 lastClick = EditorApplication.timeSinceStartup;
                 if (TwoCorners)
                 {
-                    // a room or a house: two opposite corners
+                    // a room: two opposite corners
                     if (points.Count == 0) points.Add(hover);
                     else if (RoomFits(points[0], hover)) { points.Add(hover); Finish(true); }
                 }
@@ -189,7 +189,7 @@ namespace BasicBuilder.EditorTools
             p = ray.GetPoint(t);
             Vector3 raw = p;
             snapped = default;
-            if (e.shift && points.Count > 0)
+            if (e.shift && points.Count > 0 && CurrentMode != Mode.House)
             {
                 // 45 degree steps from the last corner
                 Vector3 last = points[points.Count - 1], d = p - last;
@@ -200,8 +200,8 @@ namespace BasicBuilder.EditorTools
             }
             else if (!e.control)
             {
-                // snap in the parent's space (the building may be rotated)
-                var parent = PartOps.DefaultParent(out _);
+                // snap in the parent's space (the building may be rotated; a house makes a building of its own)
+                var parent = CurrentMode == Mode.House ? null : PartOps.DefaultParent(out _);
                 float g = BuilderSettings.instance.SafeGrid;
                 Vector3 local = parent != null ? parent.InverseTransformPoint(p) : p;
                 local.x = Mathf.Round(local.x / g) * g;
@@ -216,6 +216,12 @@ namespace BasicBuilder.EditorTools
                     parent != null ? parent.right : Vector3.right, parent != null ? parent.forward : Vector3.forward);
                 p = snapped.p;
             }
+            if (CurrentMode == Mode.House && points.Count > 0)
+            {
+                // a house's corners are square: along X or Z from the last corner
+                Vector3 last = points[points.Count - 1];
+                if (Mathf.Abs(p.x - last.x) > Mathf.Abs(p.z - last.z)) p.z = last.z; else p.x = last.x;
+            }
             p.y = y;
             return true;
         }
@@ -225,8 +231,9 @@ namespace BasicBuilder.EditorTools
             var col = CurrentMode == Mode.Walls || TwoCorners ? new Color(1f, 0.6f, 0.15f, 1f) : CurrentMode == Mode.Railing ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
             var line = new List<Vector3>(points);
             if (hoverValid) line.Add(hover);
-            if (TwoCorners && line.Count == 2) line = CurrentMode == Mode.House ? Square(line[0], line[1]) : Rectangle(line[0], line[1]);
-            if (CurrentMode == Mode.Floor && line.Count >= 3) line.Add(line[0]);
+            if (TwoCorners && line.Count == 2) line = Rectangle(line[0], line[1]);
+            if (CurrentMode == Mode.House && line.Count == 2 && points.Count == 1) line = Square(line[0], line[1]);
+            if ((CurrentMode == Mode.Floor || CurrentMode == Mode.House) && line.Count >= 3) line.Add(line[0]);
             Handles.color = col;
             if (line.Count >= 2) Handles.DrawAAPolyLine(4f, line.ToArray());
             foreach (var p in points)
@@ -257,7 +264,7 @@ namespace BasicBuilder.EditorTools
                     string text = typed.Length > 0 ? $"{typed}_ m  (Enter)" : Units.Length(len);
                     if (TwoCorners)
                     {
-                        var parent = CurrentMode == Mode.House ? null : PartOps.DefaultParent(out _);
+                        var parent = PartOps.DefaultParent(out _);
                         var d = parent != null ? parent.InverseTransformVector(hover - points[0]) : hover - points[0];
                         text = $"{Units.Length(Mathf.Abs(d.x))} × {Units.Length(Mathf.Abs(d.z))}";
                     }
@@ -275,11 +282,12 @@ namespace BasicBuilder.EditorTools
             CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room", "House" });
             if (CurrentMode == Mode.House)
             {
-                HouseFloors = EditorGUILayout.IntSlider(new GUIContent("Storeys", "With more than one, stairs go up from the living room."), HouseFloors, 1, 3);
+                HouseFloors = EditorGUILayout.IntSlider(new GUIContent("Storeys", "With more than one, stairs go up from the hall."), HouseFloors, 1, 3);
                 HouseThickness = EditorGUILayout.FloatField(new GUIContent("Wall Thickness (m)", "Every wall's, inside and out."), HouseThickness);
                 var names = System.Array.ConvertAll(Library.Themes, d => d.name);
                 HouseTheme = EditorGUILayout.Popup(new GUIContent("Theme", "Materials, doors and windows."), Mathf.Clamp(HouseTheme, 0, names.Length - 1), names);
-                GUILayout.Label("Click two opposite corners: a finished house inside them, its front facing the camera. Change it on the House after.", EditorStyles.wordWrappedMiniLabel);
+                GUILayout.Label("Click its corners (they turn square); click the first one or press Enter to close it. Two corners and Enter: a rectangle. " +
+                                "Its front faces the camera. Drag the House's corners after to change it.", EditorStyles.wordWrappedMiniLabel);
             }
             if (CurrentMode == Mode.Room)
             {
@@ -339,7 +347,6 @@ namespace BasicBuilder.EditorTools
         /// <summary>Whether a room (or a house) between these corners has space inside its walls.</summary>
         internal static bool RoomFits(Vector3 a, Vector3 b)
         {
-            if (CurrentMode == Mode.House) return Mathf.Abs(b.x - a.x) >= 3f && Mathf.Abs(b.z - a.z) >= 3f;
             var r = Rectangle(a, b);
             float t = Style != null ? Style.thickness : Thickness;
             return (r[1] - r[0]).magnitude > 2f * t + 0.3f && (r[2] - r[1]).magnitude > 2f * t + 0.3f;
@@ -369,19 +376,37 @@ namespace BasicBuilder.EditorTools
             Selection.activeGameObject = room.gameObject;
         }
 
-        /// <summary>A house inside the clicked corners, its front towards the camera.</summary>
+        /// <summary>
+        /// A house inside the clicked corners (two: a rectangle; more: the outline, closed with a square corner if the last
+        /// side does not reach the first corner), its front towards the camera.
+        /// </summary>
         void FinishHouse()
         {
-            Vector3 a = points[0], b = points[1];
+            var corners = new List<Vector3>(points);
+            if (corners.Count == 2) corners = Square(corners[0], corners[1]).GetRange(0, 4);
+            else
+            {
+                Vector3 first = corners[0], last = corners[corners.Count - 1];
+                if (Mathf.Abs(first.x - last.x) > 1e-3f && Mathf.Abs(first.z - last.z) > 1e-3f) corners.Add(new Vector3(last.x, last.y, first.z));
+            }
+            Vector3 min = corners[0], max = corners[0];
+            foreach (var p in corners) { min = Vector3.Min(min, p); max = Vector3.Max(max, p); }
+            Vector3 centre = (min + max) * 0.5f;
+            var outline = corners.ConvertAll(p => new Vector2(p.x - centre.x, p.z - centre.z));
+            string problem = HouseOps.Problem(outline);
+            if (problem != null)
+            {
+                SceneView.lastActiveSceneView?.ShowNotification(new GUIContent(problem));
+                return;
+            }
             points.Clear();
             if (!Library.Installed)
             {
                 if (!EditorUtility.DisplayDialog("Basic Builder", "The house is made with the library's materials, doors and windows. Install the library now?", "Install", "Cancel")) return;
                 Library.Install();
             }
-            Vector3 centre = (a + b) * 0.5f;
             var cam = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera.transform.position : centre - Vector3.forward;
-            var h = HouseOps.Create(centre, Mathf.Abs(b.x - a.x), Mathf.Abs(b.z - a.z), HouseFloors, HouseThickness,
+            var h = HouseOps.Create(centre, outline, HouseFloors, HouseThickness,
                 Library.Theme(Library.Themes[Mathf.Clamp(HouseTheme, 0, Library.Themes.Length - 1)].name), HouseOps.Facing(centre, cam));
             Selection.activeGameObject = h.gameObject;
         }
@@ -394,7 +419,12 @@ namespace BasicBuilder.EditorTools
             if (TwoCorners)
             {
                 if (points.Count < 2 || !RoomFits(points[0], points[1])) return;
-                if (CurrentMode == Mode.House) FinishHouse(); else FinishRoom();
+                FinishRoom();
+                return;
+            }
+            if (CurrentMode == Mode.House)
+            {
+                if (points.Count >= 2) FinishHouse();
                 return;
             }
             int min = closed ? 3 : 2;

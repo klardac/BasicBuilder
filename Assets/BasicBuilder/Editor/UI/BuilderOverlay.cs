@@ -107,7 +107,7 @@ namespace BasicBuilder.EditorTools
     sealed class DrawHouse : BuilderButton
     {
         public const string Id = BuilderOverlay.Id + "/house";
-        public DrawHouse() : base("House", null, "Click two opposite corners: a finished house inside them, with rooms, doors, windows, stairs and a roof.") { }
+        public DrawHouse() : base("House", null, "Click its corners (square turns, any shape: L, T...): a finished house inside them, with a hall, rooms, doors, windows, stairs and a roof.") { }
         protected override void Run() => DrawTool.Activate(DrawTool.Mode.House);
     }
 

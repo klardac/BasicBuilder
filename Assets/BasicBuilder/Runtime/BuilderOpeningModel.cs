@@ -69,6 +69,9 @@ namespace BasicBuilder
         [SerializeField, Min(0.01f), Tooltip("Door leaf thickness (m).")]
         internal float leafThickness = 0.045f;
 
+        [SerializeField, Min(0f), Tooltip("Doors: height of a threshold across the bottom of the opening (m), in the frame's material. The leaf is as much shorter from below. 0 = none.")]
+        internal float threshold;
+
         [SerializeField, Tooltip("Plain: a flat board. Panels: raised panels on both faces. Glazed: glass in the upper half.")]
         internal LeafDesign leafDesign = LeafDesign.Plain;
 

@@ -1088,6 +1088,7 @@ namespace BasicBuilder.EditorTools
                 barWidth = m.barWidth,
                 glass = m.glassThickness,
                 leaf = m.leafThickness,
+                threshold = o.kind == OpeningKind.Door ? Mathf.Clamp(m.threshold, 0f, o.height * 0.25f) : 0f,
                 columns = Mathf.Max(1, m.columns),
                 rows = Mathf.Max(1, m.rows),
                 separateLeaves = m.openable && m.style == OpeningModelStyle.Door,
@@ -1120,7 +1121,7 @@ namespace BasicBuilder.EditorTools
             var sb = new StringBuilder("D");
             Add(sb, (int)spec.shape, spec.door ? 1 : 0, spec.x0, spec.x1, spec.y0, spec.y1, spec.rise, spec.quarterSegments, (int)spec.style, spec.frameWidth,
                 spec.frameDepth, spec.z, spec.barWidth, spec.glass, spec.leaf, spec.columns, spec.rows,
-                spec.separateLeaves ? 1 : 0, (int)m.leaves, m.swingsToFront ? 1 : 0, m.openAngle);
+                spec.separateLeaves ? 1 : 0, (int)m.leaves, m.swingsToFront ? 1 : 0, m.openAngle, spec.threshold);
             Add(sb, (int)spec.design, spec.panels, spec.handle ? 1 : 0, spec.sash, spec.shutters ? 1 : 0, spec.flowerBox ? 1 : 0, spec.face, spec.beside, spec.below);
             AddCommon(sb, mats, m);
             var booleans = Booleans(m, CutterTargets.OtherParts, sb);

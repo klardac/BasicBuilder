@@ -74,6 +74,7 @@ namespace BasicBuilder.EditorTools
                         using (new EditorGUI.DisabledScope(!a.enabled))
                             if (GUILayout.Button(new GUIContent(a.label, tex, a.tip), button)) a.run();
                     }
+            QuickActions.DrawSettings(sel);
         }
 
         /// <summary>Asks for a material, then does something with it.</summary>
@@ -88,6 +89,56 @@ namespace BasicBuilder.EditorTools
     /// <summary>The Quick Actions of a selection.</summary>
     internal static class QuickActions
     {
+        /// <summary>
+        /// The main settings of each kind of part, shown under the buttons: its field, its label, and the switch that
+        /// makes it unused when on (Height From Level makes Height unused).
+        /// </summary>
+        internal static readonly (Type type, Func<Component, bool> when, (string field, string label, string offWhen)[] fields)[] Settings =
+        {
+            (typeof(BuilderWall), null, new[] { ("thickness", "Thickness", null), ("autoHeight", "Height From Level", null), ("height", "Height", "autoHeight") }),
+            (typeof(BuilderFloor), null, new[] { ("autoThickness", "Thickness From Level", null), ("thickness", "Thickness", "autoThickness"), ("topOffset", "Top Offset", null) }),
+            (typeof(BuilderOpening), null, new[] { ("width", "Width", null), ("height", "Height", null), ("trim", "Trim", (string)null) }),
+            (typeof(BuilderOpeningModel), c => c.GetComponent<BuilderOpening>() is BuilderOpening o && o.kind == OpeningKind.Door, new[] { ("threshold", "Threshold", (string)null) }),
+            (typeof(BuilderRailing), null, new[] { ("infill", "Infill", null), ("height", "Height", null), ("postSpacing", "Post Spacing", (string)null) }),
+            (typeof(BuilderStairs), null, new[] { ("style", "Style", null), ("width", "Width", null), ("going", "Going", (string)null) }),
+            (typeof(BuilderSpiralStairs), null, new[] { ("radius", "Radius", null), ("turn", "Turn", null), ("clockwise", "Clockwise", (string)null) }),
+            (typeof(BuilderColumn), null, new[] { ("section", "Section", null), ("width", "Width", null), ("autoHeight", "Height From Level", null), ("height", "Height", "autoHeight") }),
+            (typeof(BuilderRoof), null, new[] { ("type", "Type", null), ("pitch", "Pitch", null), ("overhang", "Overhang", (string)null) }),
+            (typeof(BuilderRoom), null, new[] { ("width", "Width", null), ("depth", "Depth", null), ("thickness", "Wall Thickness", null), ("roof", "Roof", (string)null) }),
+            (typeof(BuilderRug), null, new[] { ("width", "Width", null), ("depth", "Depth", (string)null) }),
+        };
+
+        /// <summary>The main settings the selected parts share, editable together (under the Quick Actions buttons).</summary>
+        public static void DrawSettings(GameObject[] sel)
+        {
+            bool first = true;
+            float label = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = 118f;
+            foreach (var (type, when, fields) in Settings)
+            {
+                var parts = sel.Select(g => g.GetComponent(type)).Where(c => c != null && (when == null || when(c))).ToArray();
+                if (parts.Length == 0 || parts.Length != sel.Length) continue;
+                if (first) { EditorGUILayout.Space(4f); GUILayout.Label("Settings", EditorStyles.miniBoldLabel); first = false; }
+                var so = new SerializedObject(parts);
+                EditorGUI.BeginChangeCheck();
+                foreach (var (field, text, offWhen) in fields)
+                {
+                    var p = so.FindProperty(field);
+                    if (p == null) continue;
+                    var off = offWhen != null ? so.FindProperty(offWhen) : null;
+                    using (new EditorGUI.DisabledScope(off != null && off.boolValue && !off.hasMultipleDifferentValues))
+                        EditorGUILayout.PropertyField(p, new GUIContent(text, p.tooltip), GUILayout.Width(262f));
+                }
+                if (EditorGUI.EndChangeCheck())
+                {
+                    so.ApplyModifiedProperties();
+                    foreach (var c in parts) BuilderSystem.Refresh(c, true);
+                    BuilderSystem.MarkDirty();
+                }
+            }
+            EditorGUIUtility.labelWidth = label;
+        }
+
         static T[] All<T>(GameObject[] sel) where T : Component => sel.Select(g => g.GetComponent<T>()).Where(c => c != null).ToArray();
 
         /// <summary>What the bar's title says: "Wall Selected", "3 Walls Selected"...</summary>

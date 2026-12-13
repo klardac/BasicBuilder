@@ -67,6 +67,41 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void Bake_LeavesNoArrayOrMirroredOpeningsBehind()
+        {
+            var w = Wall(L(0), new Vector2(0, 0), new Vector2(12, 0));
+            GameObject Window(float x, bool model)
+            {
+                var go = new GameObject(model ? "Window With Model" : "Plain Window");
+                go.transform.SetParent(w.transform, false);
+                go.transform.localPosition = new Vector3(x, 1f, 0f);
+                var o = go.AddComponent<BuilderOpening>();
+                o.width = 0.8f;
+                if (model) OpeningOps.AddModel(o);
+                return go;
+            }
+            var plain = Window(1f, false);
+            var a = ArrayOps.Add(plain);
+            a.count = 3;
+            a.spacing = 1.5f;
+            var withModel = Window(7f, true);
+            var b2 = ArrayOps.Add(withModel);
+            b2.count = 2;
+            b2.spacing = 1.5f;
+            BuilderSystem.RefreshAll();
+            var mirrored = MirrorOps.Mirror(new[] { plain }, new Vector3(6f, 0f, 0f), Vector3.right, true);
+            BuilderSystem.RefreshAll();
+            Assert.GreaterOrEqual(w.GetComponentsInChildren<BuilderArrayCopy>().Length, 3, "the arrays made their copies");
+
+            BakeOps.Bake(new[] { b.gameObject }, new BakeOptions());
+            Assert.IsEmpty(b.GetComponentsInChildren<BuilderArray>(true), "no array is left");
+            Assert.IsEmpty(b.GetComponentsInChildren<BuilderArrayCopy>(true), "no copy marker is left");
+            Assert.IsEmpty(b.GetComponentsInChildren<BuilderOpening>(true), "no opening is left");
+            Assert.IsTrue(plain == null && mirrored.All(m => m == null), "openings without a model leave nothing behind, copies and mirrors included");
+            Assert.AreEqual(2, b.GetComponentsInChildren<MeshRenderer>(true).Count(r => r.name.StartsWith("Window With Model")), "both window models stay, baked");
+        }
+
+        [Test]
         public void Bake_CombinesPerLevel_KeepingEveryTriangle()
         {
             Wall(L(0), new Vector2(0, 0), new Vector2(6, 0), new Vector2(6, 4), new Vector2(0, 4));

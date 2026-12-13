@@ -1,4 +1,4 @@
-# Basic Builder 2.22.1
+# Basic Builder 2.23.0
 
 *English: [README.md](README.md)*
 
@@ -228,10 +228,11 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   Kopyalar aslını izler (prefab prefab kalır); pencere/kapı duvarı boyunca ve köşeden dönerek kopyalanır, sığmayanlar konmaz.
   **Fill Wall** pencereyi düz duvar parçasına, baş ve bitiş mesafesi içinde, sayıyla ya da aralıkla, ortalayarak dizer.
   **Apply** kopyaları bırakıp diziyi kaldırır.
-- **House:** iki karşı köşeye tıkla: içinde (dış duvarlar alanın içinde) 1-3 katlı, odalara bölünmüş, iç kapıları,
-  pencereleri, ön kapısı, korkuluklu merdiveni ve tek çatısı olan hazır bir ev; Brick, Modern ya da Rustic temada. Ön cephe
-  kameraya bakar; **House** bileşeninde ön cepheyi, boyutu, kat sayısını, duvar kalınlığını ya da temayı değiştirince ev
-  yeniden kurulur (elle değiştirdiysen önce sorar).
+- **House:** duvar çizer gibi köşelerine tıkla (yalnızca dik köşeler; L, T ya da U plan olur; iki köşe ve Enter dikdörtgen
+  yapar): içinde (dış duvarlar alanın içinde) 1-3 katlı, odaların açıldığı ön kapıdan başlayan bir holü, iç kapıları,
+  pencereleri, holden çıkan korkuluklu merdiveni ve tek çatısı olan hazır bir ev; Brick, Modern ya da Rustic temada. Ön cephe
+  kameraya bakar; Scene görünümünde köşe tutamaçlarını sürükleyince ya da **House** bileşeninde ön cepheyi, kat sayısını,
+  duvar kalınlığını veya temayı değiştirince ev yeniden kurulur (elle değiştirdiysen önce sorar).
 - **Room:** iki karşı köşeye tıkla: duvarları (köşelerin içinde), zemini ve istersen çatısı alt nesnesi olan bir **Room**.
   Boyutu inspector'da ya da küplerle, taşıma zeminin ortasındaki mavi kareyle (başka odaların duvarına ve ızgaraya yapışır;
   Ctrl: serbest). Önce taşınmış ya da yapılmış bir odaya değince ikisi tek duvarı paylaşır; üst üste gelince yeninin eskinin
