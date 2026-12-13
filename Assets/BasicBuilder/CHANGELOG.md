@@ -2,6 +2,18 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.24.0] - 2026-12-14
+
+### Added
+- Select Similar: parts **of This Size** or **With These Settings** (the Quick Actions settings).
+- Bake: **Share Identical Meshes** (Separate, on by default): parts with the same mesh, such as a row of windows or the
+  doors' leaves, use one mesh.
+
+### Changed
+- While a handle, a slider or the move tool is held, only the selected parts (and what they sit in or hold) are rebuilt;
+  the walls joined to them, floors and railings follow on release.
+- The library draws only the cells in view, so a long list no longer loads every material and preview.
+
 ## [2.23.0] - 2026-12-14
 
 ### Added

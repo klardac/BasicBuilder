@@ -162,6 +162,8 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 - **Remove Hidden Faces** (Bake penceresi, varsayılan açık): başka bir parçaya yapışık, görünmeyen yüzler silinir
   (zemine oturan duvar altı, birleşen iki duvarın uçları, duvar üstüne oturan döşeme altı). Daha az üçgen, görüntü
   aynı.
+- **Share Identical Meshes** (Bake penceresi, yalnızca Separate, varsayılan açık): aynı mesh'e sahip parçalar (bir sıra
+  pencere, kapı kanatları) tek mesh kullanır: daha az bellek, daha az dosya.
 - **Small Parts Cast Shadows** (Settings): kapatınca korkuluk, silme ve pencere/kapı modelleri gölge düşürmez; gölge
   geçişi ucuzlar.
 - **Occlusion:** Mark Static ile bake'te cam, pencere/kapı modeli ve korkuluklar artık occluder değil (arkalarındaki
@@ -211,8 +213,8 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 - **Sayılar**: Building inspector'ı tris, quad, collider, materyal ve mesh sayısını canlı gösterir.
 - **Command Palette**: Ctrl+K ve `bb:` (ya da Alt+Shift+Space): bütün araçlar, pencereler, seçimin işlemleri ve kütüphane
   öğeleri adıyla. **Library**'de her öğede yıldız ve bir Favorites sekmesi var.
-- **Select Similar** (parçaya sağ tık): aynı türdeki bütün parçalar, aynı kattakiler ya da tıklanan yüzün malzemesini
-  kullananlar.
+- **Select Similar** (parçaya sağ tık): aynı türdeki bütün parçalar, aynı kattakiler, tıklanan yüzün malzemesini
+  kullananlar, aynı ölçüdekiler ya da temel ayarları (Quick Actions'takiler) aynı olanlar.
 - **Probe, portal, temel** (Building inspector): Add Reflection Probes her odaya box-projected probe koyar; Add Occlusion
   Portals her kapı ve pencereye portal koyar (kapınınki kanatla kapanır); Foundation Depth zemin katın dışına aşağı uzayan
   bir etek ekler (Foundation Material, boşsa dış duvarınki). Yeni merdivenler Ramp collider ile gelir.
