@@ -1,4 +1,4 @@
-# Basic Builder 2.23.0
+# Basic Builder 2.24.0
 
 *English: [README.md](README.md)*
 

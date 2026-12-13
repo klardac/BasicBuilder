@@ -20,6 +20,8 @@ namespace BasicBuilder.EditorTools
         public CombineMode combine = CombineMode.None;
         /// <summary>Drop faces pressed against another part (a wall's bottom on a floor, two walls' ends in a joint).</summary>
         public bool removeHiddenFaces = true;
+        /// <summary>Separate objects whose meshes are the same (a row of windows, the doors' leaves) use one mesh.</summary>
+        public bool shareMeshes = true;
     }
 
     /// <summary>How a bake merges its parts.</summary>
@@ -38,7 +40,7 @@ namespace BasicBuilder.EditorTools
     /// <summary>What a bake did.</summary>
     internal struct BakeReport
     {
-        public int parts, assets, hiddenFaces;
+        public int parts, assets, hiddenFaces, sharedMeshes;
     }
 
     /// <summary>
@@ -221,6 +223,7 @@ namespace BasicBuilder.EditorTools
             if (opt.removeHiddenFaces) report.hiddenFaces = HiddenFaces.Remove(baked.Where(g => g != null && g.activeInHierarchy).ToList()); // what is switched off hides nothing
             var results = new List<GameObject>(baked);
             if (opt.combine != CombineMode.None) results = BakeCombine.Combine(baked.Where(g => g != null).ToList(), opt.combine, rooms, walls);
+            else if (opt.shareMeshes) report.sharedMeshes = ShareMeshes(baked);
 
             if (opt.markStatic)
                 foreach (var go in results.Where(g => g != null))
@@ -254,6 +257,49 @@ namespace BasicBuilder.EditorTools
         /// <summary>Whether the object draws any transparent material (queued after the opaque geometry).</summary>
         internal static bool SeeThrough(GameObject go) =>
             go.TryGetComponent<MeshRenderer>(out var r) && r.sharedMaterials.Any(m => m != null && m.renderQueue > (int)UnityEngine.Rendering.RenderQueue.GeometryLast);
+
+        /// <summary>
+        /// Gives baked objects (and their leaves and collider pieces) whose meshes are the same one mesh: a row of windows
+        /// keeps one window mesh. Only the bake's own meshes are shared. Returns how many meshes are no longer used.
+        /// </summary>
+        internal static int ShareMeshes(IEnumerable<GameObject> objects)
+        {
+            var first = new Dictionary<Hash128, Mesh>();
+            var to = new Dictionary<Mesh, Mesh>();
+            Mesh Shared(Mesh m)
+            {
+                if (m == null || !m.isReadable || EditorUtility.IsPersistent(m) || !m.name.StartsWith("Baked ")) return m;
+                if (to.TryGetValue(m, out var s)) return s;
+                var key = Hash(m);
+                if (!first.TryGetValue(key, out s)) first[key] = s = m;
+                return to[m] = s;
+            }
+            foreach (var go in objects.Where(g => g != null))
+            {
+                foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true)) mf.sharedMesh = Shared(mf.sharedMesh);
+                foreach (var mc in go.GetComponentsInChildren<MeshCollider>(true)) mc.sharedMesh = Shared(mc.sharedMesh);
+            }
+            return to.Count(kv => kv.Key != kv.Value);
+        }
+
+        /// <summary>Everything a mesh draws with: points, normals, tangents, colours, UVs and triangles.</summary>
+        static Hash128 Hash(Mesh m)
+        {
+            var h = new Hash128();
+            h.Append(m.vertices);
+            h.Append(m.normals);
+            h.Append(m.tangents);
+            h.Append(m.colors32);
+            var uv = new List<Vector4>();
+            for (int c = 0; c < 4; c++)
+            {
+                m.GetUVs(c, uv);
+                h.Append(uv.ToArray());
+            }
+            h.Append(m.subMeshCount);
+            for (int s = 0; s < m.subMeshCount; s++) h.Append(m.GetTriangles(s));
+            return h;
+        }
 
         static int SaveAssets(IEnumerable<GameObject> objects, string folder)
         {
@@ -300,6 +346,7 @@ namespace BasicBuilder.EditorTools
             markStatic = EditorPrefs.GetBool(P + "Static", true),
             combine = (CombineMode)EditorPrefs.GetInt(P + "Combine", 0),
             removeHiddenFaces = EditorPrefs.GetBool(P + "Hidden", true),
+            shareMeshes = EditorPrefs.GetBool(P + "Share", true),
         };
 
         static void Store(BakeOptions o)
@@ -308,6 +355,7 @@ namespace BasicBuilder.EditorTools
             EditorPrefs.SetString(P + "Folder", o.assetFolder);
             EditorPrefs.SetBool(P + "Static", o.markStatic);
             EditorPrefs.SetBool(P + "Hidden", o.removeHiddenFaces);
+            EditorPrefs.SetBool(P + "Share", o.shareMeshes);
             EditorPrefs.SetInt(P + "Combine", (int)o.combine);
         }
 
@@ -381,6 +429,8 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label("Options", cardTitle);
                 o.markStatic = Option("Mark Static", "Batching, lightmaps, occlusion culling and reflection probes.", o.markStatic);
                 o.removeHiddenFaces = Option("Remove Hidden Faces", "Drop faces pressed against another part (a wall's bottom on a floor, ends in a joint): fewer triangles, nothing visible changes.", o.removeHiddenFaces);
+                using (new EditorGUI.DisabledScope(o.combine != CombineMode.None))
+                    o.shareMeshes = Option("Share Identical Meshes", "Separate only: parts with the same mesh (a row of windows, the doors' leaves) use one mesh: less memory, fewer files.", o.shareMeshes);
                 o.saveAssets = Option("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes.", o.saveAssets);
                 if (o.saveAssets) o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "The project folder the meshes are saved to."), o.assetFolder);
             }
@@ -452,13 +502,15 @@ namespace BasicBuilder.EditorTools
             checks = issues.Count == 0 ? "No mesh problems: ready to bake." : $"{issues.Count} mesh problem(s): see Tools > Basic Builder > Problems.";
         }
 
-        static void Run(GameObject[] roots, BakeOptions o)
+        void Run(GameObject[] roots, BakeOptions o)
         {
             if (!BakeOps.PassesChecks(BakeOps.Collect(roots)) ||
                 !BakeOps.Confirm(roots, "Bake now? Ctrl+Z undoes it, and a backup of the building is kept.")) return;
             var r = BakeOps.Bake(roots, o);
-            Debug.Log($"[Basic Builder] Baked {r.parts} part(s)" +
-                      (r.assets > 0 ? $", saved {r.assets} mesh asset(s) in {o.assetFolder}." : "."));
+            string done = $"Baked {r.parts} part(s)" + (r.sharedMeshes > 0 ? $", {r.sharedMeshes} identical mesh(es) shared" : "") +
+                          (r.assets > 0 ? $", saved {r.assets} mesh asset(s) in {o.assetFolder}." : ".");
+            Debug.Log("[Basic Builder] " + done);
+            ShowNotification(new GUIContent(done));
         }
     }
 }

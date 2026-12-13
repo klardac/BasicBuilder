@@ -7,7 +7,7 @@ using UnityEngine.Rendering;
 
 namespace BasicBuilder.Tests
 {
-    /// <summary>Hidden faces, occluders, index formats, small parts' shadows, deferred lightmap UVs.</summary>
+    /// <summary>Hidden faces, occluders, index formats, small parts' shadows, deferred lightmap UVs and rebuilds.</summary>
     public class OptimizationTests
     {
         Building b;
@@ -123,6 +123,31 @@ namespace BasicBuilder.Tests
                 Assert.AreEqual(ShadowCastingMode.On, r.GetComponent<MeshRenderer>().shadowCastingMode);
             }
             finally { s.detailShadows = saved; }
+        }
+
+        [Test]
+        public void WhileDragging_OnlyTheSelectionIsRebuilt_TheRestOnRelease()
+        {
+            var a = PartOps.CreateWall(new[] { P(0, 0), P(4, 0) }, false, G.transform, 0.2f);
+            var c = PartOps.CreateWall(new[] { P(0, 3), P(4, 3) }, false, G.transform, 0.2f);
+            BuilderSystem.RefreshAll();
+            Vector3[] Points(BuilderWall w) => w.GetComponent<MeshFilter>().sharedMesh.vertices;
+            var aWas = Points(a);
+            var cWas = Points(c);
+            try
+            {
+                Selection.activeGameObject = a.gameObject;
+                GUIUtility.hotControl = 12345;
+                a.thickness = 0.4f;
+                c.thickness = 0.4f;
+                BuilderSystem.RefreshAll();
+                Assert.IsFalse(Points(a).SequenceEqual(aWas), "the selected wall follows the drag");
+                Assert.IsTrue(Points(c).SequenceEqual(cWas), "the other waits");
+                GUIUtility.hotControl = 0;
+                BuilderSystem.RefreshAll();
+                Assert.IsFalse(Points(c).SequenceEqual(cWas), "and is rebuilt on release");
+            }
+            finally { Selection.activeGameObject = null; }
         }
 
         [Test]

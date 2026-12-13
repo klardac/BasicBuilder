@@ -7,8 +7,8 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Select Similar (right click a part): every part of its kind, those on its level, or those of its kind that use the
-    /// material of the face clicked.
+    /// Select Similar (right click a part): every part of its kind, those on its level, those of its kind that use the
+    /// material of the face clicked, or those with the same size or the same basic settings (the Quick Actions ones).
     /// </summary>
     internal static class SelectSimilar
     {
@@ -42,6 +42,40 @@ namespace BasicBuilder.EditorTools
         public static List<Component> WithMaterial(Component part, Material m) =>
             m == null ? new List<Component>() : Kind(part).Where(c => c.TryGetComponent<Renderer>(out var r) && r.sharedMaterials.Contains(m)).ToList();
 
+        /// <summary>
+        /// Those of the same kind whose basic settings (<see cref="QuickActions.Settings"/>) match this part's; with
+        /// <paramref name="sizeOnly"/>, only the lengths among them (a window's width and height, a wall's thickness and height).
+        /// </summary>
+        public static List<Component> Same(Component part, bool sizeOnly)
+        {
+            var mine = Settings(part.gameObject, sizeOnly);
+            return Kind(part).Where(c => Settings(c.gameObject, sizeOnly).SequenceEqual(mine)).ToList();
+        }
+
+        /// <summary>An object's basic settings as text, lengths to a tenth of a millimetre; one another switches off reads "auto".</summary>
+        static List<string> Settings(GameObject go, bool sizeOnly)
+        {
+            var list = new List<string>();
+            foreach (var (type, when, fields) in QuickActions.Settings)
+            {
+                var c = go.GetComponent(type);
+                if (c == null || (when != null && !when(c))) continue;
+                var so = new SerializedObject(c);
+                foreach (var (field, _, offWhen) in fields)
+                {
+                    var p = so.FindProperty(field);
+                    if (p == null) continue;
+                    if (offWhen != null && so.FindProperty(offWhen) is SerializedProperty off && off.boolValue) list.Add(field + "=auto");
+                    else if (p.propertyType == SerializedPropertyType.Float) list.Add(field + "=" + Mathf.RoundToInt(p.floatValue * 10000f));
+                    else if (sizeOnly) continue;
+                    else if (p.propertyType == SerializedPropertyType.Boolean) list.Add(field + "=" + p.boolValue);
+                    else if (p.propertyType == SerializedPropertyType.Enum) list.Add(field + "=" + p.enumValueIndex);
+                    else if (p.propertyType == SerializedPropertyType.Integer) list.Add(field + "=" + p.intValue);
+                }
+            }
+            return list;
+        }
+
         public static void Select(List<Component> parts)
         {
             if (parts.Count > 0) Selection.objects = parts.Select(c => (Object)c.gameObject).ToArray();
@@ -67,6 +101,9 @@ namespace BasicBuilder.EditorTools
             else menu.AddDisabledItem(new GUIContent($"Select Similar/{many} on This Level"));
             if (material != null) menu.AddItem(new GUIContent($"Select Similar/{many} With {material.name}"), false, () => Select(WithMaterial(part, material)));
             else menu.AddDisabledItem(new GUIContent($"Select Similar/Same Material"));
+            if (Settings(part.gameObject, false).Count == 0) return; // nothing to compare (chimneys, solar panels...)
+            menu.AddItem(new GUIContent($"Select Similar/{many} of This Size"), false, () => Select(Same(part, true)));
+            menu.AddItem(new GUIContent($"Select Similar/{many} With These Settings"), false, () => Select(Same(part, false)));
         }
     }
 }

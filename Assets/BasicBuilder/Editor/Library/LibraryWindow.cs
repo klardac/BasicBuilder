@@ -237,8 +237,13 @@ namespace BasicBuilder.EditorTools
             int cols = Mathf.Max(1, Mathf.FloorToInt((position.width - 20f) / w));
             int rows = (count + cols - 1) / cols;
             var area = GUILayoutUtility.GetRect(cols * w, rows * h);
+            // only the cells in view: the others would load their assets and ask for previews for nothing
+            float top = scroll.y, bottom = scroll.y + position.height;
             for (int i = 0; i < count; i++)
-                cell(i, new Rect(area.x + (i % cols) * w, area.y + (i / cols) * h, w - 4f, h - 4f));
+            {
+                var r = new Rect(area.x + (i % cols) * w, area.y + (i / cols) * h, w - 4f, h - 4f);
+                if (r.yMax >= top && r.y <= bottom) cell(i, r);
+            }
         }
 
         // ------------------------------------------------------------------ favorites (kept on this computer, for every project)

@@ -1,4 +1,4 @@
-# Basic Builder 2.23.0
+# Basic Builder 2.24.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -108,8 +108,8 @@ which is installed first if it is not there yet.
 - **Counts**: the Building's inspector shows its triangles, quads, colliders, materials and meshes as you build.
 - **Command Palette**: press Ctrl+K and type `bb:` (or Alt+Shift+Space): every tool, window, action on the selection and
   library item by name. The **Library** has a star on each item and a Favorites tab.
-- **Select Similar** (right click a part): every part of its kind, those on its level, or those using the material of
-  the face clicked.
+- **Select Similar** (right click a part): every part of its kind, those on its level, those using the material of
+  the face clicked, those of the same size, or those with the same basic settings (the Quick Actions ones).
 - **Probes, portals, foundation** (Building inspector): Add Reflection Probes fills each room with a box-projected probe;
   Add Occlusion Portals puts one in every door and window (a door's shuts with it); Foundation Depth hangs a skirt under
   the ground floor's outside (Foundation Material, else the outer wall's). New stairs get a Ramp collider.
@@ -286,6 +286,7 @@ Each wall, floor, column and railing has its own **Collider**:
   - **Mark Static:** batching, lightmaps, occlusion and reflection probes. Glass, railings and models never hide what is behind them.
   - **Combine:** none (each part stays its own object), or by material, level or room. Parts keep their own colliders.
   - **Remove Hidden Faces:** drops faces pressed against another part.
+  - **Share Identical Meshes** (Separate only): parts with the same mesh, such as a row of windows, use one mesh.
   - **Save Mesh Assets:** needed for prefabs and other scenes.
 - Before a bake, every mesh check runs, faces of parts over each other too.
 - **Export:** `Export Selection As OBJ...` (with its `.mtl` and a folder of textures, quads kept as quads) and `As FBX...` (with Unity's FBX

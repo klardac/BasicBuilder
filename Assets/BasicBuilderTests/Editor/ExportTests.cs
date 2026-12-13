@@ -9,7 +9,7 @@ using UnityEngine;
 
 namespace BasicBuilder.Tests
 {
-    /// <summary>Bake clean-up and combining, OBJ export, copying and moving levels, preset export, own materials, align.</summary>
+    /// <summary>Bake clean-up, sharing and combining, OBJ export, copying and moving levels, preset export, own materials, align, Select Similar.</summary>
     public class ExportTests
     {
         const string Temp = "Assets/__BBExportTest";
@@ -99,6 +99,42 @@ namespace BasicBuilder.Tests
             Assert.IsEmpty(b.GetComponentsInChildren<BuilderOpening>(true), "no opening is left");
             Assert.IsTrue(plain == null && mirrored.All(m => m == null), "openings without a model leave nothing behind, copies and mirrors included");
             Assert.AreEqual(2, b.GetComponentsInChildren<MeshRenderer>(true).Count(r => r.name.StartsWith("Window With Model")), "both window models stay, baked");
+        }
+
+        [Test]
+        public void Bake_SharesTheMeshOfIdenticalWindows()
+        {
+            var w = Wall(L(0), new Vector2(0, 0), new Vector2(12, 0));
+            var go = new GameObject("Window With Model");
+            go.transform.SetParent(w.transform, false);
+            go.transform.localPosition = new Vector3(1.5f, 1f, 0f);
+            var o = go.AddComponent<BuilderOpening>();
+            o.width = 0.8f;
+            OpeningOps.AddModel(o);
+            var a = ArrayOps.Add(go);
+            a.count = 3;
+            a.spacing = 2f;
+            BuilderSystem.RefreshAll();
+            var wall = w.gameObject; // the bake takes the wall component off
+
+            var report = BakeOps.Bake(new[] { b.gameObject }, new BakeOptions { removeHiddenFaces = false });
+            var meshes = b.GetComponentsInChildren<MeshFilter>(true).Where(f => f.name.StartsWith("Window With Model")).Select(f => f.sharedMesh).ToList();
+            Assert.AreEqual(3, meshes.Count, "three windows baked");
+            Assert.AreEqual(1, meshes.Distinct().Count(), "they share one mesh");
+            Assert.GreaterOrEqual(report.sharedMeshes, 2);
+            Assert.AreNotEqual(wall.GetComponent<MeshFilter>().sharedMesh, meshes[0], "the wall keeps its own");
+        }
+
+        [Test]
+        public void SelectSimilar_BySizeOrByEverySetting()
+        {
+            var square = ColumnOps.Create(ColumnSection.Rectangle, ColumnPreset.Plain, L(0).transform, new Vector3(0f, 0f, 0f));
+            var round = ColumnOps.Create(ColumnSection.Round, ColumnPreset.Plain, L(0).transform, new Vector3(2f, 0f, 0f));
+            var wide = ColumnOps.Create(ColumnSection.Rectangle, ColumnPreset.Plain, L(0).transform, new Vector3(4f, 0f, 0f));
+            round.width = square.width;
+            wide.width = square.width + 0.1f;
+            CollectionAssert.AreEquivalent(new Component[] { square, round }, SelectSimilar.Same(square, true), "same size: the round one too");
+            CollectionAssert.AreEquivalent(new Component[] { square }, SelectSimilar.Same(square, false), "same settings: not the round one");
         }
 
         [Test]

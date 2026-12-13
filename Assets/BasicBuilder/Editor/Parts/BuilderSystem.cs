@@ -41,8 +41,12 @@ namespace BasicBuilder.EditorTools
         /// <summary>Counts the meshes written: anything gathered from the parts' meshes for an older count is stale.</summary>
         internal static int Revision { get; private set; }
 
+        /// <summary>Parts were left out while something was held (see <see cref="RefreshAll"/>): they are rebuilt on release.</summary>
+        static bool deferred;
+
         static void Update()
         {
+            if (deferred && GUIUtility.hotControl == 0) { deferred = false; dirty = true; }
             if (!dirty) return;
             dirty = false;
             RefreshAll();
@@ -81,10 +85,17 @@ namespace BasicBuilder.EditorTools
             var stage = StageUtility.GetCurrentStageHandle();
             RoomLayout.UpdateAll(); // rooms set their walls', floors' and roofs' shapes first
             ArrayOps.UpdateAll(); // and arrays lay out their copies
+            // while a handle, a slider or the move tool is held, only the selection and the parts it sits in or holds follow
+            // the mouse; the rest (the walls joined to it, the floors, the railings) is rebuilt once it is let go
+            var held = !force && GUIUtility.hotControl != 0 ? Selection.transforms : null;
             bool any = false;
             foreach (var t in PartTypes)
                 foreach (Component p in Resources.FindObjectsOfTypeAll(t))
-                    if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) any |= Refresh(p, force);
+                    if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject))
+                    {
+                        if (held != null && !System.Array.Exists(held, s => p.transform.IsChildOf(s) || s.IsChildOf(p.transform))) { deferred = true; continue; }
+                        any |= Refresh(p, force);
+                    }
             if (any) SceneView.RepaintAll();
         }
 
