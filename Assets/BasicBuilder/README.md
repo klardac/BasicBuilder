@@ -1,4 +1,4 @@
-# Basic Builder 2.25.0
+# Basic Builder 2.26.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -88,6 +88,8 @@ which is installed first if it is not there yet.
 - The Building inspector lists the levels: name, height, slab thickness and the active level, on which new parts are made.
   Levels stack by themselves: changing a level's height moves everything above it.
 - **Add Level Above**, **Add Basement**, **Remove Active Level**; on each level **+** (copy it above) and **▲ ▼** (move it).
+- **Repeat** (under the levels): copies one level or a run of levels, with everything on them, any number of times right above
+  them; the levels above move up. When the run is the top of the building, only the new top keeps the roofs. One undo step.
 - The eye hides a level, **G** ghosts it (hidden, drawn as lines) and **L** locks it. The Scene view can show all levels,
   the active one, or the active one and those below. None of this affects the game.
 - `Move Selection To Active Level` moves objects to the active level and keeps their height above the floor.
@@ -268,6 +270,14 @@ which is installed first if it is not there yet.
 - **Styles:** `Tools > Basic Builder > Styles`. An *Opening Style* keeps an opening's size, shape, trim, sill, materials and model; a *Wall
   Style* keeps thickness, height, materials and mouldings. Place, draw or apply them, or make one from the selected part.
 - **Presets:** Library > My Presets saves any part's settings (not its corners) for other parts, and exports them as a `.unitypackage`.
+- **Buildings and Room Templates:** Library > Buildings saves the selected building, or the selected rooms (one or several), with a
+  picture, in `Assets/Basic Builder Presets`. Click one to place it at the middle of the Scene view: a building on its own, rooms on the
+  selected level (they join the rooms they touch). Each copy is unlinked and edited on its own.
+- **Building Manager** (`Tools > Basic Builder > Building Manager`): every building in the open scenes with its levels, rooms, triangles,
+  colliders and state; search and filter; click, Ctrl- and Shift-click to pick several. Select/Frame, Rename, Hide, Show, Isolate, Lock,
+  Duplicate, and for each picked building (all shown when none is picked): Bake (each on its own, with the Bake window's settings),
+  Validate, Export OBJ (one file each), Save Prefab, Save As Preset, Probes & Portals, Restore (its latest backup), Set Theme and Set
+  Colliders. A progress bar can stop it; what failed is listed at the end.
 
 ## Colliders
 
@@ -287,6 +297,13 @@ Each wall, floor, column and railing has its own **Collider**:
   - **Combine:** none (each part stays its own object), or by material, level or room. Parts keep their own colliders.
   - **Remove Hidden Faces:** drops faces pressed against another part.
   - **Share Identical Meshes** (Separate only): parts with the same mesh, such as a row of windows, use one mesh.
+  - **Exterior Only:** leaves out what is never seen from outside: walls, doors, stairs, columns, railings and rugs wholly indoors
+    (over a floor and under the level above or a roof), the faces of the walls two rooms share, reflection probes and portals. Floors
+    and the outer walls' inner faces stay, for the view through the windows. **Keep Inside Colliders** keeps their colliders. A
+    **Bake Scope** component (Auto, Exterior, Interior) on an object overrides it for it and its children. The window shows the
+    triangles and colliders before and after.
+  - **Generate LODs** (Separate, whole building): a LOD Group on the building, without new meshes: LOD0 everything, LOD1 without
+    mouldings and rugs, LOD2 also without what is indoors and the railings. Colliders are not touched.
   - **Save Mesh Assets:** needed for prefabs and other scenes.
 - Before a bake, every mesh check runs, faces of parts over each other too.
 - **Export:** `Export Selection As OBJ...` (with its `.mtl` and a folder of textures, quads kept as quads) and `As FBX...` (with Unity's FBX

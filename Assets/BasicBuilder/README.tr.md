@@ -1,4 +1,4 @@
-# Basic Builder 2.25.0
+# Basic Builder 2.26.0
 
 *English: [README.md](README.md)*
 
@@ -156,6 +156,26 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   bir pencere ekler. Objeye **Cut Target** bileşeni eklenir; orijinal mesh saklanır, kesik kopya gösterilir.
 - Mesh'in altına konan her Basic Builder açıklığı onu keser (Basic Cutter'ın kesim motorunun paket içindeki
   kopyası). Açıklıklar kaldırılınca orijinal mesh geri gelir. Mesh kapalı olmalı ve Read/Write açık olmalıdır.
+
+## 2.26 eklemeleri (büyük ölçek)
+
+- **Repeat** (Building inspector, katların altında): bir katı ya da bir kat aralığını, üstündekilerle, istenen sayıda hemen
+  üstüne kopyalar; üstteki katlar yukarı kayar. Aralık binanın en üstüyse çatılar yalnızca yeni en üstte kalır. Tek undo.
+- **Buildings ve Room Templates** (Library > Buildings): seçili binayı ya da seçili odaları (bir veya birkaç) resmiyle
+  `Assets/Basic Builder Presets` altına kaydeder. Tıklayınca Scene view'un ortasına koyar: bina tek başına, odalar seçili
+  kata (değdikleri odalarla birleşir). Her kopya bağımsızdır.
+- **Building Manager** (`Tools > Basic Builder > Building Manager`): açık sahnelerdeki binalar; kat, oda, üçgen, collider ve
+  durum. Arama, filtre, Ctrl/Shift ile çoklu seçim, toplamlar. Select/Frame, Rename, Hide, Show, Isolate, Lock, Duplicate;
+  seçili (hiçbiri seçili değilse görünen) her bina için Bake (ayrı ayrı, Bake penceresinin ayarlarıyla), Validate, Export OBJ
+  (her biri ayrı dosya), Save Prefab, Save As Preset, Probes & Portals, Restore (son yedeği), Set Theme, Set Colliders.
+  İlerleme çubuğu durdurulabilir; başarısız olanlar sonda listelenir.
+- **Exterior Only** (Bake penceresi): dışarıdan hiç görünmeyenleri bırakır: tamamen içeride (bir zemin üstünde, üst katın ya
+  da bir çatının altında) olan duvar, kapı, merdiven, kolon, korkuluk ve halılar; iki odanın paylaştığı duvarın yüzleri;
+  reflection probe ve portal'lar. Zeminler ve dış duvarların iç yüzleri pencereden görünmek için kalır. **Keep Inside
+  Colliders** collider'ları tutar. **Bake Scope** bileşeni (Auto, Exterior, Interior) bir nesne ve çocukları için kararı
+  değiştirir. Pencere öncesi/sonrası üçgen ve collider sayısını gösterir.
+- **Generate LODs** (Bake penceresi, Separate, bütün bina): binaya yeni mesh üretmeden LOD Group: LOD0 hepsi, LOD1 silme ve
+  halısız, LOD2 ayrıca içeridekiler ve korkuluklar olmadan. Collider'lara dokunmaz.
 
 ## 2.11 eklemeleri (optimizasyon)
 

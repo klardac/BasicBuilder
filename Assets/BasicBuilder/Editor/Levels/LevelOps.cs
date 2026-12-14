@@ -74,6 +74,52 @@ namespace BasicBuilder.EditorTools
             return copy;
         }
 
+        /// <summary>
+        /// Repeats the levels from <paramref name="first"/> to <paramref name="last"/> (one level or a run of them) <paramref name="times"/>
+        /// times right above them, with everything on them; the levels above move up. When the run is the building's top, only the
+        /// new top keeps the roofs. One undo step, one rebuild. Returns the copies, lowest first.
+        /// </summary>
+        public static List<BuildingLevel> RepeatLevels(BuildingLevel first, BuildingLevel last, int times)
+        {
+            var copies = new List<BuildingLevel>();
+            var b = first != null ? first.GetComponentInParent<Building>() : null;
+            if (b == null || last == null || last.GetComponentInParent<Building>() != b || times < 1) return copies;
+            if (last.index < first.index) (first, last) = (last, first);
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            var levels = b.GetLevels();
+            var run = levels.Where(l => l.index >= first.index && l.index <= last.index).OrderBy(l => l.index).ToList();
+            bool top = levels.Max(l => l.index) == last.index;
+            int k = run.Count;
+            foreach (var other in levels)
+                if (other.index > last.index) SetIndex(other, other.index + k * times);
+            for (int t = 1; t <= times; t++)
+                foreach (var l in run)
+                {
+                    var go = Object.Instantiate(l.gameObject, l.transform.parent);
+                    Undo.RegisterCreatedObjectUndo(go, "Repeat Levels");
+                    var copy = go.GetComponent<BuildingLevel>();
+                    copy.index = l.index + k * t;
+                    go.name = l.name == BuildingLevel.DefaultName(l.index) ? BuildingLevel.DefaultName(copy.index) : l.name;
+                    copies.Add(copy);
+                }
+            // a roof belongs on the top only: the run and the copies under the last one lose theirs
+            if (top)
+                foreach (var l in run.Concat(copies.Take(k * (times - 1))))
+                {
+                    foreach (var r in l.GetComponentsInChildren<BuilderRoom>(true))
+                        if (r.roof) { Undo.RecordObject(r, "Repeat Levels"); r.roof = false; }
+                    foreach (var roof in l.GetComponentsInChildren<BuilderRoof>(true))
+                        if (roof != null && roof.GetComponentInParent<BuilderRoom>() == null) Undo.DestroyObjectImmediate(roof.gameObject);
+                }
+            SortSiblings(b);
+            Restack(b);
+            Undo.SetCurrentGroupName("Repeat Levels");
+            Undo.CollapseUndoOperations(group);
+            BuilderSystem.MarkDirty();
+            return copies;
+        }
+
         /// <summary>Swaps the level with the one above (+1) or below (-1), with everything on them.</summary>
         public static void MoveLevel(BuildingLevel l, int direction)
         {

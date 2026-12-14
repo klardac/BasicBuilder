@@ -2,6 +2,23 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.26.0] - 2026-12-14
+
+### Added
+- **Repeat** levels (Building inspector): one level or a run of levels, any number of times, right above them; only the
+  new top keeps the roofs. One undo step, one rebuild.
+- **Library > Buildings:** building presets and room templates (one or several rooms), saved with a picture and a short
+  summary; placed unlinked, rooms on the selected level.
+- **Building Manager** (`Tools > Basic Builder > Building Manager`): a list of the scene's buildings with their size and
+  state; search, filter, multi-select, totals; select, frame, rename, hide, isolate, lock, duplicate; and, for each picked
+  building, bake, validate, export OBJ, save prefab, save as preset, probes and portals, restore, theme and colliders, with
+  a progress bar that can be cancelled and a list of what failed.
+- Bake **Exterior Only:** leaves out the parts and wall faces that are never seen from outside, reflection probes and
+  portals; floors and the outer walls' inner faces stay. **Keep Inside Colliders**; a **Bake Scope** component overrides
+  it per object. The Bake window shows the counts before and after.
+- Bake **Generate LODs:** a LOD Group on a building baked whole (Separate): LOD1 without mouldings and rugs, LOD2 also
+  without the inside and the railings. No new meshes; colliders stay.
+
 ## [2.25.0] - 2026-12-14
 
 ### Changed

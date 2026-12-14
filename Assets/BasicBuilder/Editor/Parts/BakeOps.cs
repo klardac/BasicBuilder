@@ -22,6 +22,12 @@ namespace BasicBuilder.EditorTools
         public bool removeHiddenFaces = true;
         /// <summary>Separate objects whose meshes are the same (a row of windows, the doors' leaves) use one mesh.</summary>
         public bool shareMeshes = true;
+        /// <summary>Leave out what is never seen from outside: inside walls, their doors, inside stairs (see <see cref="InteriorOps"/>).</summary>
+        public bool exteriorOnly;
+        /// <summary>With <see cref="exteriorOnly"/>: the inside parts keep their colliders (only their renderers go).</summary>
+        public bool keepInteriorColliders;
+        /// <summary>A LODGroup on each building baked whole (Separate only): the details go first, then the inside and the railings.</summary>
+        public bool generateLods;
     }
 
     /// <summary>How a bake merges its parts.</summary>
@@ -40,7 +46,7 @@ namespace BasicBuilder.EditorTools
     /// <summary>What a bake did.</summary>
     internal struct BakeReport
     {
-        public int parts, assets, hiddenFaces, sharedMeshes;
+        public int parts, assets, hiddenFaces, sharedMeshes, interiorParts, interiorFaces, lodGroups;
     }
 
     /// <summary>
@@ -67,6 +73,13 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>Asks before a bake and, when the scene has unsaved changes, offers to save it first: a saved scene is
         /// the only way back. False: do not bake.</summary>
+        /// <summary>A wall whose Bake Scope says it is outside keeps all its faces.</summary>
+        static bool Overridden(Component c)
+        {
+            var o = c.GetComponentInParent<BuilderBakeScope>(true);
+            return o != null && o.scope == BakeScope.Exterior;
+        }
+
         internal static bool Confirm(GameObject[] roots, string text)
         {
             var unsaved = roots.Where(r => r != null).Select(r => r.scene).Distinct()
@@ -162,6 +175,38 @@ namespace BasicBuilder.EditorTools
                 foreach (var c in r.GetComponentsInChildren<BuilderArrayCopy>(true)) Undo.DestroyObjectImmediate(c);
                 foreach (var a in r.GetComponentsInChildren<BuilderArray>(true)) Undo.DestroyObjectImmediate(a);
             }
+            // inside and outside, for an exterior-only bake and the LODs (worked out while the parts are still parts)
+            var interior = opt.exteriorOnly || opt.generateLods ? InteriorOps.Interior(parts) : null;
+            List<GameObject> stripWalls = null;
+            Dictionary<BuildingLevel, InteriorOps.Indoors> indoors = null;
+            Dictionary<GameObject, int> dropAt = null; // the LOD a part's renderers leave at: 1 details, 2 inside and railings, 3 never
+            if (opt.generateLods && opt.combine == CombineMode.None)
+            {
+                dropAt = new Dictionary<GameObject, int>();
+                foreach (var p in parts)
+                {
+                    int d = p is BuilderMoulding || p is BuilderRug ? 1 : interior.Contains(p) || p is BuilderRailing ? 2 : 3;
+                    dropAt[p.gameObject] = dropAt.TryGetValue(p.gameObject, out int had) ? Mathf.Min(had, d) : d;
+                }
+            }
+            if (opt.exteriorOnly)
+            {
+                foreach (var p in interior)
+                {
+                    if (p == null) continue;
+                    if (opt.keepInteriorColliders)
+                        foreach (var r in p.GetComponentsInChildren<Renderer>(true)) Undo.DestroyObjectImmediate(r);
+                    else Undo.DestroyObjectImmediate(p.gameObject);
+                }
+                report.interiorParts = interior.Count;
+                parts.RemoveAll(p => p == null);
+                stripWalls = parts.OfType<BuilderWall>().Where(w => !Overridden(w)).Select(w => w.gameObject).ToList();
+                indoors = InteriorOps.Prepare(stripWalls);
+                // nothing inside to light or to look through
+                foreach (var r in roots.Where(r => r != null))
+                    foreach (var c in r.GetComponentsInChildren<ReflectionProbe>(true).Cast<Component>().Concat(r.GetComponentsInChildren<OcclusionPortal>(true)).ToList())
+                        if (c != null) Undo.DestroyObjectImmediate(c.GetComponents<Component>().Length <= 2 ? (Object)c.gameObject : c);
+            }
             // rooms are found from the walls, which the bake removes: find them first
             Dictionary<BuildingLevel, List<List<Vector2>>> rooms = null;
             HashSet<GameObject> walls = null;
@@ -223,10 +268,36 @@ namespace BasicBuilder.EditorTools
                 foreach (var c in r.GetComponentsInChildren<BuilderBooleanCutter>(true))
                     if (c != null && !CutsUnbaked(c)) Undo.DestroyObjectImmediate(c.gameObject);
 
+            if (stripWalls != null)
+            {
+                // a mesh collider keeps the faces when asked to: it gets a mesh of its own first
+                if (opt.keepInteriorColliders)
+                    foreach (var go in stripWalls.Where(g => g != null))
+                        if (go.TryGetComponent<MeshCollider>(out var mc) && go.TryGetComponent<MeshFilter>(out var f) && mc.sharedMesh == f.sharedMesh)
+                            mc.sharedMesh = Object.Instantiate(f.sharedMesh);
+                report.interiorFaces = InteriorOps.StripFaces(stripWalls, indoors);
+            }
             if (opt.removeHiddenFaces) report.hiddenFaces = HiddenFaces.Remove(baked.Where(g => g != null && g.activeInHierarchy).ToList()); // what is switched off hides nothing
             var results = new List<GameObject>(baked);
             if (opt.combine != CombineMode.None) results = BakeCombine.Combine(baked.Where(g => g != null).ToList(), opt.combine, rooms, walls);
             else if (opt.shareMeshes) report.sharedMeshes = ShareMeshes(baked);
+
+            if (dropAt != null)
+                foreach (var building in roots.Where(r => r != null).Select(r => r.GetComponent<Building>()).Where(x => x != null))
+                {
+                    var renderers = building.GetComponentsInChildren<MeshRenderer>(true);
+                    int DropAt(Renderer r)
+                    {
+                        for (var t = r.transform; t != null; t = t.parent)
+                            if (dropAt.TryGetValue(t.gameObject, out int d)) return d;
+                        return 3;
+                    }
+                    Renderer[] Shown(int lod) => renderers.Where(r => DropAt(r) > lod).ToArray<Renderer>();
+                    if (!building.TryGetComponent<LODGroup>(out var lods)) lods = Undo.AddComponent<LODGroup>(building.gameObject);
+                    lods.SetLODs(new[] { new LOD(0.35f, Shown(0)), new LOD(0.12f, Shown(1)), new LOD(0.02f, Shown(2)) });
+                    lods.RecalculateBounds();
+                    report.lodGroups++;
+                }
 
             if (opt.markStatic)
                 foreach (var go in results.Where(g => g != null))
@@ -342,7 +413,7 @@ namespace BasicBuilder.EditorTools
 
         public static void Open() => GetWindow<BakeWindow>(true, "Basic Builder Bake").minSize = new Vector2(560, 560);
 
-        static BakeOptions Load() => new BakeOptions
+        internal static BakeOptions Load() => new BakeOptions
         {
             saveAssets = EditorPrefs.GetBool(P + "SaveAssets", false),
             assetFolder = EditorPrefs.GetString(P + "Folder", "Assets/BasicBuilderBaked"),
@@ -350,6 +421,9 @@ namespace BasicBuilder.EditorTools
             combine = (CombineMode)EditorPrefs.GetInt(P + "Combine", 0),
             removeHiddenFaces = EditorPrefs.GetBool(P + "Hidden", true),
             shareMeshes = EditorPrefs.GetBool(P + "Share", true),
+            exteriorOnly = EditorPrefs.GetBool(P + "Exterior", false),
+            keepInteriorColliders = EditorPrefs.GetBool(P + "InsideColliders", false),
+            generateLods = EditorPrefs.GetBool(P + "Lods", false),
         };
 
         static void Store(BakeOptions o)
@@ -359,6 +433,9 @@ namespace BasicBuilder.EditorTools
             EditorPrefs.SetBool(P + "Static", o.markStatic);
             EditorPrefs.SetBool(P + "Hidden", o.removeHiddenFaces);
             EditorPrefs.SetBool(P + "Share", o.shareMeshes);
+            EditorPrefs.SetBool(P + "Exterior", o.exteriorOnly);
+            EditorPrefs.SetBool(P + "InsideColliders", o.keepInteriorColliders);
+            EditorPrefs.SetBool(P + "Lods", o.generateLods);
             EditorPrefs.SetInt(P + "Combine", (int)o.combine);
         }
 
@@ -432,6 +509,11 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label("Options", cardTitle);
                 o.markStatic = Option("Mark Static", "Batching, lightmaps, occlusion culling and reflection probes.", o.markStatic);
                 o.removeHiddenFaces = Option("Remove Hidden Faces", "Drop faces pressed against another part (a wall's bottom on a floor, ends in a joint): fewer triangles, nothing visible changes.", o.removeHiddenFaces);
+                o.exteriorOnly = Option("Exterior Only", "Leave out what is never seen from outside: inside walls and their doors, inside stairs, railings and rugs, reflection probes and portals. Floors stay (seen through windows). A Bake Scope component overrides it per object.", o.exteriorOnly);
+                if (o.exteriorOnly)
+                    o.keepInteriorColliders = Option("   Keep Inside Colliders", "The inside parts keep their colliders (for players who still bump into them); only what is drawn goes.", o.keepInteriorColliders);
+                using (new EditorGUI.DisabledScope(o.combine != CombineMode.None || !wholeBuilding))
+                    o.generateLods = Option("Generate LODs", "Separate, whole building only: a LODGroup on the building. LOD1 without mouldings and rugs, LOD2 the outside alone (no inside, no railings); no new meshes, colliders stay.", o.generateLods);
                 using (new EditorGUI.DisabledScope(o.combine != CombineMode.None))
                     o.shareMeshes = Option("Share Identical Meshes", "Separate only: parts with the same mesh (a row of windows, the doors' leaves) use one mesh: less memory, fewer files.", o.shareMeshes);
                 o.saveAssets = Option("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes.", o.saveAssets);
@@ -485,21 +567,24 @@ namespace BasicBuilder.EditorTools
         /// <summary>The counts now and (estimated) after the bake, and the mesh checks' verdict.</summary>
         void Summarise(GameObject[] roots, BakeOptions o)
         {
-            string target = string.Join(",", roots.Where(r => r != null).Select(r => Ids.Of(r)));
+            string target = string.Join(",", roots.Where(r => r != null).Select(r => Ids.Of(r))) + (o.exteriorOnly ? "/exterior" : "");
             var key = (BuilderSystem.Revision, target, o.combine);
             if (summary != null && key == summaryKey) return;
             summaryKey = key;
             var parts = BakeOps.Collect(roots);
             var now = MeshStats.Of(parts, out int objects);
-            int after = BakeOps.EstimateObjects(parts, o.combine, objects);
+            var kept = o.exteriorOnly ? parts.Except(InteriorOps.Interior(parts)).ToList() : parts;
+            int keptObjects = objects;
+            var keptStats = o.exteriorOnly ? MeshStats.Of(kept, out keptObjects) : now;
+            int after = BakeOps.EstimateObjects(kept, o.combine, keptObjects);
             string tris = o.removeHiddenFaces ? $"~{now.tris:N0}" : $"{now.tris:N0}";
             summary = new[,]
             {
                 { "", "Now", "After" },
                 { "Objects", $"{objects:N0}", $"{after:N0}" },
-                { "Triangles", $"{now.tris:N0}", o.removeHiddenFaces ? $"under {now.tris:N0}" : tris },
+                { "Triangles", $"{now.tris:N0}", o.removeHiddenFaces ? $"under {keptStats.tris:N0}" : $"{keptStats.tris:N0}" },
                 { "Materials", $"{now.materials}", $"{now.materials}" },
-                { "Colliders", $"{now.colliders:N0}", $"{now.colliders:N0}" },
+                { "Colliders", $"{now.colliders:N0}", $"{(o.exteriorOnly && !o.keepInteriorColliders ? keptStats.colliders : now.colliders):N0}" },
             };
             var issues = BakeChecks.Run(parts);
             checks = issues.Count == 0 ? "No mesh problems: ready to bake." : $"{issues.Count} mesh problem(s): see Tools > Basic Builder > Problems.";
@@ -510,7 +595,8 @@ namespace BasicBuilder.EditorTools
             if (!BakeOps.PassesChecks(BakeOps.Collect(roots)) ||
                 !BakeOps.Confirm(roots, "Bake now? Ctrl+Z undoes it, and a backup of the building is kept.")) return;
             var r = BakeOps.Bake(roots, o);
-            string done = $"Baked {r.parts} part(s)" + (r.sharedMeshes > 0 ? $", {r.sharedMeshes} identical mesh(es) shared" : "") +
+            string done = $"Baked {r.parts} part(s)" + (r.interiorParts > 0 || r.interiorFaces > 0 ? $", {r.interiorParts} inside part(s) and {r.interiorFaces} inside face(s) left out" : "") +
+                          (r.lodGroups > 0 ? $", {r.lodGroups} LOD group(s)" : "") + (r.sharedMeshes > 0 ? $", {r.sharedMeshes} identical mesh(es) shared" : "") +
                           (r.assets > 0 ? $", saved {r.assets} mesh asset(s) in {o.assetFolder}." : ".");
             Debug.Log("[Basic Builder] " + done);
             ShowNotification(new GUIContent(done));

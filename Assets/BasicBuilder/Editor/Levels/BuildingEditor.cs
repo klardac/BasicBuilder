@@ -8,6 +8,7 @@ namespace BasicBuilder.EditorTools
     internal sealed class BuildingEditor : Editor
     {
         static readonly string[] VisibilityLabels = { "All Levels", "Active Only", "Active & Below" };
+        static int repeatFrom, repeatTo, repeatTimes = 1;
 
         public override void OnInspectorGUI()
         {
@@ -113,6 +114,27 @@ namespace BasicBuilder.EditorTools
                     EditorGUILayout.EndHorizontal();
                 }
             }
+
+            // repeat a level or a run of levels, many times at once
+            if (targets.Length == 1 && levels.Count > 0)
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    var names = levels.Select(x => x.name).ToArray();
+                    repeatFrom = Mathf.Clamp(repeatFrom, 0, levels.Count - 1);
+                    repeatTo = Mathf.Clamp(repeatTo, repeatFrom, levels.Count - 1);
+                    GUILayout.Label(new GUIContent("Repeat", "Copies these levels, with everything on them, right above them; the levels above move up. One undo step."), GUILayout.Width(44));
+                    repeatFrom = EditorGUILayout.Popup(repeatFrom, names);
+                    GUILayout.Label("to", GUILayout.Width(16));
+                    repeatTo = EditorGUILayout.Popup(repeatTo, names);
+                    GUILayout.Label("x", GUILayout.Width(10));
+                    repeatTimes = Mathf.Clamp(EditorGUILayout.IntField(repeatTimes, GUILayout.Width(32)), 1, 99);
+                    if (GUILayout.Button(new GUIContent("Repeat", "When the run is the top of the building, only the new top keeps the roofs."), EditorStyles.miniButton, GUILayout.Width(52)))
+                    {
+                        var made = LevelOps.RepeatLevels(levels[repeatFrom], levels[repeatTo], repeatTimes);
+                        if (made.Count > 0) Selection.activeGameObject = made[made.Count - 1].gameObject;
+                        GUIUtility.ExitGUI();
+                    }
+                }
 
             EditorGUILayout.Space(4);
             using (new EditorGUILayout.HorizontalScope())

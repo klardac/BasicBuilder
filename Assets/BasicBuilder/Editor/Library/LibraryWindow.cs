@@ -11,7 +11,7 @@ namespace BasicBuilder.EditorTools
     /// </summary>
     internal sealed class LibraryWindow : EditorWindow
     {
-        static readonly string[] Tabs = { "Windows & Doors", "Materials", "My Presets" };
+        static readonly string[] Tabs = { "Windows & Doors", "Materials", "My Presets", "Buildings" };
         int tab;
         string category = "All";
         string search = "";
@@ -29,6 +29,7 @@ namespace BasicBuilder.EditorTools
         {
             tab = GUILayout.Toolbar(tab, Tabs, GUILayout.Height(26));
             if (tab == 2) { Presets(); return; }
+            if (tab == 3) { BuildingsTab(); return; }
             if (!Library.Installed)
             {
                 EditorGUILayout.Space(10);
@@ -104,6 +105,69 @@ namespace BasicBuilder.EditorTools
                             foreach (var t in targets) PresetOps.Apply(p, t);
                 }
             EditorGUILayout.EndScrollView();
+        }
+
+        bool roomsTab;
+
+        /// <summary>Buildings and room templates: save the selected one, click one to place it (on its own, not linked).</summary>
+        void BuildingsTab()
+        {
+            roomsTab = GUILayout.Toolbar(roomsTab ? 1 : 0, new[] { "Buildings", "Room Templates" }, EditorStyles.miniButton) == 1;
+            var building = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponentInParent<Building>() : null;
+            var rooms = Selection.gameObjects.Select(g => g.GetComponentInParent<BuilderRoom>()).Where(r => r != null).Distinct().ToList();
+            if (!roomsTab)
+            {
+                using (new EditorGUI.DisabledScope(building == null))
+                    if (GUILayout.Button(building != null ? $"Save {building.name} As A Building Preset" : "Select a building to save it as a preset"))
+                        EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<GameObject>(BuildingPresets.SaveBuilding(building, building.name)));
+                EditorGUILayout.LabelField("Click one to place it at the middle of the Scene view; each copy is edited on its own.", EditorStyles.centeredGreyMiniLabel);
+            }
+            else
+            {
+                using (new EditorGUI.DisabledScope(rooms.Count == 0))
+                    if (GUILayout.Button(rooms.Count > 0 ? $"Save The {rooms.Count} Selected Room(s) As A Template" : "Select rooms to save them as a template"))
+                        EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<GameObject>(BuildingPresets.SaveRooms(rooms, rooms.Count == 1 ? rooms[0].name : rooms[0].name + " Group")));
+                var level = PlaceLevel();
+                EditorGUILayout.LabelField(level != null ? $"Click one to place it on {level.name} at the middle of the Scene view." : "Select a building or a level to place a template on it.",
+                    EditorStyles.centeredGreyMiniLabel);
+            }
+            presetSearch = EditorGUILayout.TextField(presetSearch, EditorStyles.toolbarSearchField);
+            scroll = EditorGUILayout.BeginScrollView(scroll);
+            var list = BuildingPresets.All(roomsTab ? BuildingPresets.Rooms : BuildingPresets.Buildings).Where(p => Matches(p.name, presetSearch)).ToList();
+            if (list.Count == 0) EditorGUILayout.HelpBox(roomsTab ? "No room templates yet." : "No building presets yet.", MessageType.None);
+            Grid(list.Count, 170f, 170f, (i, r) =>
+            {
+                var p = list[i];
+                var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.height - 44);
+                var pic = BuildingPresets.PictureOf(p);
+                if (pic != null) GUI.DrawTexture(img, pic, ScaleMode.ScaleToFit);
+                else EditorGUI.DrawRect(img, new Color(0.2f, 0.2f, 0.22f));
+                GUI.Label(new Rect(r.x, r.yMax - 40, r.width, 18), p.name, EditorStyles.centeredGreyMiniLabel);
+                GUI.Label(new Rect(r.x, r.yMax - 24, r.width, 18), BuildingPresets.Info(p), EditorStyles.centeredGreyMiniLabel);
+                Interact(r, null, () => Place(p));
+            });
+            EditorGUILayout.EndScrollView();
+        }
+
+        /// <summary>The level a room template goes on: the selected level, or the selected building's active level.</summary>
+        static BuildingLevel PlaceLevel()
+        {
+            var go = Selection.activeGameObject;
+            if (go == null) return null;
+            var level = go.GetComponentInParent<BuildingLevel>();
+            if (level != null) return level;
+            var b = go.GetComponentInParent<Building>();
+            return b != null ? b.ActiveLevel : null;
+        }
+
+        void Place(GameObject preset)
+        {
+            var view = SceneView.lastActiveSceneView;
+            var at = view != null ? view.pivot : Vector3.zero;
+            at = new Vector3(Mathf.Round(at.x), 0f, Mathf.Round(at.z));
+            if (!roomsTab) Selection.activeGameObject = BuildingPresets.PlaceBuilding(preset, at);
+            else if (PlaceLevel() is BuildingLevel level)
+                Selection.objects = BuildingPresets.PlaceRooms(preset, level, at).Select(r => (Object)r.gameObject).ToArray();
         }
 
         void Openings()
