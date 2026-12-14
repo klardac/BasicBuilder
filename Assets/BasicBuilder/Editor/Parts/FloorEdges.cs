@@ -19,6 +19,55 @@ namespace BasicBuilder.EditorTools
             public bool outer;
         }
 
+        // while a refresh runs: each wall described once for all the floors that look at it (walls do not move meanwhile)
+        static Dictionary<BuilderWall, BuilderSystem.WallInfo> passDescribed;
+        // and each level's walls with their plan bounds, found once for all its floors
+        static Dictionary<BuildingLevel, List<(BuilderWall wall, Rect rect)>> passWalls;
+
+        /// <summary>Starts a refresh's wall descriptions; false when one is already running (that one ends it).</summary>
+        internal static bool BeginPass()
+        {
+            if (passDescribed != null) return false;
+            passDescribed = new Dictionary<BuilderWall, BuilderSystem.WallInfo>();
+            passWalls = new Dictionary<BuildingLevel, List<(BuilderWall, Rect)>>();
+            return true;
+        }
+
+        internal static void EndPass()
+        {
+            passDescribed = null;
+            passWalls = null;
+        }
+
+        /// <summary>A level's live walls with their plan bounds (widened by their thickness), kept for the pass.</summary>
+        static List<(BuilderWall wall, Rect rect)> WallsOf(BuildingLevel level)
+        {
+            if (passWalls != null && passWalls.TryGetValue(level, out var kept)) return kept;
+            var l = new List<(BuilderWall, Rect)>();
+            foreach (var w in level.GetComponentsInChildren<BuilderWall>())
+            {
+                if (!w.isActiveAndEnabled || w.points.Count < 2) continue;
+                var s = w.transform.lossyScale;
+                float reach = Mathf.Max(0.01f, w.thickness) * Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z)) + 0.1f;
+                l.Add((w, WorldRect(w.transform, PlanOps.ToNodes(w.points, w.closed && w.points.Count >= 3).Select(n => n.p), reach)));
+            }
+            if (passWalls != null) passWalls[level] = l;
+            return l;
+        }
+
+        /// <summary>A plan's bounds in world x, z, widened by <paramref name="pad"/>.</summary>
+        static Rect WorldRect(Transform t, IEnumerable<Vector2> plan, float pad)
+        {
+            float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
+            foreach (var q in plan)
+            {
+                var p = t.TransformPoint(new Vector3(q.x, 0f, q.y));
+                x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x);
+                z0 = Mathf.Min(z0, p.z); z1 = Mathf.Max(z1, p.z);
+            }
+            return Rect.MinMaxRect(x0 - pad, z0 - pad, x1 + pad, z1 + pad);
+        }
+
         /// <summary>The material slots of each straight side of the floor's outline (adding the walls' materials to the list).</summary>
         public static Dictionary<int, Edge> Slots(BuilderFloor f, float bottom, List<Material> mats, List<(Object, string)> fields)
         {
@@ -28,8 +77,11 @@ namespace BasicBuilder.EditorTools
             if (building == null || f.points.Count < 3) return result;
             var levels = building.GetLevels();
             int at = levels.IndexOf(level);
-            var above = level.GetComponentsInChildren<BuilderWall>().Where(w => w.isActiveAndEnabled).ToList();
-            var below = at > 0 ? levels[at - 1].GetComponentsInChildren<BuilderWall>().Where(w => w.isActiveAndEnabled).ToList() : new List<BuilderWall>();
+            // only the walls whose plan comes near the floor's (a side on a wall's face lies within the wall's thickness)
+            var floorRect = WorldRect(f.transform, f.points.Select(p => p.position), 0.1f);
+            List<BuilderWall> Near(BuildingLevel l) => WallsOf(l).Where(e => e.rect.Overlaps(floorRect)).Select(e => e.wall).ToList();
+            var above = Near(level);
+            var below = at > 0 ? Near(levels[at - 1]) : new List<BuilderWall>();
             int Slot(Material m, Object owner, string field)
             {
                 int i = mats.IndexOf(m);
@@ -44,7 +96,12 @@ namespace BasicBuilder.EditorTools
             {
                 foreach (var w in walls)
                 {
-                    if (!described.TryGetValue(w, out var info)) described[w] = info = BuilderSystem.Describe(w);
+                    if (!described.TryGetValue(w, out var info))
+                    {
+                        if (passDescribed == null || !passDescribed.TryGetValue(w, out info)) info = BuilderSystem.Describe(w);
+                        described[w] = info;
+                        if (passDescribed != null) passDescribed[w] = info;
+                    }
                     if (info.path.PieceCount == 0) continue;
                     Vector3 l = w.transform.InverseTransformPoint(f.transform.TransformPoint(new Vector3(p.x, f.topOffset, p.y)));
                     for (int side = 0; side < 2; side++)

@@ -245,7 +245,7 @@ namespace BasicBuilder.Tests
             v.Add(("  of it: arrays", F(Ms(ArrayOps.UpdateAll, 5))));
             // and each kind of part's checks (nothing to build), the costliest first
             var byKind = new Dictionary<string, double>();
-            bool wallPass = WallJoins.BeginPass(), cutterPass = BooleanOps.BeginPass();
+            bool wallPass = WallJoins.BeginPass(), cutterPass = BooleanOps.BeginPass(), edgePass = FloorEdges.BeginPass();
             try
             {
                 foreach (var p in parts)
@@ -260,6 +260,7 @@ namespace BasicBuilder.Tests
             {
                 if (wallPass) WallJoins.EndPass();
                 if (cutterPass) BooleanOps.EndPass();
+                if (edgePass) FloorEdges.EndPass();
             }
             foreach (var kv in byKind.OrderByDescending(kv => kv.Value).Take(4))
                 v.Add(($"  of it: {kv.Key} ({parts.Count(p => p.GetType().Name.Replace("Builder", "") == kv.Key)})", F(kv.Value)));
@@ -271,11 +272,20 @@ namespace BasicBuilder.Tests
             var wall = walls[walls.Count / 2];
             void Change() { wall.thickness = wall.thickness > 0.22f ? 0.2f : 0.25f; BuilderSystem.RefreshAll(); }
             v.Add(("One wall changed", F(Ms(Change, 5))));
+            // as the editor does it: only the wall's building and the ones near it
+            void ChangeHere() { wall.thickness = wall.thickness > 0.22f ? 0.2f : 0.25f; BuilderSystem.RefreshChanged(new Object[] { wall }); }
+            v.Add(("One wall changed, near it only", F(Ms(ChangeHere, 5))));
             Selection.activeGameObject = wall.gameObject;
             GUIUtility.hotControl = 12345;
             v.Add(("One wall dragged (a frame)", F(Ms(Change, 5))));
             GUIUtility.hotControl = 0;
-            v.Add(("  then released", F(Ms(() => BuilderSystem.RefreshAll()))));
+            // the same wall and the parts in it built on their own, nothing else looked at
+            var own = new List<Component>();
+            foreach (var t in BuilderSystem.PartTypes) own.AddRange(wall.GetComponentsInChildren(t, true));
+            void Alone() { wall.thickness = wall.thickness > 0.22f ? 0.2f : 0.25f; BuilderSystem.Refresh(own, false); }
+            v.Add(($"  of it: the wall alone ({own.Count} parts)", F(Ms(Alone, 5))));
+            // let go: the editor rebuilds what the selection touches
+            v.Add(("  then released", F(Ms(() => BuilderSystem.RefreshChanged(new Object[] { wall })))));
             Selection.activeObject = null;
             yield return null;
 
@@ -284,8 +294,9 @@ namespace BasicBuilder.Tests
             wall.thickness += 0.05f;
             Undo.IncrementCurrentGroup();
             BuilderSystem.RefreshAll();
-            v.Add(("Undo (and rebuild)", F(Ms(() => { Undo.PerformUndo(); BuilderSystem.RefreshAll(); }))));
-            v.Add(("Redo (and rebuild)", F(Ms(() => { Undo.PerformRedo(); BuilderSystem.RefreshAll(); }))));
+            // as the editor does it: what the undo changed is told by the buildings' change counts
+            v.Add(("Undo (and rebuild)", F(Ms(() => { Undo.PerformUndo(); BuilderSystem.RefreshPending(); }))));
+            v.Add(("Redo (and rebuild)", F(Ms(() => { Undo.PerformRedo(); BuilderSystem.RefreshPending(); }))));
             yield return null;
 
             if (windowed)

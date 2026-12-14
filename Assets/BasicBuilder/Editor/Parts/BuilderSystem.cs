@@ -29,14 +29,80 @@ namespace BasicBuilder.EditorTools
 
         static BuilderSystem()
         {
-            ObjectChangeEvents.changesPublished += (ref ObjectChangeEventStream _) => dirty = true;
-            Undo.undoRedoPerformed += () => dirty = true;
+            ObjectChangeEvents.changesPublished += Changed;
+            Undo.undoRedoPerformed += () => { dirty = true; undone = true; };
             EditorApplication.update += Update;
-            EditorSceneManager.sceneOpened += (s, m) => dirty = true;
-            BuilderSettings.Changed += () => dirty = true;
+            EditorSceneManager.sceneOpened += (s, m) => MarkDirty();
+            BuilderSettings.Changed += MarkDirty;
         }
 
-        public static void MarkDirty() => dirty = true;
+        /// <summary>Everything is looked at again at the next refresh.</summary>
+        public static void MarkDirty()
+        {
+            dirty = true;
+            everything = true;
+            Why = "marked";
+        }
+
+        /// <summary>Why the last refresh looked at everything (for the tests).</summary>
+        internal static string Why { get; private set; } = "start";
+
+        // what changed in the scene since the last refresh: these objects (their buildings are looked at again), or
+        // something no object stands for (an asset, an undo, a scene): then everything is
+        static readonly HashSet<int> changedIds = new HashSet<int>();
+        static bool everything = true;
+        // an undo or redo says nothing of what it changed: the buildings whose change counts moved since their last refresh
+        static bool undone;
+        // a scene change no event describes (an undo sends one too): told the same way, but nothing moved means nothing to do
+        static bool sceneChanged;
+
+        static void Changed(ref ObjectChangeEventStream stream)
+        {
+            dirty = true;
+            for (int i = 0; i < stream.length; i++)
+                switch (stream.GetEventType(i))
+                {
+                    case ObjectChangeKind.ChangeGameObjectOrComponentProperties:
+                        stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var props);
+                        changedIds.Add(props.instanceId);
+                        break;
+                    case ObjectChangeKind.ChangeGameObjectStructure:
+                        stream.GetChangeGameObjectStructureEvent(i, out var structure);
+                        changedIds.Add(structure.instanceId);
+                        break;
+                    case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
+                        stream.GetChangeGameObjectStructureHierarchyEvent(i, out var hierarchy);
+                        changedIds.Add(hierarchy.instanceId);
+                        break;
+                    case ObjectChangeKind.ChangeGameObjectParent:
+                        stream.GetChangeGameObjectParentEvent(i, out var parent);
+                        changedIds.Add(parent.instanceId);
+                        changedIds.Add(parent.previousParentInstanceId);
+                        changedIds.Add(parent.newParentInstanceId);
+                        break;
+                    case ObjectChangeKind.ChangeChildrenOrder:
+                        stream.GetChangeChildrenOrderEvent(i, out var order);
+                        changedIds.Add(order.instanceId);
+                        break;
+                    case ObjectChangeKind.CreateGameObjectHierarchy:
+                        stream.GetCreateGameObjectHierarchyEvent(i, out var created);
+                        changedIds.Add(created.instanceId);
+                        break;
+                    case ObjectChangeKind.DestroyGameObjectHierarchy:
+                        // gone: its parent stands for it (where it was is still known from the parent's last bounds)
+                        stream.GetDestroyGameObjectHierarchyEvent(i, out var destroyed);
+                        if (destroyed.parentInstanceId != 0) changedIds.Add(destroyed.parentInstanceId);
+                        else { everything = true; Why = "top object deleted"; }
+                        break;
+                    case ObjectChangeKind.ChangeScene:
+                        sceneChanged = true;
+                        break;
+                    default:
+                        everything = true;
+                        Why = "event " + stream.GetEventType(i);
+                        break;
+                }
+        }
 
         /// <summary>Counts the meshes written: anything gathered from the parts' meshes for an older count is stale.</summary>
         internal static int Revision { get; private set; }
@@ -44,12 +110,202 @@ namespace BasicBuilder.EditorTools
         /// <summary>Parts were left out while something was held (see <see cref="RefreshAll"/>): they are rebuilt on release.</summary>
         static bool deferred;
 
+        /// <summary>Does now what the next editor update would (for the stress run).</summary>
+        internal static void RefreshPending() => Update();
+
         static void Update()
         {
-            if (deferred && GUIUtility.hotControl == 0) { deferred = false; dirty = true; }
+            // let go: what was left out while held is what the selection touches
+            if (deferred && GUIUtility.hotControl == 0)
+            {
+                deferred = false;
+                dirty = true;
+                foreach (var t in Selection.transforms) if (t != null) changedIds.Add(t.gameObject.GetInstanceID());
+            }
             if (!dirty) return;
             dirty = false;
-            RefreshAll();
+            // while held the selection follows on its own; what changed is kept for when it is let go
+            if (GUIUtility.hotControl != 0)
+            {
+                RefreshAll();
+                return;
+            }
+            if (undone || sceneChanged)
+            {
+                bool unknown = false;
+                var moved = everything ? null : Undone(out unknown);
+                if (moved != null) foreach (var r in moved) changedIds.Add(r.GetInstanceID());
+                else if (undone || unknown) everything = true;
+                undone = sceneChanged = false;
+            }
+            if (everything)
+            {
+                everything = false;
+                changedIds.Clear();
+                RefreshAll();
+                return;
+            }
+            var changed = new List<Object>();
+            foreach (int id in changedIds) changed.Add(EditorUtility.InstanceIDToObject(id));
+            changedIds.Clear();
+            RefreshChanged(changed);
+        }
+
+        // each building's (or other top object's) bounds at its last refresh: where its parts were, for its neighbours
+        static readonly Dictionary<GameObject, Bounds> rootBounds = new Dictionary<GameObject, Bounds>();
+        const float NeighbourGap = 0.5f; // a wall joins a wall this near (and more), a cutter cuts what it touches
+
+        /// <summary>The object a part belongs to as a whole: its building, or its top object outside of one.</summary>
+        internal static GameObject RootOf(GameObject go)
+        {
+            var b = go.GetComponentInParent<Building>(true);
+            return b != null ? b.gameObject : go.transform.root.gameObject;
+        }
+
+        /// <summary>The world bounds of an object's meshes; false when it has none.</summary>
+        static bool BoundsOf(GameObject root, out Bounds bounds)
+        {
+            bounds = default;
+            bool any = false;
+            foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
+                if (!any) { bounds = r.bounds; any = true; }
+                else bounds.Encapsulate(r.bounds);
+            }
+            return any;
+        }
+
+        static void Remember(GameObject root)
+        {
+            if (BoundsOf(root, out var b)) rootBounds[root] = b;
+            else rootBounds.Remove(root);
+            stamps[root] = Stamp(root);
+        }
+
+        // each building's (or top object's) change count at its last refresh, and which ones there were
+        static readonly Dictionary<GameObject, long> stamps = new Dictionary<GameObject, long>();
+        static long topKey;
+
+        /// <summary>Its components' change counts added up, and how many there are: an edit, an undo or a redo moves it.</summary>
+        static long Stamp(GameObject root)
+        {
+            unchecked
+            {
+                long sum = 0;
+                int n = 0;
+                foreach (var c in root.GetComponentsInChildren<Component>(true))
+                {
+                    if (c == null) continue;
+                    n++;
+                    sum += EditorUtility.GetDirtyCount(c);
+                }
+                return sum * 1000003L + n;
+            }
+        }
+
+        /// <summary>The scenes' top objects and the buildings: one added or taken away (by an undo) changes it.</summary>
+        static long TopKey()
+        {
+            unchecked
+            {
+                long h = 17;
+                for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+                {
+                    var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+                    if (!scene.isLoaded) continue;
+                    foreach (var go in scene.GetRootGameObjects()) h = h * 31 + go.GetInstanceID();
+                }
+                foreach (var b in StageUtility.GetCurrentStageHandle().FindComponentsOfType<Building>()) h = h * 31 + b.GetInstanceID();
+                return h;
+            }
+        }
+
+        /// <summary>
+        /// The buildings an undo or redo changed: those whose change counts moved. Null when that cannot be told (in a prefab,
+        /// nothing remembered yet, a building or top object come or gone, or nothing moved: an asset then): everything is.
+        /// </summary>
+        static List<GameObject> Undone(out bool unknown)
+        {
+            unknown = true;
+            if (stamps.Count == 0) { Why = "undo, nothing remembered"; return null; }
+            if (StageUtility.GetCurrentStage() != StageUtility.GetMainStage()) { Why = "undo in a prefab"; return null; }
+            if (TopKey() != topKey) { Why = "undo, top objects changed"; return null; }
+            unknown = false;
+            // one deleted since its refresh: an undo bringing a building back changes the key above, so it is only forgotten
+            var moved = new List<GameObject>();
+            var gone = new List<GameObject>();
+            foreach (var kv in stamps)
+            {
+                if (kv.Key == null) gone.Add(kv.Key);
+                else if (Stamp(kv.Key) != kv.Value) moved.Add(kv.Key);
+            }
+            foreach (var g in gone) stamps.Remove(g);
+            if (moved.Count == 0) Why = "undo, nothing moved";
+            return moved.Count > 0 ? moved : null;
+        }
+
+        /// <summary>Parts checked by the refreshes so far (for the tests: how much a change looked at).</summary>
+        internal static int Checked { get; private set; }
+
+        /// <summary>
+        /// Rebuilds what these objects' changes touch: the buildings (or top objects) they are in, then the ones whose bounds
+        /// (before or after) come near them. Anything that cannot be placed (a deleted object, an asset, a boolean cutter,
+        /// nothing remembered yet) looks at everything instead.
+        /// </summary>
+        internal static void RefreshChanged(IEnumerable<Object> changed)
+        {
+            var stage = StageUtility.GetCurrentStageHandle();
+            var roots = new HashSet<GameObject>();
+            foreach (var o in changed)
+            {
+                var go = o as GameObject ?? (o as Component)?.gameObject;
+                if (go == null) { Why = "changed object gone"; RefreshAll(); return; }
+                if (!stage.Contains(go)) continue;
+                var root = RootOf(go);
+                if (root.GetComponentInChildren<BuilderBooleanCutter>(true) != null || go.GetComponentInParent<BuilderBooleanCutter>(true) != null) { Why = "cutter"; RefreshAll(); return; }
+                roots.Add(root);
+            }
+            if (rootBounds.Count == 0) { Why = "nothing remembered"; RefreshAll(); return; }
+            using var _ = refreshMarker.Auto();
+            RoomLayout.UpdateAll();
+            ArrayOps.UpdateAll();
+            if (roots.Count == 0) return;
+            // where the changed ones were, and where they are now
+            var around = new List<Bounds>();
+            foreach (var r in roots) if (rootBounds.TryGetValue(r, out var was)) around.Add(was);
+            bool any = Refresh(PartsUnder(roots), false);
+            foreach (var r in roots)
+            {
+                Remember(r);
+                if (rootBounds.TryGetValue(r, out var now)) around.Add(now);
+            }
+            var near = new HashSet<GameObject>();
+            var gone = new List<GameObject>();
+            foreach (var kv in rootBounds)
+            {
+                if (kv.Key == null) { gone.Add(kv.Key); continue; }
+                if (roots.Contains(kv.Key) || !stage.Contains(kv.Key)) continue;
+                var b = kv.Value;
+                b.Expand(NeighbourGap * 2f);
+                foreach (var a in around) if (a.Intersects(b)) { near.Add(kv.Key); break; }
+            }
+            foreach (var g in gone) rootBounds.Remove(g);
+            if (near.Count > 0)
+            {
+                any |= Refresh(PartsUnder(near), false);
+                foreach (var r in near) Remember(r);
+            }
+            topKey = TopKey();
+            if (any) SceneView.RepaintAll();
+        }
+
+        static List<Component> PartsUnder(IEnumerable<GameObject> roots)
+        {
+            var parts = new List<Component>();
+            foreach (var t in PartTypes)
+                foreach (var r in roots)
+                    if (r != null) parts.AddRange(r.GetComponentsInChildren(t, true));
+            return parts;
         }
 
         /// <summary>Every kind of part, in the order they are built. A new kind goes here and in Refresh below.</summary>
@@ -104,7 +360,9 @@ namespace BasicBuilder.EditorTools
             // rooms set their walls', floors' and roofs' shapes first (while held, only when a room is part of it)
             if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderRoom>(true) != null || s.GetComponentInParent<BuilderRoom>(true) != null))
                 RoomLayout.UpdateAll();
-            ArrayOps.UpdateAll(); // and arrays lay out their copies
+            // and arrays lay out their copies (while held, only when an array is part of it)
+            if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderArray>(true) != null || s.GetComponentInParent<BuilderArray>(true) != null))
+                ArrayOps.UpdateAll();
             var parts = new List<Component>();
             if (held != null)
             {
@@ -122,7 +380,18 @@ namespace BasicBuilder.EditorTools
                 foreach (var t in PartTypes)
                     foreach (Component p in Resources.FindObjectsOfTypeAll(t))
                         if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) parts.Add(p);
-            if (Refresh(parts, force)) SceneView.RepaintAll();
+            bool any = Refresh(parts, force);
+            if (held == null)
+            {
+                // every building's place, for the changes that come next
+                rootBounds.Clear();
+                stamps.Clear();
+                var roots = new HashSet<GameObject>();
+                foreach (var p in parts) if (p != null) roots.Add(RootOf(p.gameObject));
+                foreach (var r in roots) Remember(r);
+                topKey = TopKey();
+            }
+            if (any) SceneView.RepaintAll();
         }
 
         /// <summary>Rebuilds the parts under an object (a building) that changed, or all of them, once its rooms and arrays are laid out.</summary>
@@ -134,12 +403,15 @@ namespace BasicBuilder.EditorTools
             var parts = new List<Component>();
             foreach (var t in PartTypes) parts.AddRange(root.GetComponentsInChildren(t, true));
             if (Refresh(parts, force)) SceneView.RepaintAll();
+            Remember(RootOf(root));
+            topKey = TopKey();
         }
 
         /// <summary>Rebuilds these parts (those that changed, or all), finding the walls by place and the cutters once for all of them.</summary>
         public static bool Refresh(List<Component> parts, bool force)
         {
-            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass();
+            Checked += parts.Count;
+            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass();
             try
             {
                 bool any = false;
@@ -150,6 +422,7 @@ namespace BasicBuilder.EditorTools
             {
                 if (walls) WallJoins.EndPass();
                 if (cutters) BooleanOps.EndPass();
+                if (edges) FloorEdges.EndPass();
             }
         }
 

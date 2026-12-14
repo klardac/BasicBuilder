@@ -33,6 +33,32 @@ namespace BasicBuilder.Tests
         static IEnumerable<Vector2> WallPoints(BuilderRoom r) => Parts<BuilderWall>(r).SelectMany(w => w.points.Select(p => p.position));
 
         [Test]
+        public void ARoomsWall_ChangedByHand_IsPutBack_EvenWhenTheRoomIsUnchanged()
+        {
+            var a = Room(0f, 0f);
+            RoomLayout.UpdateAll();
+            RoomLayout.UpdateAll(); // settled: nothing changed since, so the room is not laid out again
+            var w = Parts<BuilderWall>(a).Single();
+            var was = w.points.Select(p => p.position).ToList();
+            w.points[0] = new PlanPoint(new Vector2(-5f, -5f));
+            UnityEditor.EditorUtility.SetDirty(w);
+            RoomLayout.UpdateAll();
+            CollectionAssert.AreEqual(was, w.points.Select(p => p.position).ToList(), "a change under the room lays it out again");
+        }
+
+        [Test]
+        public void FarRooms_AreNotCompared_NearOnesStillMeet()
+        {
+            var a = Room(0f, 0f);
+            var near = Room(4.2f, 0f);
+            var far = Room(40f, 0f);
+            RoomLayout.UpdateAll();
+            Assert.AreEqual(1, Parts<BuilderWall>(far).Count, "a room on its own keeps its whole wall");
+            Assert.IsTrue(Parts<BuilderWall>(far).Single().closed);
+            Assert.IsFalse(Parts<BuilderWall>(near).All(w => w.closed), "the room beside the first one shares its wall");
+        }
+
+        [Test]
         public void Room_HasItsWallsFloorAndRoof_InsideItsSize()
         {
             var r = Room(0f, 0f, true);

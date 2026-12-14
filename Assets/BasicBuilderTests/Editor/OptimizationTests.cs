@@ -71,6 +71,33 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void HiddenFaces_OnlyBetweenOneBuildingsParts_InEveryCell()
+        {
+            // 20 m long: its bottom spans several 4 m cells
+            var w = PartOps.CreateWall(new[] { P(0, 0), P(20, 0), P(20, 3), P(0, 3) }, true, G.transform, 0.2f);
+            var f = PartOps.CreateFloor(new[] { P(-0.1f, -0.1f), P(20.1f, -0.1f), P(20.1f, 3.1f), P(-0.1f, 3.1f) }, G.transform);
+            f.topOffset = 0f;
+            var other = LevelOps.CreateBuilding("Other Building", Vector3.zero);
+            try
+            {
+                other.GetLevels()[0].height = 3f;
+                LevelOps.Restack(other);
+                var w2 = PartOps.CreateWall(new[] { P(30, 0), P(34, 0), P(34, 3), P(30, 3) }, true, other.GetLevels()[0].transform, 0.2f);
+                // this building's floor under the other building's wall
+                var f2 = PartOps.CreateFloor(new[] { P(29.9f, -0.1f), P(34.1f, -0.1f), P(34.1f, 3.1f), P(29.9f, 3.1f) }, G.transform);
+                f2.topOffset = 0f;
+                BuilderSystem.RefreshAll(true);
+                var wallGo = w.gameObject;
+                var otherWallGo = w2.gameObject;
+                Assert.Greater(Facing(otherWallGo, Vector3.down, 0f), 0);
+                BakeOps.Bake(new[] { b.gameObject, other.gameObject }, new BakeOptions());
+                Assert.AreEqual(0, Facing(wallGo, Vector3.down, 0f), "a long wall on its building's floor: its bottom is gone all along");
+                Assert.Greater(Facing(otherWallGo, Vector3.down, 0f), 0, "a wall on another building's floor keeps its bottom");
+            }
+            finally { if (other != null) Object.DestroyImmediate(other.gameObject); }
+        }
+
+        [Test]
         public void Bake_GlassAndRailingsAreNoOccluders_And16BitIndices()
         {
             var w = PartOps.CreateWall(new[] { P(0, 0), P(4, 0) }, false, G.transform, 0.2f);

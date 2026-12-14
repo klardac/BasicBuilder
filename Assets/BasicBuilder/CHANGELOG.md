@@ -2,6 +2,22 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.27.0] - 2026-12-14
+
+### Changed
+- An edit rebuilds only what it touches: the building it is in (or, outside a building, its top object) and the loose
+  walls near it. With 300 houses in a scene, changing a wall takes about 120 ms instead of 1.7 s. Undo and redo find the
+  buildings they changed from their change counts (about 0.3 s instead of 1.9 s). An asset, a setting, a boolean cutter,
+  a deleted top object or an opened scene still looks at everything.
+- Walls look for the walls they join on their own level only, by place; while dragging, only that level is looked at,
+  and arrays are laid out only when the drag involves one.
+- Floors find the walls along their edges from bounds kept for the whole refresh, and each wall is described once for
+  all of them: 300 houses on one level refresh in 0.9 s instead of 35 s.
+- Rooms: a level whose rooms (and the rooms above them) have not changed is not laid out again; a room is compared only
+  with the rooms near it.
+- Bake: hidden faces are looked for among one building's parts, near each other (4 m cells): 300 houses bake in about a
+  minute instead of ten. Two buildings that touch keep their faces where they meet.
+
 ## [2.26.0] - 2026-12-14
 
 ### Added

@@ -18,8 +18,14 @@ namespace BasicBuilder.EditorTools
         // while a refresh runs: every wall by the 4 m cells its plan (widened by its thickness) covers, in the order the
         // scene lists them, so a wall looks only at the walls near it. Two walls that join overlap, so they share a cell.
         static bool pass;
-        static Dictionary<(int, int), List<BuilderWall>> cells;
-        static Dictionary<BuilderWall, int> order;
+        // during a pass: per level (null: the walls outside any level) its walls by 4 m cell, and their order
+        sealed class Grid
+        {
+            public readonly Dictionary<(int, int), List<BuilderWall>> cells = new Dictionary<(int, int), List<BuilderWall>>();
+            public readonly Dictionary<BuilderWall, int> order = new Dictionary<BuilderWall, int>();
+        }
+        static Dictionary<BuildingLevel, Grid> grids;
+        static Grid looseGrid;
 
         /// <summary>Starts a refresh's index of the walls; false when one is already running (that one ends it).</summary>
         internal static bool BeginPass()
@@ -29,28 +35,32 @@ namespace BasicBuilder.EditorTools
             return true;
         }
 
-        /// <summary>Made the first time a wall of the pass looks for its neighbours (a pass may build no wall at all).</summary>
-        static void Index()
+        /// <summary>
+        /// A level's walls by place (or, for null, the walls outside any level), made the first time one of them looks for its
+        /// neighbours in the pass: a wall on a level only joins the walls of its level.
+        /// </summary>
+        static Grid Index(BuildingLevel level)
         {
-            cells = new Dictionary<(int, int), List<BuilderWall>>();
-            order = new Dictionary<BuilderWall, int>();
-            foreach (var o in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>())
+            var g = new Grid();
+            IEnumerable<BuilderWall> walls = level != null ? level.GetComponentsInChildren<BuilderWall>() : StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>();
+            foreach (var o in walls)
             {
-                order[o] = order.Count;
-                if (!o.isActiveAndEnabled || o.points.Count < 2) continue;
+                g.order[o] = g.order.Count;
+                if (!o.isActiveAndEnabled || o.points.Count < 2 || o.GetComponentInParent<BuildingLevel>() != level) continue;
                 foreach (var key in CellsOf(o))
                 {
-                    if (!cells.TryGetValue(key, out var list)) cells[key] = list = new List<BuilderWall>();
+                    if (!g.cells.TryGetValue(key, out var list)) g.cells[key] = list = new List<BuilderWall>();
                     list.Add(o);
                 }
             }
+            return g;
         }
 
         internal static void EndPass()
         {
             pass = false;
-            cells = null;
-            order = null;
+            grids = null;
+            looseGrid = null;
         }
 
         /// <summary>The cells a wall's centre line covers in world plan, widened by as far as its faces reach.</summary>
@@ -72,16 +82,23 @@ namespace BasicBuilder.EditorTools
                 for (int z = cz0; z <= cz1; z++) yield return (x, z);
         }
 
-        /// <summary>The walls that may touch this one: its cells' during a refresh, else every wall.</summary>
+        /// <summary>The walls that may touch this one: its level's, or outside a level its cells' during a refresh, else every wall.</summary>
         static IEnumerable<BuilderWall> Candidates(BuilderWall w)
         {
-            if (!pass) return StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>();
-            if (cells == null) Index();
+            var level = w.GetComponentInParent<BuildingLevel>();
+            if (!pass) return level != null ? level.GetComponentsInChildren<BuilderWall>() : StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>();
+            Grid g;
+            if (level == null) g = looseGrid ??= Index(null);
+            else
+            {
+                grids ??= new Dictionary<BuildingLevel, Grid>();
+                if (!grids.TryGetValue(level, out g)) grids[level] = g = Index(level);
+            }
             var near = new HashSet<BuilderWall>();
             foreach (var key in CellsOf(w))
-                if (cells.TryGetValue(key, out var list)) near.UnionWith(list);
+                if (g.cells.TryGetValue(key, out var list)) near.UnionWith(list);
             var sorted = new List<BuilderWall>(near);
-            sorted.Sort((a, b) => order[a].CompareTo(order[b]));
+            sorted.Sort((a, b) => g.order[a].CompareTo(g.order[b]));
             return sorted;
         }
 

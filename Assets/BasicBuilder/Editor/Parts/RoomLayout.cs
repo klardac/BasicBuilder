@@ -28,7 +28,64 @@ namespace BasicBuilder.EditorTools
         static readonly Dictionary<int, (Vector3, Quaternion, Vector3)> seen = new Dictionary<int, (Vector3, Quaternion, Vector3)>();
         static bool undoing;
 
-        static RoomLayout() => Undo.undoRedoPerformed += () => undoing = true;
+        static RoomLayout()
+        {
+            Undo.undoRedoPerformed += () => undoing = true;
+            BuilderSettings.Changed += laidOut.Clear;
+        }
+
+        // what each parent's rooms (and everything under them, and the rooms on the level above) looked like when they
+        // were last laid out: a parent whose rooms have not changed since is not laid out again
+        static readonly Dictionary<int, long> laidOut = new Dictionary<int, long>();
+
+        static long Fingerprint(Transform parent, List<BuilderRoom> rooms)
+        {
+            unchecked
+            {
+                long h = rooms.Count;
+                void Add(long v) => h = h * 1000003L + v;
+                foreach (var r in rooms)
+                {
+                    var t = r.transform;
+                    Add(Ids.Of(r));
+                    Add(t.position.GetHashCode());
+                    Add(t.rotation.GetHashCode());
+                    Add(t.lossyScale.GetHashCode());
+                    foreach (var c in r.GetComponentsInChildren<Component>(true)) if (c != null) Add(EditorUtility.GetDirtyCount(c));
+                }
+                // the rooms above shape the lean-tos
+                var level = parent != null ? parent.GetComponent<BuildingLevel>() : null;
+                var levels = level != null && level.Building != null ? level.Building.GetLevels() : null;
+                int at = levels != null ? levels.IndexOf(level) : -1;
+                if (at >= 0 && at + 1 < levels.Count)
+                    foreach (var o in Rooms(levels[at + 1].transform))
+                    {
+                        Add(Ids.Of(o));
+                        Add(o.transform.position.GetHashCode());
+                        Add(EditorUtility.GetDirtyCount(o));
+                    }
+                return h;
+            }
+        }
+
+        /// <summary>Lays out a parent's rooms unless nothing about them changed since the last time (always after an undo).</summary>
+        static void LayOut(Transform parent, bool always)
+        {
+            int key = parent != null ? Ids.Of(parent) : 0;
+            if (!always && laidOut.TryGetValue(key, out long was) && was == Fingerprint(parent, Rooms(parent))) return;
+            Update(parent);
+            laidOut[key] = Fingerprint(parent, Rooms(parent));
+        }
+
+        /// <summary>A room's plan bounds in the world, widened by its walls: two rooms whose bounds do not meet do not touch.</summary>
+        static Rect Reach(BuilderRoom r)
+        {
+            var t = r.transform;
+            var s = t.lossyScale;
+            float k = (Half(r).magnitude + r.thickness + 0.05f) * Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z));
+            var p = t.position;
+            return new Rect(p.x - k, p.z - k, 2f * k, 2f * k);
+        }
 
         /// <summary>A new room on a parent (a level), with its walls, floor and roof. One undo step with what comes before it.</summary>
         public static BuilderRoom Create(Transform parent, Vector3 localCentre, Quaternion localRotation, float width, float depth, float thickness, bool roof, string name = "Room")
@@ -133,21 +190,26 @@ namespace BasicBuilder.EditorTools
                 seen[id] = pose;
                 if (t.parent != null) parents.Add(t.parent); else top = true;
             }
-            foreach (var p in parents) Update(p);
-            if (top) Update(null);
+            foreach (var p in parents) LayOut(p, wasUndo);
+            if (top) LayOut(null, wasUndo);
         }
 
         /// <summary>The rooms under one parent: their walls, floors and roofs.</summary>
         public static void Update(Transform parent)
         {
             var rooms = Rooms(parent);
+            // each room looks only at the rooms near it (in their order)
+            var reach = new Dictionary<BuilderRoom, Rect>();
+            foreach (var r in rooms) reach[r] = Reach(r);
+            bool Near(BuilderRoom a, BuilderRoom b) => reach[a].Overlaps(reach[b]);
             for (int i = 0; i < rooms.Count; i++)
             {
-                var older = rooms.GetRange(0, i);
-                Walls(rooms[i], older, rooms);
+                var near = rooms.Where(o => Near(rooms[i], o)).ToList();
+                var older = near.Where(o => rooms.IndexOf(o) < i).ToList();
+                Walls(rooms[i], older, near);
                 Floors(rooms[i], older);
             }
-            Roofs(rooms);
+            Roofs(rooms, Near);
             foreach (var r in rooms) LeanTos(r);
         }
 
@@ -529,7 +591,7 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ roofs
 
-        static void Roofs(List<BuilderRoom> rooms)
+        static void Roofs(List<BuilderRoom> rooms, System.Func<BuilderRoom, BuilderRoom, bool> near)
         {
             var roofs = new List<BuilderRoof>();
             foreach (var r in rooms)
@@ -543,6 +605,7 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < with.Count; i++)
                 for (int j = i + 1; j < with.Count; j++)
                 {
+                    if (!near(with[i], with[j])) continue;
                     var hi = Half(with[i]) + Vector2.one * (with[i].thickness * 0.5f + Eps);
                     if (In(with[i], with[j], with[j].thickness * 0.5f, out var b) && b.x0 <= hi.x && b.x1 >= -hi.x && b.z0 <= hi.y && b.z1 >= -hi.y)
                         group[Find(j)] = Find(i);
@@ -623,8 +686,11 @@ namespace BasicBuilder.EditorTools
                 int at = levels.IndexOf(level);
                 var above = new List<Box>();
                 if (at >= 0 && at + 1 < levels.Count)
+                {
+                    var mine = Reach(r);
                     foreach (var o in Rooms(levels[at + 1].transform))
-                        if (In(r, o, o.thickness * 0.5f, out var b, true)) above.Add(b);
+                        if (mine.Overlaps(Reach(o)) && In(r, o, o.thickness * 0.5f, out var b, true)) above.Add(b);
+                }
                 var h = Half(r) + Vector2.one * r.thickness * 0.5f;
                 var own = new Box { x0 = -h.x, x1 = h.x, z0 = -h.y, z1 = h.y };
                 // only where a room above stands over part of it: a room with nothing above keeps its own roof setting

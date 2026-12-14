@@ -11,6 +11,7 @@ namespace BasicBuilder.EditorTools
     internal static class HiddenFaces
     {
         const float Flat = 0.002f;   // how far apart two faces may be and still touch (m)
+        const float Cell = 4f;       // faces are compared only with those of their building in the same 4 m cells
 
         struct Tri
         {
@@ -23,10 +24,14 @@ namespace BasicBuilder.EditorTools
         {
             var meshes = new List<Mesh>();
             var tris = new List<Tri>();
-            var planes = new Dictionary<(int, int, int, int), List<int>>();
+            // by plane, building and 4 m cell: a face only meets faces of its own building, near it
+            var planes = new Dictionary<((int, int, int, int) plane, int building, int x, int z), List<int>>();
+            var buildingOf = new List<int>();
             for (int o = 0; o < objects.Count; o++)
             {
                 var go = objects[o];
+                var owner = go != null ? go.GetComponentInParent<Building>(true) : null;
+                buildingOf.Add(owner != null ? Ids.Of(owner) : 0);
                 var mf = go != null ? go.GetComponent<MeshFilter>() : null;
                 var mesh = mf != null ? mf.sharedMesh : null;
                 meshes.Add(mesh);
@@ -45,8 +50,11 @@ namespace BasicBuilder.EditorTools
                         int t = tris.Count;
                         tris.Add(new Tri { obj = o, sub = s, index = i, a = a, b = b, c = c, n = n });
                         var key = Key(n, Vector3.Dot(n, a), 0);
-                        if (!planes.TryGetValue(key, out var l)) planes[key] = l = new List<int>();
-                        l.Add(t);
+                        foreach (var (x, z) in Cells(a, b, c))
+                        {
+                            if (!planes.TryGetValue((key, buildingOf[o], x, z), out var l)) planes[(key, buildingOf[o], x, z)] = l = new List<int>();
+                            l.Add(t);
+                        }
                     }
                 }
             }
@@ -54,13 +62,19 @@ namespace BasicBuilder.EditorTools
             // the hidden ones, per object and submesh
             var hidden = new HashSet<(int obj, int sub, int index)>();
             var probe = new Vector3[7];
+            var facing = new List<int>();
+            var seenFace = new HashSet<int>();
             foreach (var t in tris)
             {
-                // the faces that look back at this one, in the same plane (and the planes beside it, for rounding)
-                var facing = new List<int>();
+                // the faces of its building that look back at this one, in the same plane (and the planes beside it, for
+                // rounding), in the cells it covers
+                facing.Clear();
+                seenFace.Clear();
                 float d = Vector3.Dot(t.n, t.a);
-                for (int k = -1; k <= 1; k++)
-                    if (planes.TryGetValue(Key(-t.n, -d, k), out var l)) facing.AddRange(l);
+                foreach (var (x, z) in Cells(t.a, t.b, t.c))
+                    for (int k = -1; k <= 1; k++)
+                        if (planes.TryGetValue((Key(-t.n, -d, k), buildingOf[t.obj], x, z), out var l))
+                            foreach (int f in l) if (seenFace.Add(f)) facing.Add(f);
                 if (facing.Count == 0) continue;
                 Vector3 mid = (t.a + t.b + t.c) / 3f;
                 // its corners and edge middles pulled in a millimetre, so a face that only meets along an edge stays
@@ -106,6 +120,15 @@ namespace BasicBuilder.EditorTools
                 mesh.RecalculateBounds();
             }
             return hidden.Count;
+        }
+
+        /// <summary>The 4 m cells (x, z) a triangle's bounds cover, widened by the touching distance.</summary>
+        static IEnumerable<(int, int)> Cells(Vector3 a, Vector3 b, Vector3 c)
+        {
+            int x0 = Mathf.FloorToInt((Mathf.Min(a.x, Mathf.Min(b.x, c.x)) - Flat) / Cell), x1 = Mathf.FloorToInt((Mathf.Max(a.x, Mathf.Max(b.x, c.x)) + Flat) / Cell);
+            int z0 = Mathf.FloorToInt((Mathf.Min(a.z, Mathf.Min(b.z, c.z)) - Flat) / Cell), z1 = Mathf.FloorToInt((Mathf.Max(a.z, Mathf.Max(b.z, c.z)) + Flat) / Cell);
+            for (int x = x0; x <= x1; x++)
+                for (int z = z0; z <= z1; z++) yield return (x, z);
         }
 
         static Vector3 In(Vector3 p, Vector3 mid)

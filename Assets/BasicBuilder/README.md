@@ -1,4 +1,4 @@
-# Basic Builder 2.26.0
+# Basic Builder 2.27.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
