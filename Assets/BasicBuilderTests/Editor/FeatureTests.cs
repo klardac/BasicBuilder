@@ -780,7 +780,7 @@ namespace BasicBuilder.Tests
             o.trim = true;
             BuilderSystem.Refresh(w, true);
             var mesh = MeshOf(w);
-            var map = BuilderSystem.SlotsOf(mesh);
+            var map = BuilderSystem.SlotsOf(w.gameObject);
             Assert.IsNotNull(map);
             var fields = new HashSet<string>();
             for (int s = 0; s < mesh.subMeshCount; s++)

@@ -1,0 +1,433 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Text;
+using BasicBuilder.EditorTools;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEditorInternal;
+using UnityEngine;
+using UnityEngine.Profiling;
+using Debug = UnityEngine.Debug;
+using Object = UnityEngine.Object;
+
+namespace BasicBuilder.Tests
+{
+    /// <summary>
+    /// How Basic Builder copes with size: a house, a ten-storey block and a neighbourhood of houses are built in new scenes and
+    /// timed (building, rebuilding, a change, a drag, undo, saving, opening, baking). Not a test: run it with
+    /// -executeMethod BasicBuilder.Tests.StressBench.Run (BB_STRESS_HOUSES sets the neighbourhood's size, 100 by default).
+    /// In batch mode it ends with the method (use -quit). With a window (no -batchmode, no -quit) it also times the Scene
+    /// View and the inspector, records the Profiler (Logs/stress_profile.data) and quits Unity when done.
+    /// Writes Logs/stress_{batch|window}_{houses}.md.
+    /// </summary>
+    public static class StressBench
+    {
+        const string Folder = "Assets/__BBStress";
+        // the library in a folder of its own (the project may have none): the houses get their themes' materials
+        const string LibraryFolder = "Assets/__BBStressLibrary";
+        static readonly MethodInfo repaintNow = typeof(EditorWindow).GetMethod("RepaintImmediately", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        static bool windowed;
+        static IEnumerator running;
+        static int houses;
+        static string Name => $"Logs/stress_{(windowed ? "window" : "batch")}_{houses}";
+
+        public static void Run()
+        {
+            windowed = !Application.isBatchMode;
+            houses = int.TryParse(Environment.GetEnvironmentVariable("BB_STRESS_HOUSES"), out int n) ? n : 100;
+            running = All();
+            if (!windowed)
+            {
+                while (running.MoveNext()) { }
+                return;
+            }
+            // BB_STRESS_PROFILE=0: no Profiler (it keeps every frame in memory, too much for a big run)
+            if (Environment.GetEnvironmentVariable("BB_STRESS_PROFILE") != "0")
+            {
+                ProfilerDriver.ClearAllFrames();
+                ProfilerDriver.profileEditor = true;
+                ProfilerDriver.enabled = true;
+            }
+            EditorApplication.update += Tick;
+        }
+
+        /// <summary>One step a frame, so the Profiler and the Scene View see real frames.</summary>
+        static void Tick()
+        {
+            bool more;
+            try { more = running.MoveNext(); }
+            catch (Exception e) { Debug.LogError("[Stress] " + e); more = false; }
+            if (more) return;
+            EditorApplication.update -= Tick;
+            if (ProfilerDriver.enabled) ProfilerDriver.SaveProfile(Name + "_profile.data");
+            ProfilerDriver.enabled = false;
+            EditorApplication.Exit(0);
+        }
+
+        static IEnumerator All()
+        {
+            var rows = new List<(string name, List<(string key, string value)> values)>();
+            var notes = new StringBuilder();
+            string opened = EditorSceneManager.GetActiveScene().path;
+            // the bakes leave backups: only those are removed afterwards
+            bool hadBackups = AssetDatabase.IsValidFolder(HistoryOps.Root);
+            var backups = hadBackups ? new HashSet<string>(AssetDatabase.FindAssets("", new[] { HistoryOps.Root }).Select(AssetDatabase.GUIDToAssetPath)) : new HashSet<string>();
+            if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "__BBStress");
+            Library.Install(LibraryFolder, false);
+            HouseOps.LibraryFolder = LibraryFolder;
+
+            var scenes = new (string title, string name, Func<List<GameObject>> build)[]
+            {
+                ("House", "house", () => new List<GameObject> { House(Vector3.zero, 0) }),
+                ("Block, 10 storeys", "block", () => new List<GameObject> { Block() }),
+                ($"{houses} houses", "houses", () => Neighbourhood(houses, notes)),
+                ($"{houses} houses, one level", "onelevel", () => new List<GameObject> { OneLevel(houses) }),
+            };
+            foreach (var (title, name, build) in scenes)
+            {
+                var values = new List<(string, string)>();
+                rows.Add((title, values));
+                var steps = Measure(name, build, values, notes);
+                while (true)
+                {
+                    bool more;
+                    try { more = steps.MoveNext(); }
+                    catch (Exception e) { notes.AppendLine($"- {name} stopped: {e.GetType().Name}: {e.Message}"); Debug.LogException(e); break; }
+                    if (!more) break;
+                    yield return null;
+                }
+                GUIUtility.hotControl = 0;
+                Selection.activeObject = null;
+                Undo.ClearAll();
+                yield return null;
+            }
+
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            AssetDatabase.DeleteAsset(Folder);
+            HouseOps.LibraryFolder = Library.Folder;
+            AssetDatabase.DeleteAsset(LibraryFolder);
+            if (!hadBackups) AssetDatabase.DeleteAsset(HistoryOps.Root);
+            else
+                foreach (var p in AssetDatabase.FindAssets("", new[] { HistoryOps.Root }).Select(AssetDatabase.GUIDToAssetPath).Where(p => !backups.Contains(p)).ToList())
+                    AssetDatabase.DeleteAsset(p);
+            if (!string.IsNullOrEmpty(opened) && File.Exists(opened)) EditorSceneManager.OpenScene(opened, OpenSceneMode.Single);
+
+            string nl = Environment.NewLine;
+            var md = new StringBuilder($"# Basic Builder stress run{nl}{nl}Unity {Application.unityVersion}, {SystemInfo.processorType}, " +
+                                       $"{SystemInfo.systemMemorySize} MB, {SystemInfo.graphicsDeviceName}, {(windowed ? "with a window" : "batch mode")}.{nl}{nl}");
+            md.AppendLine("| | " + string.Join(" | ", rows.Select(r => r.name)) + " |");
+            md.AppendLine("|---|" + string.Join("|", rows.Select(_ => "---:")) + "|");
+            foreach (var key in rows.SelectMany(r => r.values.Select(v => v.key)).Distinct())
+                md.AppendLine($"| {key} | " + string.Join(" | ", rows.Select(r => r.values.FirstOrDefault(v => v.key == key).value ?? "")) + " |");
+            md.AppendLine().Append(notes);
+            Directory.CreateDirectory("Logs");
+            File.WriteAllText(Name + ".md", md.ToString());
+            Debug.Log("[Stress]\n" + md);
+        }
+
+        static List<GameObject> Neighbourhood(int houses, StringBuilder notes)
+        {
+            var list = new List<GameObject>();
+            var each = new List<double>();
+            int side = Mathf.CeilToInt(Mathf.Sqrt(houses));
+            for (int i = 0; i < houses; i++)
+            {
+                var sw = Stopwatch.StartNew();
+                list.Add(House(new Vector3(i % side * 18f, 0f, i / side * 16f), i));
+                each.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            int k = Mathf.Min(10, houses);
+            notes.AppendLine($"- Adding a house to the neighbourhood: the first {k} took {each.Take(k).Average():N0} ms each, " +
+                             $"the last {k} {each.Skip(houses - k).Average():N0} ms each.");
+            return list;
+        }
+
+        /// <summary>A neighbourhood drawn by hand on one level: three rooms a house (two side by side, one behind), with roofs.</summary>
+        static GameObject OneLevel(int houses)
+        {
+            var b = LevelOps.CreateBuilding("Neighbourhood", new Vector3(0f, 0f, 200f));
+            b.GetLevels()[0].height = 3f;
+            LevelOps.Restack(b);
+            var level = b.GetLevels()[0].transform;
+            int side = Mathf.CeilToInt(Mathf.Sqrt(houses));
+            for (int i = 0; i < houses; i++)
+            {
+                var at = new Vector3(i % side * 16f, 0f, i / side * 14f);
+                RoomLayout.Create(level, at + new Vector3(2.5f, 0f, 2.5f), Quaternion.identity, 5f, 5f, 0.2f, true);
+                RoomLayout.Create(level, at + new Vector3(7.5f, 0f, 2.5f), Quaternion.identity, 5f, 5f, 0.2f, true);
+                RoomLayout.Create(level, at + new Vector3(2.5f, 0f, 7f), Quaternion.identity, 5f, 4f, 0.2f, true);
+            }
+            BuilderSystem.RefreshAll();
+            return b.gameObject;
+        }
+
+        static GameObject House(Vector3 at, int i)
+        {
+            string[] themes = { "Brick", "Modern", "Rustic" };
+            var outline = i % 2 == 0 ? HouseOps.Rectangle(11f, 9f) : LShape();
+            return HouseOps.Create(at, outline, 2, 0.2f, Library.Theme(themes[i % 3], LibraryFolder), HouseSide.MinusZ).gameObject;
+        }
+
+        static List<Vector2> LShape() => new List<Vector2>
+        {
+            new Vector2(-6f, -4.5f), new Vector2(6f, -4.5f), new Vector2(6f, 0f), new Vector2(0f, 0f), new Vector2(0f, 4.5f), new Vector2(-6f, 4.5f),
+        };
+
+        /// <summary>Ten storeys of 24 x 12 m: outside walls with rows of windows (arrays), three walls across, a floor.</summary>
+        static GameObject Block()
+        {
+            var b = LevelOps.CreateBuilding("Block", new Vector3(0f, 0f, -60f));
+            b.GetLevels()[0].height = 3f;
+            for (int i = 1; i < 10; i++) LevelOps.AddLevel(b, true);
+            LevelOps.Restack(b);
+            PlanPoint P(float x, float z) => new PlanPoint(new Vector2(x, z));
+            foreach (var l in b.GetLevels())
+            {
+                var front = PartOps.CreateWall(new[] { P(0, 0), P(24, 0) }, false, l.transform, 0.25f);
+                PartOps.CreateWall(new[] { P(24, 0), P(24, 12) }, false, l.transform, 0.25f);
+                var back = PartOps.CreateWall(new[] { P(0, 12), P(24, 12) }, false, l.transform, 0.25f);
+                PartOps.CreateWall(new[] { P(0, 0), P(0, 12) }, false, l.transform, 0.25f);
+                foreach (float x in new[] { 6f, 12f, 18f }) PartOps.CreateWall(new[] { P(x, 0), P(x, 12) }, false, l.transform, 0.12f);
+                PartOps.CreateFloor(new[] { P(0, 0), P(24, 0), P(24, 12), P(0, 12) }, l.transform);
+                foreach (var (w, z) in new[] { (front, 0f), (back, 12f) })
+                {
+                    var go = new GameObject("Window");
+                    go.transform.SetParent(w.transform, false);
+                    go.transform.localPosition = new Vector3(1.5f, 1f, z);
+                    var o = go.AddComponent<BuilderOpening>();
+                    o.width = 1.2f;
+                    OpeningOps.AddModel(o);
+                    var a = ArrayOps.Add(go);
+                    a.count = 8;
+                    a.spacing = 3f;
+                }
+            }
+            BuilderSystem.RefreshAll();
+            return b.gameObject;
+        }
+
+        static double Ms(Action a, int times = 1)
+        {
+            var sw = Stopwatch.StartNew();
+            for (int i = 0; i < times; i++) a();
+            return sw.Elapsed.TotalMilliseconds / times;
+        }
+
+        static string F(double ms) => ms < 10 ? $"{ms:N1} ms" : $"{ms:N0} ms";
+
+        static IEnumerator Measure(string name, Func<List<GameObject>> build, List<(string, string)> v, StringBuilder notes)
+        {
+            var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            Undo.ClearAll();
+            GC.Collect();
+            long mem0 = Profiler.GetTotalAllocatedMemoryLong();
+            List<GameObject> roots = null;
+            v.Add(("Build", F(Ms(() => roots = build()))));
+            BuilderSystem.RefreshAll();
+            yield return null;
+            var parts = BakeOps.Collect(roots.ToArray());
+            var counts = MeshStats.Of(parts, out int objects);
+            v.Add(("Parts", $"{parts.Count:N0}"));
+            v.Add(("Triangles", $"{counts.tris:N0}"));
+            long meshBytes = parts.Select(p => p.GetComponent<MeshFilter>()).Where(f => f != null && f.sharedMesh != null)
+                .Select(f => f.sharedMesh).Distinct().Sum(m => Profiler.GetRuntimeMemorySizeLong(m));
+            v.Add(("Meshes (shared ones once)", $"{parts.Select(p => p.GetComponent<MeshFilter>()).Where(f => f != null && f.sharedMesh != null).Select(f => f.sharedMesh).Distinct().Count():N0}"));
+            v.Add(("Mesh memory", $"{meshBytes / 1048576.0:N1} MB"));
+            v.Add((ProfilerDriver.enabled ? "Memory allocated (Profiler on)" : "Memory allocated", $"{(Profiler.GetTotalAllocatedMemoryLong() - mem0) / 1048576.0:N0} MB"));
+
+            v.Add(("Refresh, nothing changed", F(Ms(() => BuilderSystem.RefreshAll(), 5))));
+            v.Add(("  of it: rooms", F(Ms(RoomLayout.UpdateAll, 5))));
+            v.Add(("  of it: arrays", F(Ms(ArrayOps.UpdateAll, 5))));
+            // and each kind of part's checks (nothing to build), the costliest first
+            var byKind = new Dictionary<string, double>();
+            bool wallPass = WallJoins.BeginPass(), cutterPass = BooleanOps.BeginPass();
+            try
+            {
+                foreach (var p in parts)
+                {
+                    var sw = Stopwatch.StartNew();
+                    BuilderSystem.Refresh(p, false);
+                    string kind = p.GetType().Name.Replace("Builder", "");
+                    byKind[kind] = (byKind.TryGetValue(kind, out double t) ? t : 0) + sw.Elapsed.TotalMilliseconds;
+                }
+            }
+            finally
+            {
+                if (wallPass) WallJoins.EndPass();
+                if (cutterPass) BooleanOps.EndPass();
+            }
+            foreach (var kv in byKind.OrderByDescending(kv => kv.Value).Take(4))
+                v.Add(($"  of it: {kv.Key} ({parts.Count(p => p.GetType().Name.Replace("Builder", "") == kv.Key)})", F(kv.Value)));
+            yield return null;
+            v.Add(("Rebuild everything", F(Ms(() => BuilderSystem.RefreshAll(true)))));
+            yield return null;
+
+            var walls = parts.OfType<BuilderWall>().ToList();
+            var wall = walls[walls.Count / 2];
+            void Change() { wall.thickness = wall.thickness > 0.22f ? 0.2f : 0.25f; BuilderSystem.RefreshAll(); }
+            v.Add(("One wall changed", F(Ms(Change, 5))));
+            Selection.activeGameObject = wall.gameObject;
+            GUIUtility.hotControl = 12345;
+            v.Add(("One wall dragged (a frame)", F(Ms(Change, 5))));
+            GUIUtility.hotControl = 0;
+            v.Add(("  then released", F(Ms(() => BuilderSystem.RefreshAll()))));
+            Selection.activeObject = null;
+            yield return null;
+
+            Undo.IncrementCurrentGroup();
+            Undo.RecordObject(wall, "Stress");
+            wall.thickness += 0.05f;
+            Undo.IncrementCurrentGroup();
+            BuilderSystem.RefreshAll();
+            v.Add(("Undo (and rebuild)", F(Ms(() => { Undo.PerformUndo(); BuilderSystem.RefreshAll(); }))));
+            v.Add(("Redo (and rebuild)", F(Ms(() => { Undo.PerformRedo(); BuilderSystem.RefreshAll(); }))));
+            yield return null;
+
+            if (windowed)
+            {
+                var view = Look(roots);
+                v.Add(("Scene View frame (CPU)", F(Ms(() => Paint(view), 30))));
+                var fps = new List<double>();
+                var count = Fps(view, fps);
+                while (count.MoveNext()) yield return null;
+                v.Add(("Scene View FPS", $"{fps[0]:N0}"));
+                v.Add(("  longest frame", F(fps[1])));
+                Selection.activeGameObject = wall.gameObject;
+                yield return null;
+                v.Add(("Scene View frame, wall selected (CPU)", F(Ms(() => Paint(view), 30))));
+                GUIUtility.hotControl = 12345;
+                v.Add(("Scene View frame, dragging a wall (CPU)", F(Ms(() => { Change(); Paint(view); }, 10))));
+                GUIUtility.hotControl = 0;
+                BuilderSystem.RefreshAll();
+                Selection.activeObject = null;
+                yield return null;
+                var house = roots.Select(r => r.GetComponent<BuilderHouse>()).FirstOrDefault(h => h != null);
+                v.Add(("Inspector, wall", Inspect(wall)));
+                v.Add(("Inspector, building", Inspect(roots[0].GetComponent<Building>())));
+                if (house != null) v.Add(("Inspector, house", Inspect(house)));
+                notes.AppendLine($"- {name}: the Scene View is {view.position.width:N0} x {view.position.height:N0}.");
+                yield return null;
+            }
+
+            string path = $"{Folder}/{name}.unity";
+            v.Add(("Save scene", F(Ms(() => EditorSceneManager.SaveScene(scene, path)))));
+            v.Add(("Scene file", $"{new FileInfo(path).Length / 1048576.0:N1} MB"));
+            yield return null;
+            v.Add(("Open scene", F(Ms(() => EditorSceneManager.OpenScene(path, OpenSceneMode.Single)))));
+            v.Add(("First refresh after opening", F(Ms(() => BuilderSystem.RefreshAll()))));
+            yield return null;
+
+            var buildings = Object.FindObjectsByType<Building>(FindObjectsSortMode.None).Select(b => b.gameObject).ToArray();
+            BakeReport report = default;
+            v.Add(("Bake (separate)", F(Ms(() => report = BakeOps.Bake(buildings, new BakeOptions())))));
+            v.Add(("  meshes shared", $"{report.sharedMeshes:N0}"));
+            if (windowed)
+            {
+                yield return null;
+                var view = Look(buildings.ToList());
+                v.Add(("Scene View frame, baked (CPU)", F(Ms(() => Paint(view), 30))));
+                var fps = new List<double>();
+                var count = Fps(view, fps);
+                while (count.MoveNext()) yield return null;
+                v.Add(("Scene View FPS, baked", $"{fps[0]:N0}"));
+                v.Add(("  longest frame, baked", F(fps[1])));
+            }
+            notes.AppendLine($"- {name}: {objects:N0} objects with a mesh, {counts}.");
+        }
+
+        // ------------------------------------------------------------------ with a window
+
+        static void Paint(EditorWindow w)
+        {
+            if (repaintNow == null) throw new MissingMethodException("EditorWindow.RepaintImmediately");
+            repaintNow.Invoke(w, null);
+        }
+
+        /// <summary>The Scene View, looking at everything built from above at an angle; drawn a few times first.</summary>
+        static SceneView Look(List<GameObject> roots)
+        {
+            var view = EditorWindow.GetWindow<SceneView>();
+            view.Focus();
+            var renderers = roots.Where(r => r != null).SelectMany(r => r.GetComponentsInChildren<Renderer>()).ToList();
+            var bounds = renderers.Count > 0 ? renderers[0].bounds : new Bounds();
+            foreach (var r in renderers) bounds.Encapsulate(r.bounds);
+            view.LookAt(bounds.center, Quaternion.Euler(35f, 30f, 0f), bounds.extents.magnitude, false, true);
+            for (int i = 0; i < 3; i++) Paint(view);
+            return view;
+        }
+
+        /// <summary>
+        /// How many times a second the Scene View is drawn when asked every frame, over three seconds after one second to
+        /// settle (imports and deferred work after a bake), and the longest gap between two editor frames meanwhile.
+        /// </summary>
+        static IEnumerator Fps(SceneView view, List<double> result)
+        {
+            var settle = Stopwatch.StartNew();
+            while (settle.Elapsed.TotalSeconds < 1)
+            {
+                view.Repaint();
+                yield return null;
+            }
+            int frames = 0;
+            void Count(SceneView s) { if (s == view && Event.current.type == EventType.Repaint) frames++; }
+            SceneView.duringSceneGui += Count;
+            var sw = Stopwatch.StartNew();
+            double last = 0, longest = 0;
+            try
+            {
+                while (sw.Elapsed.TotalSeconds < 3)
+                {
+                    view.Repaint();
+                    yield return null;
+                    double now = sw.Elapsed.TotalMilliseconds;
+                    longest = System.Math.Max(longest, now - last);
+                    last = now;
+                }
+            }
+            finally { SceneView.duringSceneGui -= Count; }
+            result.Add(frames / sw.Elapsed.TotalSeconds);
+            result.Add(longest);
+        }
+
+        /// <summary>How long a part's inspector takes to draw (a layout and a repaint pass), in a window of its own.</summary>
+        static string Inspect(Object target)
+        {
+            if (target == null) return "";
+            var w = EditorWindow.GetWindow<InspectorProbe>();
+            var editor = Editor.CreateEditor(target);
+            try
+            {
+                w.editor = editor;
+                Paint(w);
+                w.ms = 0;
+                for (int i = 0; i < 20; i++) Paint(w);
+                return F(w.ms / 20);
+            }
+            finally
+            {
+                w.editor = null;
+                Object.DestroyImmediate(editor);
+                w.Close();
+            }
+        }
+
+        sealed class InspectorProbe : EditorWindow
+        {
+            public Editor editor;
+            public double ms;
+
+            void OnGUI()
+            {
+                if (editor == null) return;
+                var sw = Stopwatch.StartNew();
+                editor.OnInspectorGUI();
+                ms += sw.Elapsed.TotalMilliseconds;
+            }
+        }
+    }
+}

@@ -135,15 +135,18 @@ namespace BasicBuilder.EditorTools
 
         public static int Bake(GameObject[] roots) => Bake(roots, new BakeOptions()).parts;
 
+        static readonly Unity.Profiling.ProfilerMarker bakeMarker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Bake");
+
         public static BakeReport Bake(GameObject[] roots, BakeOptions opt)
         {
+            using var _ = bakeMarker.Auto();
             var report = new BakeReport();
             LightmapUvs.Finish();
             var parts = Collect(roots);
             if (parts.Count == 0) return report;
 
             // the up-to-date meshes first (railings read their stairs, so nothing is removed yet)
-            foreach (var p in parts) BuilderSystem.Refresh(p, true);
+            BuilderSystem.Refresh(parts, false);
             // a backup of each building first, then everything below is one undo step
             HistoryOps.Record("Bake", roots, true);
             Undo.IncrementCurrentGroup();

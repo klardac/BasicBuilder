@@ -60,7 +60,20 @@ namespace BasicBuilder.EditorTools
             typeof(BuilderMoulding), typeof(BuilderOpeningModel), typeof(BuilderSpiralStairs), typeof(BuilderCutTarget),
         };
 
-        public static bool Refresh(Component part, bool force) => part switch
+        // what the Profiler shows: the whole refresh and each kind of part
+        static readonly Unity.Profiling.ProfilerMarker refreshMarker = new Unity.Profiling.ProfilerMarker("BasicBuilder.RefreshAll");
+        static readonly Dictionary<System.Type, Unity.Profiling.ProfilerMarker> partMarkers = new Dictionary<System.Type, Unity.Profiling.ProfilerMarker>();
+
+        public static bool Refresh(Component part, bool force)
+        {
+            if (part == null) return false;
+            var t = part.GetType();
+            if (!partMarkers.TryGetValue(t, out var marker)) partMarkers[t] = marker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Refresh " + t.Name);
+            using var _ = marker.Auto();
+            return RefreshPart(part, force);
+        }
+
+        static bool RefreshPart(Component part, bool force) => part switch
         {
             BuilderWall w => Refresh(w, force),
             BuilderFloor f => Refresh(f, force),
@@ -82,21 +95,62 @@ namespace BasicBuilder.EditorTools
         /// <summary>Rebuilds the parts in the open scenes (or prefab) that changed, or every one (<paramref name="force"/>).</summary>
         public static void RefreshAll(bool force = false)
         {
+            using var _ = refreshMarker.Auto();
             var stage = StageUtility.GetCurrentStageHandle();
-            RoomLayout.UpdateAll(); // rooms set their walls', floors' and roofs' shapes first
-            ArrayOps.UpdateAll(); // and arrays lay out their copies
             // while a handle, a slider or the move tool is held, only the selection and the parts it sits in or holds follow
-            // the mouse; the rest (the walls joined to it, the floors, the railings) is rebuilt once it is let go
+            // the mouse, found from the selection without going through the scene; the rest (the walls joined to it, the
+            // floors, the railings) is rebuilt once it is let go
             var held = !force && GUIUtility.hotControl != 0 ? Selection.transforms : null;
-            bool any = false;
-            foreach (var t in PartTypes)
-                foreach (Component p in Resources.FindObjectsOfTypeAll(t))
-                    if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject))
-                    {
-                        if (held != null && !System.Array.Exists(held, s => p.transform.IsChildOf(s) || s.IsChildOf(p.transform))) { deferred = true; continue; }
-                        any |= Refresh(p, force);
-                    }
-            if (any) SceneView.RepaintAll();
+            // rooms set their walls', floors' and roofs' shapes first (while held, only when a room is part of it)
+            if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderRoom>(true) != null || s.GetComponentInParent<BuilderRoom>(true) != null))
+                RoomLayout.UpdateAll();
+            ArrayOps.UpdateAll(); // and arrays lay out their copies
+            var parts = new List<Component>();
+            if (held != null)
+            {
+                deferred = true;
+                var seen = new HashSet<Component>();
+                foreach (var t in PartTypes)
+                    foreach (var s in held)
+                        if (s != null && stage.Contains(s.gameObject))
+                        {
+                            foreach (var p in s.GetComponentsInChildren(t, true)) if (seen.Add(p)) parts.Add(p);
+                            foreach (var p in s.GetComponentsInParent(t, true)) if (seen.Add(p)) parts.Add(p);
+                        }
+            }
+            else
+                foreach (var t in PartTypes)
+                    foreach (Component p in Resources.FindObjectsOfTypeAll(t))
+                        if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) parts.Add(p);
+            if (Refresh(parts, force)) SceneView.RepaintAll();
+        }
+
+        /// <summary>Rebuilds the parts under an object (a building) that changed, or all of them, once its rooms and arrays are laid out.</summary>
+        public static void RefreshUnder(GameObject root, bool force)
+        {
+            using var _ = refreshMarker.Auto();
+            RoomLayout.UpdateAll();
+            ArrayOps.UpdateAll();
+            var parts = new List<Component>();
+            foreach (var t in PartTypes) parts.AddRange(root.GetComponentsInChildren(t, true));
+            if (Refresh(parts, force)) SceneView.RepaintAll();
+        }
+
+        /// <summary>Rebuilds these parts (those that changed, or all), finding the walls by place and the cutters once for all of them.</summary>
+        public static bool Refresh(List<Component> parts, bool force)
+        {
+            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass();
+            try
+            {
+                bool any = false;
+                foreach (var p in parts) any |= Refresh(p, force);
+                return any;
+            }
+            finally
+            {
+                if (walls) WallJoins.EndPass();
+                if (cutters) BooleanOps.EndPass();
+            }
         }
 
         /// <summary>
@@ -302,7 +356,7 @@ namespace BasicBuilder.EditorTools
             }
             warnings[Ids.Of(w)] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
             collider = WithCuts(collider, booleans);
-            Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb);
+            Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb, sig);
             WallBoxes(w, info, res.built, collider == PartCollider.Simple);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
@@ -551,7 +605,7 @@ namespace BasicBuilder.EditorTools
             }
             warnings[Ids.Of(f)] = msgs;
             collider = WithCuts(collider, booleans);
-            Apply(f, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Floor", fields.ToArray(), booleans, 2);
+            Apply(f, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Floor", fields.ToArray(), booleans, 2, sig);
             var cut = new List<List<Vector2>>();
             for (int i = 0; i < holes.Count; i++) if (!refused.Contains(i)) cut.Add(holes[i].outline.ConvertAll(n => n.p));
             FloorBoxes(f, outline.ConvertAll(n => n.p), cut, f.topOffset - thick, f.topOffset, collider == PartCollider.Simple);
@@ -610,7 +664,7 @@ namespace BasicBuilder.EditorTools
             ColumnMesher.Build(mb, spec);
             collider = WithCuts(collider, booleans);
             ColumnCollider(c, spec, collider == PartCollider.Simple);
-            Apply(c, mb, mats, ColumnMesher.SlotCount, collider == PartCollider.Mesh, "Column", Fields(c, "material", "trimMaterial", "capMaterial"), booleans, 1);
+            Apply(c, mb, mats, ColumnMesher.SlotCount, collider == PartCollider.Mesh, "Column", Fields(c, "material", "trimMaterial", "capMaterial"), booleans, 1, sig);
             c.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(c);
@@ -666,7 +720,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             StairMesher.Build(mb, spec, spec.style == StairStyle.Ramp);
-            Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs", Fields(st, "stepMaterial", "sideMaterial", "undersideMaterial"), booleans, 2);
+            Apply(st, mb, mats, StairMesher.SlotCount, st.colliderMode != StairCollider.None, "Stairs", Fields(st, "stepMaterial", "sideMaterial", "undersideMaterial"), booleans, 2, sig);
             if (st.colliderMode == StairCollider.Ramp)
             {
                 // a smooth collider over the flights, in its own mesh
@@ -780,7 +834,7 @@ namespace BasicBuilder.EditorTools
             RailingMesher.Build(mb, spec);
             collider = WithCuts(collider, booleans);
             RailingBoxes(rl, spec, collider == PartCollider.Simple);
-            Apply(rl, mb, mats, RailingMesher.SlotCount, collider == PartCollider.Mesh, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"), booleans, 0);
+            Apply(rl, mb, mats, RailingMesher.SlotCount, collider == PartCollider.Mesh, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"), booleans, 0, sig);
             rl.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(rl);
@@ -846,7 +900,7 @@ namespace BasicBuilder.EditorTools
             var mb = new MeshBuilder();
             var res = RoofMesher.Build(mb, spec);
             warnings[Ids.Of(r)] = res.warnings;
-            Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial", "gutterMaterial"), booleans, 2);
+            Apply(r, mb, mats, RoofMesher.SlotCount, r.generateCollider, "Roof", Fields(r, "roofMaterial", "undersideMaterial", "edgeMaterial", "gableMaterial", "gutterMaterial"), booleans, 2, sig);
             r.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(r);
@@ -890,7 +944,7 @@ namespace BasicBuilder.EditorTools
             string sig = Sign();
             var mb = new MeshBuilder();
             RoofPartMesher.Window(mb, w.width, w.height, w.frameWidth);
-            Apply(w, mb, mats, RoofPartMesher.SlotCount, true, "Roof Window", Fields(w, "frameMaterial", "glassMaterial"), booleans, 0);
+            Apply(w, mb, mats, RoofPartMesher.SlotCount, true, "Roof Window", Fields(w, "frameMaterial", "glassMaterial"), booleans, 0, sig);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -931,7 +985,7 @@ namespace BasicBuilder.EditorTools
             }
             var mb = new MeshBuilder();
             RoofPartMesher.Chimney(mb, c.width, c.depth, feet, Mathf.Max(0.3f, surface.Ridge + c.overRidge - y), c.pots);
-            Apply(c, mb, mats, RoofPartMesher.SlotCount, c.generateCollider, "Chimney", Fields(c, "material", "capMaterial"), booleans, 0);
+            Apply(c, mb, mats, RoofPartMesher.SlotCount, c.generateCollider, "Chimney", Fields(c, "material", "capMaterial"), booleans, 0, sig);
             c.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(c);
@@ -971,7 +1025,7 @@ namespace BasicBuilder.EditorTools
             string sig = Sign();
             var mb = new MeshBuilder();
             RoofPartMesher.Solar(mb, so.kind, so.columns, so.rows, so.panelWidth, so.panelLength, flat ? so.tilt : 0f);
-            Apply(so, mb, mats, RoofPartMesher.SolarSlots, true, "Solar", Fields(so, "panelMaterial", "frameMaterial", "tankMaterial"), booleans, 0);
+            Apply(so, mb, mats, RoofPartMesher.SolarSlots, true, "Solar", Fields(so, "panelMaterial", "frameMaterial", "tankMaterial"), booleans, 0, sig);
             so.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(so);
@@ -1007,7 +1061,7 @@ namespace BasicBuilder.EditorTools
             {
                 new PlanPoint(-w, -d, radius, 8), new PlanPoint(w, -d, radius, 8), new PlanPoint(w, d, radius, 8), new PlanPoint(-w, d, radius, 8),
             }, ru.thickness, Mathf.Min(ru.border, Mathf.Min(w, d) - 0.05f));
-            Apply(ru, mb, mats, RoofPartMesher.SlotCount, false, "Rug", Fields(ru, "material", "borderMaterial"), booleans, 0);
+            Apply(ru, mb, mats, RoofPartMesher.SlotCount, false, "Rug", Fields(ru, "material", "borderMaterial"), booleans, 0, sig);
             ru.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(ru);
@@ -1067,7 +1121,7 @@ namespace BasicBuilder.EditorTools
 
             var mb = new MeshBuilder();
             MouldingMesher.Build(mb, info.path, info.XFront, info.XBack, md.sides, section, y0, cuts, 0, info.spec.startCap, info.spec.endCap);
-            Apply(md, mb, mats, 1, md.generateCollider, "Moulding", Fields(md, "material"), booleans, 0);
+            Apply(md, mb, mats, 1, md.generateCollider, "Moulding", Fields(md, "material"), booleans, 0, sig);
             md.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(md);
@@ -1141,7 +1195,7 @@ namespace BasicBuilder.EditorTools
             if (!force && UpToDate(mf.sharedMesh, m, sig, m.signature)) return false;
             var mb = new MeshBuilder();
             OpeningModelMesher.Build(mb, spec);
-            Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial", "handleMaterial", "shutterMaterial"), booleans, 0);
+            Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial", "handleMaterial", "shutterMaterial"), booleans, 0, sig);
             DoorLeaves(m, spec, mats);
             m.signature = sig;
             built[mf.sharedMesh] = sig;
@@ -1275,7 +1329,7 @@ namespace BasicBuilder.EditorTools
             var mb = new MeshBuilder();
             SpiralMesher.Build(mb, spec);
             var mode = SpiralCollider(st);
-            Apply(st, mb, mats, SpiralMesher.SlotCount, mode != StairCollider.None, "Spiral Stairs", Fields(st, "stepMaterial", "columnMaterial", "railingMaterial"), booleans, 0);
+            Apply(st, mb, mats, SpiralMesher.SlotCount, mode != StairCollider.None, "Spiral Stairs", Fields(st, "stepMaterial", "columnMaterial", "railingMaterial"), booleans, 0, sig);
             if (mode == StairCollider.Ramp)
             {
                 // one smooth slope round the column, in its own mesh
@@ -1438,19 +1492,56 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static bool UpToDate(Mesh mesh, Object part, string sig, string saved)
         {
-            if (!Owns(mesh, part)) return false;
-            if (built.TryGetValue(mesh, out var b)) return b == sig;
-            if (sig != saved) return false;
-            built[mesh] = sig;
+            if (mesh == null || EditorUtility.IsPersistent(mesh) || !mesh.name.StartsWith(MeshPrefix)) return false;
+            // what the mesh holds now: right for every part using it whose signature is the same
+            if (built.TryGetValue(mesh, out var b)) { if (b != sig) return false; }
+            else if (sig != saved) return false;
+            else built[mesh] = sig;
+            if (part is Component c) Use(mesh, c);
             return true;
         }
 
+        /// <summary>Whether the part may write into the mesh: a builder mesh no other part uses (a duplicate, a twin).</summary>
         static bool Owns(Mesh mesh, Object part)
         {
             if (mesh == null || EditorUtility.IsPersistent(mesh) || !mesh.name.StartsWith(MeshPrefix)) return false;
-            if (owners.TryGetValue(mesh, out var o) && o != null && o != part) return false; // shared with a duplicate
+            if (owners.TryGetValue(mesh, out var o) && o != null && o != part && Uses(o, mesh)) return false; // shared with a duplicate
+            if (Users(mesh, part) > 0) return false; // others use it: this part gets one of its own
             owners[mesh] = part;
             return true;
+        }
+
+        // ------------------------------------------------------------------ shared meshes
+
+        /// <summary>The last mesh built for a kind, scene and signature (see Apply).</summary>
+        static readonly Dictionary<string, Mesh> sameAs = new Dictionary<string, Mesh>();
+        /// <summary>The parts each mesh was given to (some may have moved on since: see <see cref="Users"/>).</summary>
+        static readonly Dictionary<Mesh, List<Component>> users = new Dictionary<Mesh, List<Component>>();
+
+        static void Use(Mesh mesh, Component part)
+        {
+            if (mesh == null) return;
+            if (!users.TryGetValue(mesh, out var l)) users[mesh] = l = new List<Component>();
+            if (!l.Contains(part)) l.Add(part);
+        }
+
+        static bool Uses(Object o, Mesh mesh)
+        {
+            var go = o is Component c && c != null ? c.gameObject : o as GameObject;
+            if (go == null) return false;
+            if (go.TryGetComponent<MeshFilter>(out var f) && f.sharedMesh == mesh) return true;
+            foreach (var mc in go.GetComponents<MeshCollider>()) if (mc.sharedMesh == mesh) return true;
+            return false;
+        }
+
+        /// <summary>How many parts besides <paramref name="except"/> still use the mesh (those that moved on are forgotten).</summary>
+        internal static int Users(Mesh mesh, Object except = null)
+        {
+            if (mesh == null || !users.TryGetValue(mesh, out var l)) return 0;
+            l.RemoveAll(c => c == null || !Uses(c, mesh));
+            int n = 0;
+            foreach (var c in l) if (c != except) n++;
+            return n;
         }
 
         /// <summary>Writes the built mesh into the part's MeshFilter (reusing its own mesh), materials and collider.</summary>
@@ -1475,9 +1566,10 @@ namespace BasicBuilder.EditorTools
             }
         }
 
-        static readonly Dictionary<Mesh, SlotMap> slotMaps = new Dictionary<Mesh, SlotMap>();
+        // by part, not by mesh: parts built the same way share a mesh, but each face's material field is the part's own
+        static readonly Dictionary<GameObject, SlotMap> slotMaps = new Dictionary<GameObject, SlotMap>();
 
-        internal static SlotMap SlotsOf(Mesh mesh) => mesh != null && slotMaps.TryGetValue(mesh, out var m) ? m : null;
+        internal static SlotMap SlotsOf(GameObject part) => part != null && slotMaps.TryGetValue(part, out var m) ? m : null;
 
         /// <summary>Rebuilds whatever Basic Builder part is on the object (after a domain reload the slot maps are empty).</summary>
         internal static void RefreshPart(GameObject go)
@@ -1524,7 +1616,7 @@ namespace BasicBuilder.EditorTools
         }
 
         static void Apply(Component part, MeshBuilder mb, Material[] slotMaterials, int slots, bool collider, string kind, (Object, string)[] fields = null,
-            List<BuilderBooleanCutter> booleans = null, int revealSlot = 0)
+            List<BuilderBooleanCutter> booleans = null, int revealSlot = 0, string sig = null)
         {
             var counts = new int[slots];
             for (int i = 0; i < slots; i++) counts[i] = mb.TrianglesIn(i);
@@ -1542,10 +1634,21 @@ namespace BasicBuilder.EditorTools
             foreach (var m in distinct) surfaces.Add(UvFor(m, part));
 
             var mf = part.GetComponent<MeshFilter>();
-            var mesh = Owns(mf.sharedMesh, part) ? mf.sharedMesh : null;
-            mesh = mb.ToMesh(MeshPrefix + kind + " " + part.name, surfaces, BuilderSettings.instance.lightmapUvs, mesh);
-            if (BuilderSettings.instance.dirtMasks && VertexDirt.For(part)) VertexDirt.Write(part, mesh);
-            owners[mesh] = part;
+            // a part built the same way as another in its scene (the walls of two same houses, a row of windows) uses
+            // that one's mesh; a cut part never does (its cut is made in its own mesh)
+            string key = sig != null && (booleans == null || booleans.Count == 0) ? kind + "|" + part.gameObject.scene.handle + "|" + sig : null;
+            Mesh mesh;
+            if (key != null && sameAs.TryGetValue(key, out var twin) && twin != null && built.TryGetValue(twin, out var twinSig) && twinSig == sig)
+                mesh = twin;
+            else
+            {
+                mesh = Owns(mf.sharedMesh, part) ? mf.sharedMesh : null;
+                mesh = mb.ToMesh(MeshPrefix + kind + " " + part.name, surfaces, BuilderSettings.instance.lightmapUvs, mesh);
+                if (BuilderSettings.instance.dirtMasks && VertexDirt.For(part)) VertexDirt.Write(part, mesh);
+                owners[mesh] = part;
+                if (key != null) sameAs[key] = mesh;
+            }
+            Use(mesh, part);
             if (fields != null)
             {
                 var sm = new SlotMap();
@@ -1559,7 +1662,7 @@ namespace BasicBuilder.EditorTools
                         start += counts[i];
                     }
                 }
-                slotMaps[mesh] = sm;
+                slotMaps[part.gameObject] = sm;
             }
             if (booleans != null && booleans.Count > 0) CutWithBooleans(part, mesh, booleans, fields, revealSlot, revealSlot < slots ? map[revealSlot] : -1);
             if (mf.sharedMesh != mesh) mf.sharedMesh = mesh;
@@ -1593,7 +1696,7 @@ namespace BasicBuilder.EditorTools
         static void CutWithBooleans(Component part, Mesh mesh, List<BuilderBooleanCutter> booleans, (Object, string)[] fields, int revealSlot, int revealSubmesh)
         {
             var volumes = booleans.ConvertAll(c => BooleanOps.Volume(BooleanOps.Triangles(c, part.transform)));
-            var before = SlotsOf(mesh);
+            var before = SlotsOf(part.gameObject);
             var fieldOf = new List<(Object, string)>();
             for (int s = 0; s < mesh.subMeshCount; s++)
             {
@@ -1627,7 +1730,7 @@ namespace BasicBuilder.EditorTools
                 }
                 if (n > 0) sm.runs.Add((s, start, n - start, run.Item1, run.Item2));
             }
-            slotMaps[mesh] = sm;
+            slotMaps[part.gameObject] = sm;
         }
 
         /// <summary>The material for empty slots: the project's default, else the render pipeline's default.</summary>

@@ -158,7 +158,7 @@ namespace BasicBuilder.Tests
             var mesh = w.GetComponent<MeshFilter>().sharedMesh;
             Assert.Greater(mesh.uv2.Length, 0, "unwrapped at once when nothing is dragged");
             GUIUtility.hotControl = 12345;
-            w.thickness = 0.3f;
+            w.thickness = 0.317f; // no other wall is built so (it would lend its mesh, already unwrapped)
             BuilderSystem.Refresh(w);
             Assert.IsTrue(LightmapUvs.Waiting(w.GetComponent<MeshFilter>().sharedMesh), "waits while dragging");
             GUIUtility.hotControl = 0;

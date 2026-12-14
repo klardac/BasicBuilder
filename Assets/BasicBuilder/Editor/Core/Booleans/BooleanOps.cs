@@ -14,13 +14,27 @@ namespace BasicBuilder.EditorTools
     {
         // ------------------------------------------------------------------ finding cutters
 
+        // the scene's cutters while a refresh runs: found once, not once a part
+        static BuilderBooleanCutter[] passCutters;
+
+        /// <summary>Starts a refresh's list of the cutters; false when one is already running (that one ends it).</summary>
+        internal static bool BeginPass()
+        {
+            if (passCutters != null) return false;
+            passCutters = StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderBooleanCutter>();
+            return true;
+        }
+
+        internal static void EndPass() => passCutters = null;
+
         /// <summary>The active cutters for this kind of part whose bounds touch the world bounds.</summary>
         public static List<BuilderBooleanCutter> Touching(Bounds world, CutterTargets kind)
         {
             var r = new List<BuilderBooleanCutter>();
             world.Expand(0.02f);
-            foreach (var c in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderBooleanCutter>())
+            foreach (var c in passCutters ?? StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderBooleanCutter>())
             {
+                if (c == null) continue;
                 if (!c.isActiveAndEnabled || (c.targets & kind) == 0) continue;
                 var mesh = Mesh(c);
                 if (mesh == null) continue;

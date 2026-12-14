@@ -65,7 +65,7 @@ namespace BasicBuilder.EditorTools
         static void AddSpiralWells(BuilderFloor f, Building building, float floorTop, List<Hole> holes)
         {
             var ft = f.transform;
-            foreach (var st in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderSpiralStairs>())
+            foreach (var st in (building != null ? building.GetComponentsInChildren<BuilderSpiralStairs>() : StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderSpiralStairs>()))
             {
                 if (!st.isActiveAndEnabled || building != null && st.GetComponentInParent<Building>() != building) continue;
                 var spec = BuilderSystem.Describe(st);
@@ -92,7 +92,7 @@ namespace BasicBuilder.EditorTools
             var ft = f.transform;
             var building = f.GetComponentInParent<Building>();
             float floorTop = ft.TransformPoint(new Vector3(0f, f.topOffset, 0f)).y;
-            foreach (var st in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderStairs>())
+            foreach (var st in (building != null ? building.GetComponentsInChildren<BuilderStairs>() : StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderStairs>()))
             {
                 if (!st.isActiveAndEnabled || building != null && st.GetComponentInParent<Building>() != building) continue;
                 var spec = BuilderSystem.Describe(st);

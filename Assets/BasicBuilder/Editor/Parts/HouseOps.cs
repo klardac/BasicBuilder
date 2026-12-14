@@ -479,8 +479,11 @@ namespace BasicBuilder.EditorTools
         public static bool Edited(BuilderHouse h) => !string.IsNullOrEmpty(h.built) && h.built != Fingerprint(h);
 
         /// <summary>Builds the house again from its settings: its levels are emptied and filled. Recorded for undo.</summary>
+        static readonly Unity.Profiling.ProfilerMarker buildMarker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Build House");
+
         public static void Build(BuilderHouse h)
         {
+            using var _ = buildMarker.Auto();
             var b = h.GetComponent<Building>();
             // a level per storey, emptied
             foreach (var l in b.GetLevels())
@@ -610,7 +613,7 @@ namespace BasicBuilder.EditorTools
                             roof.gutters = roof.ridgeTiles = true;
                         }
             }
-            BuilderSystem.RefreshAll(true);
+            BuilderSystem.RefreshUnder(h.gameObject, true); // only this house: the others have not changed
             Undo.RecordObject(h, "Build House");
             h.built = Fingerprint(h);
             EditorUtility.SetDirty(h);

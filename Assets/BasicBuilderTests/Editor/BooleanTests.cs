@@ -413,7 +413,7 @@ namespace BasicBuilder.Tests
             Cutter(PrimitiveType.Sphere, new Vector3(3f, 1.5f, 0f), Vector3.one * 0.8f, Quaternion.identity);
             BuilderSystem.Refresh(w);
             var mesh = MeshOf(w);
-            var map = BuilderSystem.SlotsOf(mesh);
+            var map = BuilderSystem.SlotsOf(w.gameObject);
             Assert.IsNotNull(map);
             var fields = new HashSet<string>();
             for (int s = 0; s < mesh.subMeshCount; s++)

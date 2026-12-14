@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace BasicBuilder.Tests
 {
-    /// <summary>Wall joints: L joints of different thicknesses, Y and X joints with a filled hub, too sharp a V.</summary>
+    /// <summary>Wall joints: L joints of different thicknesses, Y and X joints with a filled hub, too sharp a V, the walls found by place.</summary>
     public class JoinTests
     {
         Building b;
@@ -33,6 +33,26 @@ namespace BasicBuilder.Tests
             var l = new List<PlanPoint>();
             foreach (var p in pts) l.Add(new PlanPoint(p));
             return PartOps.CreateWall(l, false, b.GetLevels()[0].transform, t);
+        }
+
+        [Test]
+        public void JoinsFoundByPlace_AreTheJoinsFoundByLookingAtEveryWall()
+        {
+            b.transform.rotation = Quaternion.Euler(0f, 30f, 0f); // the cells are in world space
+            var rnd = new System.Random(7);
+            var walls = new List<BuilderWall>();
+            while (walls.Count < 40)
+            {
+                var a = new Vector2(rnd.Next(0, 16), rnd.Next(0, 16));
+                var d = new Vector2(rnd.Next(-6, 7), rnd.Next(-6, 7));
+                if (d.sqrMagnitude < 1f) continue;
+                walls.Add(Wall(0.1f + 0.05f * (walls.Count % 4), a, a + d));
+            }
+            BuilderSystem.RefreshAll(true); // one pass: each wall looks only at the walls in its cells
+            var byPlace = walls.ConvertAll(w => w.GetComponent<MeshFilter>().sharedMesh.vertices);
+            foreach (var w in walls) BuilderSystem.Refresh(w, true); // one at a time: each looks at every wall
+            for (int i = 0; i < walls.Count; i++)
+                CollectionAssert.AreEqual(byPlace[i], walls[i].GetComponent<MeshFilter>().sharedMesh.vertices, walls[i].name + " " + i);
         }
 
         void RefreshAll(params BuilderWall[] walls)

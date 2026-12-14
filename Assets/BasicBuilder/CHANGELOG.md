@@ -2,6 +2,23 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.25.0] - 2026-12-14
+
+### Changed
+- Faster with many buildings: a wall looks for the walls it joins only among those near it (a 4 m grid), and the
+  cutters are found once a refresh. With 100 houses in a scene, a refresh with nothing changed takes about a tenth
+  of the time it did.
+- A new house builds only its own parts: adding houses no longer gets slower as the scene grows.
+- While a handle, a slider or the move tool is held, only the selection is rebuilt, without going through the scene;
+  rooms are laid out only when the drag involves a room.
+- Bake no longer rebuilds the parts that are up to date before it starts.
+- Parts built the same way in a scene (two same houses, a row of windows) share one mesh; one that is changed gets
+  its own, and the others stay as they were. Less memory.
+
+### Added
+- Profiler markers: BasicBuilder.RefreshAll, BasicBuilder.Refresh <part>, BasicBuilder.Rooms, BasicBuilder.Arrays,
+  BasicBuilder.Build House and BasicBuilder.Bake.
+
 ## [2.24.0] - 2026-12-14
 
 ### Added

@@ -105,8 +105,11 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Every room in the open scenes (or prefab), before the parts are built.</summary>
+        static readonly Unity.Profiling.ProfilerMarker marker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Rooms");
+
         public static void UpdateAll()
         {
+            using var _ = marker.Auto();
             bool wasUndo = undoing;
             undoing = false;
             var parents = new HashSet<Transform>();

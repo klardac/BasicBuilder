@@ -234,6 +234,24 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ANewHouse_BuildsItself_NotTheOthers()
+        {
+            HouseOps.LibraryFolder = Folder;
+            try
+            {
+                var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+                int before = BuilderSystem.Revision;
+                created.Add(HouseOps.Create(new Vector3(120f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ).gameObject);
+                int first = BuilderSystem.Revision - before;
+                before = BuilderSystem.Revision;
+                created.Add(HouseOps.Create(new Vector3(140f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ).gameObject);
+                int second = BuilderSystem.Revision - before;
+                Assert.LessOrEqual(second, first + 2, "the second house's meshes only, not the first's again");
+            }
+            finally { HouseOps.LibraryFolder = Library.Folder; }
+        }
+
+        [Test]
         public void SampleHouse_IsBuiltWithoutAWarning()
         {
             var b = SampleHouse.Build(Folder);

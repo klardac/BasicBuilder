@@ -148,7 +148,7 @@ namespace BasicBuilder.Tests
                 area += Vector3.Cross(v[tris[i + 1]] - v[tris[i]], v[tris[i + 2]] - v[tris[i]]).magnitude * 0.5f;
             }
             Assert.AreEqual(2f * 3f, area, 0.01f, "2 m of one 3 m high face");
-            var map = BuilderSystem.SlotsOf(mesh);
+            var map = BuilderSystem.SlotsOf(w.gameObject);
             Assert.IsTrue(map.Find(sub, 0, out var owner, out string field));
             Assert.AreSame(w, owner);
             Assert.AreEqual("zones.Array.data[0].material", field, "a material dropped on it goes to the zone");

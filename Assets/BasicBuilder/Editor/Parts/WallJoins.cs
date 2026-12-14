@@ -13,6 +13,90 @@ namespace BasicBuilder.EditorTools
     internal static class WallJoins
     {
         const float Tolerance = 0.02f;
+        const float Cell = 4f;
+
+        // while a refresh runs: every wall by the 4 m cells its plan (widened by its thickness) covers, in the order the
+        // scene lists them, so a wall looks only at the walls near it. Two walls that join overlap, so they share a cell.
+        static bool pass;
+        static Dictionary<(int, int), List<BuilderWall>> cells;
+        static Dictionary<BuilderWall, int> order;
+
+        /// <summary>Starts a refresh's index of the walls; false when one is already running (that one ends it).</summary>
+        internal static bool BeginPass()
+        {
+            if (pass) return false;
+            pass = true;
+            return true;
+        }
+
+        /// <summary>Made the first time a wall of the pass looks for its neighbours (a pass may build no wall at all).</summary>
+        static void Index()
+        {
+            cells = new Dictionary<(int, int), List<BuilderWall>>();
+            order = new Dictionary<BuilderWall, int>();
+            foreach (var o in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>())
+            {
+                order[o] = order.Count;
+                if (!o.isActiveAndEnabled || o.points.Count < 2) continue;
+                foreach (var key in CellsOf(o))
+                {
+                    if (!cells.TryGetValue(key, out var list)) cells[key] = list = new List<BuilderWall>();
+                    list.Add(o);
+                }
+            }
+        }
+
+        internal static void EndPass()
+        {
+            pass = false;
+            cells = null;
+            order = null;
+        }
+
+        /// <summary>The cells a wall's centre line covers in world plan, widened by as far as its faces reach.</summary>
+        static IEnumerable<(int, int)> CellsOf(BuilderWall w)
+        {
+            var t = w.transform;
+            var s = t.lossyScale;
+            float reach = Mathf.Max(0.01f, w.thickness) * Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.z)) + Tolerance + 0.05f;
+            float x0 = float.MaxValue, z0 = float.MaxValue, x1 = float.MinValue, z1 = float.MinValue;
+            foreach (var n in PlanOps.ToNodes(w.points, w.closed && w.points.Count >= 3))
+            {
+                var p = t.TransformPoint(new Vector3(n.p.x, 0f, n.p.y));
+                x0 = Mathf.Min(x0, p.x); x1 = Mathf.Max(x1, p.x);
+                z0 = Mathf.Min(z0, p.z); z1 = Mathf.Max(z1, p.z);
+            }
+            int cx0 = Mathf.FloorToInt((x0 - reach) / Cell), cx1 = Mathf.FloorToInt((x1 + reach) / Cell);
+            int cz0 = Mathf.FloorToInt((z0 - reach) / Cell), cz1 = Mathf.FloorToInt((z1 + reach) / Cell);
+            for (int x = cx0; x <= cx1; x++)
+                for (int z = cz0; z <= cz1; z++) yield return (x, z);
+        }
+
+        /// <summary>The walls that may touch this one: its cells' during a refresh, else every wall.</summary>
+        static IEnumerable<BuilderWall> Candidates(BuilderWall w)
+        {
+            if (!pass) return StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>();
+            if (cells == null) Index();
+            var near = new HashSet<BuilderWall>();
+            foreach (var key in CellsOf(w))
+                if (cells.TryGetValue(key, out var list)) near.UnionWith(list);
+            var sorted = new List<BuilderWall>(near);
+            sorted.Sort((a, b) => order[a].CompareTo(order[b]));
+            return sorted;
+        }
+
+        /// <summary>The walls another wall's joins look at (for tests): near ones with <paramref name="indexed"/>, else all.</summary>
+        internal static List<BuilderWall> Neighbours(BuilderWall w, bool indexed)
+        {
+            bool own = indexed && BeginPass();
+            try
+            {
+                var r = new List<BuilderWall>();
+                foreach (var o in Gather(w)) r.Add(o.wall);
+                return r;
+            }
+            finally { if (own) EndPass(); }
+        }
 
         sealed class Other
         {
@@ -63,9 +147,9 @@ namespace BasicBuilder.EditorTools
             var level = w.GetComponentInParent<BuildingLevel>();
             var wt = w.transform;
             float baseY = wt.TransformPoint(new Vector3(0f, w.baseOffset, 0f)).y;
-            foreach (var o in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>())
+            foreach (var o in Candidates(w))
             {
-                if (o == w || !o.isActiveAndEnabled || o.points.Count < 2 || o.GetComponentInParent<BuildingLevel>() != level) continue;
+                if (o == null || o == w || !o.isActiveAndEnabled || o.points.Count < 2 || o.GetComponentInParent<BuildingLevel>() != level) continue;
                 var ot = o.transform;
                 if (Mathf.Abs(ot.TransformPoint(new Vector3(0f, o.baseOffset, 0f)).y - baseY) > 0.5f) continue;
                 bool closed = o.closed && o.points.Count >= 3;

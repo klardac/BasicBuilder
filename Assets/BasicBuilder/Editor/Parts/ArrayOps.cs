@@ -46,8 +46,11 @@ namespace BasicBuilder.EditorTools
         static List<BuilderArrayCopy> Copies(BuilderArray a) =>
             StageUtility.GetStageHandle(a.gameObject).FindComponentsOfType<BuilderArrayCopy>().Where(c => c.source == a).OrderBy(c => c.index).ToList();
 
+        static readonly Unity.Profiling.ProfilerMarker marker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Arrays");
+
         public static void UpdateAll()
         {
+            using var _ = marker.Auto();
             var stage = StageUtility.GetCurrentStageHandle();
             var copies = stage.FindComponentsOfType<BuilderArrayCopy>().ToList();
             // copies whose array is gone go too

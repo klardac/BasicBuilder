@@ -258,8 +258,13 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(6f, u.elevation, 1e-4f);
             var copyWall = copy.GetComponentInChildren<BuilderWall>();
             Assert.IsNotNull(copyWall);
-            Assert.AreNotSame(gMesh, copyWall.GetComponent<MeshFilter>().sharedMesh, "the copy has its own mesh");
+            Assert.AreSame(gMesh, copyWall.GetComponent<MeshFilter>().sharedMesh, "the same wall: one mesh until one changes");
+            var points = gMesh.vertices;
+            copyWall.thickness = 0.3f;
+            BuilderSystem.RefreshAll();
+            Assert.AreNotSame(gMesh, copyWall.GetComponent<MeshFilter>().sharedMesh, "the changed copy has its own mesh");
             Assert.AreSame(gMesh, g.GetComponentInChildren<BuilderWall>().GetComponent<MeshFilter>().sharedMesh, "the original is untouched");
+            CollectionAssert.AreEqual(points, gMesh.vertices);
 
             LevelOps.MoveLevel(copy, 1);
             levels = b.GetLevels();

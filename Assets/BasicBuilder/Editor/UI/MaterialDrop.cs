@@ -68,11 +68,11 @@ namespace BasicBuilder.EditorTools
             if (go == null) return false;
             var mf = go.GetComponent<MeshFilter>();
             if (mf == null || mf.sharedMesh == null || !mf.sharedMesh.name.StartsWith("Builder ")) return false;
-            var map = BuilderSystem.SlotsOf(mf.sharedMesh);
+            var map = BuilderSystem.SlotsOf(go);
             if (map == null)
             {
                 BuilderSystem.RefreshPart(go);
-                map = BuilderSystem.SlotsOf(mf.sharedMesh);
+                map = BuilderSystem.SlotsOf(go);
             }
             if (map == null) return false;
             var ray = HandleUtility.GUIPointToWorldRay(mouse);

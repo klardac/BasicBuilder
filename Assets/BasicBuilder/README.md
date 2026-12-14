@@ -1,4 +1,4 @@
-# Basic Builder 2.24.0
+# Basic Builder 2.25.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
