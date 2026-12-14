@@ -87,7 +87,7 @@ namespace BasicBuilder.EditorTools
             if (prop == null) return false;
             prop.objectReferenceValue = m;
             so.ApplyModifiedProperties();
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(owner);
             return true;
         }
 

@@ -186,7 +186,7 @@ namespace BasicBuilder.EditorTools
                     }
                 }
             }
-            if (painted > 0) { Undo.SetCurrentGroupName("Paint Room"); BuilderSystem.MarkDirty(); }
+            if (painted > 0) { Undo.SetCurrentGroupName("Paint Room"); BuilderSystem.MarkDirty(level); }
             return painted;
         }
 

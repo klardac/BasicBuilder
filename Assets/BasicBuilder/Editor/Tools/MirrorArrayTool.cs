@@ -169,7 +169,7 @@ namespace BasicBuilder.EditorTools
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(targets);
             }
             if (onWall)
                 EditorGUILayout.HelpBox(m == ArrayMode.Path ? "A window or a door is copied along its wall: use Line, Fit, Grid or Fill Wall." :
@@ -193,7 +193,7 @@ namespace BasicBuilder.EditorTools
             if (a.mode == ArrayMode.Fit && !(a.TryGetComponent<BuilderOpening>(out var o) && o.Wall != null))
             {
                 Handles.DrawDottedLine(t.position, World(a.end), 4f);
-                if (Point(World(a.end), out var to)) { Undo.RecordObject(a, "Array End"); a.end = Offset(to); BuilderSystem.MarkDirty(); }
+                if (Point(World(a.end), out var to)) { Undo.RecordObject(a, "Array End"); a.end = Offset(to); BuilderSystem.MarkDirty(a); }
             }
             if (a.mode == ArrayMode.Path)
             {
@@ -202,7 +202,7 @@ namespace BasicBuilder.EditorTools
                 Handles.color = PartHandles.MoveColor;
                 Handles.DrawAAPolyLine(3f, pts.ToArray());
                 for (int i = 0; i < a.path.Count; i++)
-                    if (Point(pts[i + 1], out var to)) { Undo.RecordObject(a, "Array Path"); a.path[i] = Offset(to); BuilderSystem.MarkDirty(); }
+                    if (Point(pts[i + 1], out var to)) { Undo.RecordObject(a, "Array Path"); a.path[i] = Offset(to); BuilderSystem.MarkDirty(a); }
             }
         }
 

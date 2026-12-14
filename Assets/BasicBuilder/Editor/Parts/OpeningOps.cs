@@ -64,7 +64,7 @@ namespace BasicBuilder.EditorTools
                 o.width = Mathf.Max(0.05f, Mathf.Abs(tr.x - bl.x));
                 o.height = Mathf.Max(0.05f, Mathf.Abs(tr.y - bl.y));
                 o.holeOffset = new Vector2((bl.x + tr.x) * 0.5f, Mathf.Min(bl.y, tr.y));
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(o);
                 return;
             }
             bool any = false;
@@ -92,7 +92,7 @@ namespace BasicBuilder.EditorTools
             o.width = Mathf.Max(0.05f, b.size.x);
             o.height = Mathf.Max(0.05f, b.size.y);
             o.holeOffset = new Vector2(b.center.x, b.min.y);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(o);
         }
 
         /// <summary>
@@ -121,7 +121,7 @@ namespace BasicBuilder.EditorTools
         {
             Undo.RecordObject(o, "Flip Opening");
             o.faceBack = !o.faceBack;
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(o);
         }
 
         /// <summary>
@@ -175,14 +175,14 @@ namespace BasicBuilder.EditorTools
             p.o.transform.position = wt.TransformPoint(target);
         }
 
-        static void Run(string undo, System.Action body)
+        static void Run(string undo, IEnumerable<BuilderOpening> openings, System.Action body)
         {
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName(undo);
             body();
             Undo.CollapseUndoOperations(group);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(openings.Cast<Object>().ToArray());
         }
 
         /// <summary>edge: 0 bottoms, 1 middles, 2 tops — to the reference's (or the first one's).</summary>
@@ -194,7 +194,7 @@ namespace BasicBuilder.EditorTools
             if (refP.o == null) refP = list[0];
             float Pick(OpeningSpec s) => edge == 0 ? s.v0 : edge == 2 ? s.v1 : (s.v0 + s.v1) * 0.5f;
             float target = Pick(refP.spec) + refP.wall.transform.position.y;
-            Run("Align Openings", () =>
+            Run("Align Openings", openings, () =>
             {
                 foreach (var p in list)
                     if (p.o.kind != OpeningKind.Door) Move(p, 0f, target - (Pick(p.spec) + p.wall.transform.position.y), "Align Openings");
@@ -205,7 +205,7 @@ namespace BasicBuilder.EditorTools
         public static void SetSillHeight(IEnumerable<BuilderOpening> openings, float height)
         {
             var list = Resolve(openings);
-            Run("Set Sill Height", () =>
+            Run("Set Sill Height", openings, () =>
             {
                 foreach (var p in list)
                     if (p.o.kind != OpeningKind.Door) Move(p, 0f, p.info.Bottom + height - p.spec.v0, "Set Sill Height");
@@ -215,7 +215,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Keeps the outer openings of each wall and spaces the others with equal gaps.</summary>
         public static void DistributeEvenly(IEnumerable<BuilderOpening> openings)
         {
-            Run("Distribute Openings", () =>
+            Run("Distribute Openings", openings, () =>
             {
                 foreach (var row in Resolve(openings).GroupBy(p => p.wall))
                 {
@@ -232,7 +232,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Keeps the first opening of each wall and puts the others this far apart, edge to edge.</summary>
         public static void SetSpacing(IEnumerable<BuilderOpening> openings, float gap)
         {
-            Run("Space Openings", () =>
+            Run("Space Openings", openings, () =>
             {
                 foreach (var row in Resolve(openings).GroupBy(p => p.wall))
                 {

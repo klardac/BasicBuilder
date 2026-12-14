@@ -81,7 +81,7 @@ namespace BasicBuilder.EditorTools
                 at.y = p.y;
                 Undo.RecordObject(t, "Move " + t.name);
                 t.position = at;
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(t);
             }
         }
     }

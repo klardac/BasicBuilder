@@ -217,7 +217,7 @@ namespace BasicBuilder.EditorTools
                 p.position = a + dir * len;
                 points[move] = p;
                 EditorUtility.SetDirty(owner);
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(owner);
                 editorWindow.Close();
             }
         }

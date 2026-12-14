@@ -2,6 +2,13 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.30.0] - 2026-12-14
+
+### Changed
+- Inspector edits, handles, scene menu actions, quick actions, painting, presets, align, arrays, mirror, the draw tool
+  and building and level commands rebuild only what they changed and what is near it, not the whole scene. Opening a
+  scene, changing a setting, a boolean cutter and undoing to a history entry still look at everything.
+
 ## [2.29.0] - 2026-12-14
 
 ### Changed

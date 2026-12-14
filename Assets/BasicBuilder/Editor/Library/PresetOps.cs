@@ -31,7 +31,7 @@ namespace BasicBuilder.EditorTools
             Undo.RecordObject(target, "Apply Preset " + p.name);
             p.ApplyTo(target, paths);
             EditorUtility.SetDirty(target);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(target);
         }
 
         /// <summary>The first Basic Builder part on the object.</summary>

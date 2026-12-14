@@ -27,7 +27,7 @@ namespace BasicBuilder.EditorTools
             if (go.TryGetComponent<BuilderArray>(out var a)) return a;
             a = Undo.AddComponent<BuilderArray>(go);
             if (go.TryGetComponent<BuilderOpening>(out var o)) a.spacing = Mathf.Max(2f, o.width + 1f);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(go);
             return a;
         }
 

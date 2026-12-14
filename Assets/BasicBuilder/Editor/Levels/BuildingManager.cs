@@ -246,7 +246,7 @@ namespace BasicBuilder.EditorTools
                             {
                                 Undo.RecordObject(b, "Set Theme");
                                 b.theme = theme;
-                                BuilderSystem.MarkDirty();
+                                BuilderSystem.MarkDirty(b);
                             });
                 }
                 using (new EditorGUILayout.HorizontalScope())
@@ -281,7 +281,7 @@ namespace BasicBuilder.EditorTools
             }
             Undo.SetCurrentGroupName("Duplicate Buildings");
             Selection.objects = made.ToArray();
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(made.ToArray());
         }
 
         internal static void SetColliders(Building b, PartCollider c)
@@ -290,7 +290,7 @@ namespace BasicBuilder.EditorTools
             foreach (var f in b.GetComponentsInChildren<BuilderFloor>(true)) { Undo.RecordObject(f, "Set Colliders"); f.colliderType = c; }
             foreach (var col in b.GetComponentsInChildren<BuilderColumn>(true)) { Undo.RecordObject(col, "Set Colliders"); col.colliderType = c; }
             foreach (var r in b.GetComponentsInChildren<BuilderRailing>(true)) { Undo.RecordObject(r, "Set Colliders"); r.colliderType = c; }
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(b);
         }
 
         /// <summary>Does one thing to each building, with a progress bar that can be cancelled; what failed is listed at the end.</summary>

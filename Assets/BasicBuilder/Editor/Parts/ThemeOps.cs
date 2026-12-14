@@ -78,7 +78,7 @@ namespace BasicBuilder.EditorTools
                 so.ApplyModifiedProperties();
             }
             Undo.SetCurrentGroupName("Use The Theme Everywhere");
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(b);
             return cleared;
         }
     }

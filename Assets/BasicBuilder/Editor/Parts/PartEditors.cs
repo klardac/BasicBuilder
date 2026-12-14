@@ -325,7 +325,7 @@ namespace BasicBuilder.EditorTools
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(targets);
             }
 
             using (new EditorGUILayout.HorizontalScope())
@@ -379,7 +379,7 @@ namespace BasicBuilder.EditorTools
                     Undo.RecordObjects(new Object[] { o, t }, "Opening Width");
                     o.width = w;
                     t.position += t.rotation * shift;
-                    BuilderSystem.MarkDirty();
+                    BuilderSystem.MarkDirty(o);
                 }
                 Vector3 top = new Vector3(off.x, off.y + o.height, 0f);
                 EditorGUI.BeginChangeCheck();
@@ -389,7 +389,7 @@ namespace BasicBuilder.EditorTools
                     Undo.RecordObject(o, "Opening Height");
                     float h = Mathf.Max(0.1f, nt.y - off.y);
                     o.height = snap > 0 ? Mathf.Round(h / snap) * snap : h;
-                    BuilderSystem.MarkDirty();
+                    BuilderSystem.MarkDirty(o);
                 }
                 Handles.Label(top, $"  {o.width:0.00} x {o.height:0.00} m", EditorStyles.whiteMiniLabel);
             }
@@ -413,7 +413,7 @@ namespace BasicBuilder.EditorTools
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(targets);
             }
             if (targets.Cast<BuilderFloorHole>().Any(h => h.Floor == null))
                 EditorGUILayout.HelpBox("A floor hole cuts the Basic Builder floor it is placed under (make it a child of the floor).", MessageType.Warning);
@@ -436,7 +436,7 @@ namespace BasicBuilder.EditorTools
                     Undo.RecordObjects(new Object[] { h, t }, "Floor Hole Size");
                     if (isWidth) h.width = size; else h.depth = size;
                     t.position += t.rotation * shift;
-                    BuilderSystem.MarkDirty();
+                    BuilderSystem.MarkDirty(h);
                 }
                 Handles.Label(new Vector3(w, 0f, d), $"  {h.width:0.00} x {h.depth:0.00} m", EditorStyles.whiteMiniLabel);
             }

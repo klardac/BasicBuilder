@@ -67,6 +67,20 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void AMarkedWall_RebuildsItsNeighbour_NotTheFarBuilding()
+        {
+            var wall = WallOf(a);
+            var neighbourBefore = Vertices(WallOf(b));
+            wall.thickness = 0.4f;
+            BuilderSystem.MarkDirty(wall);
+            int checkedBefore = BuilderSystem.Checked;
+            BuilderSystem.RefreshPending();
+            CollectionAssert.AreNotEqual(neighbourBefore, Vertices(WallOf(b)), "the joined wall under the other top object follows");
+            Assert.AreEqual(2, BuilderSystem.Checked - checkedBefore, "only the two joined walls are looked at; all because: " + BuilderSystem.Why);
+            AssertAsIfAllWereRebuilt();
+        }
+
+        [Test]
         public void ABuildingMovedAway_ItsOldNeighbourLetsGo()
         {
             var joined = Vertices(WallOf(a));

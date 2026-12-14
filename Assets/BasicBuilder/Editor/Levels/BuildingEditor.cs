@@ -25,7 +25,7 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.PropertyField(serializedObject.FindProperty("foundationDepth"), InspectorUI.Tip(serializedObject.FindProperty("foundationDepth"), "Foundation Depth (m)"));
             if (serializedObject.FindProperty("foundationDepth").floatValue > 0f)
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("foundationMaterial"), InspectorUI.Tip(serializedObject.FindProperty("foundationMaterial"), "Foundation Material"));
-            if (serializedObject.ApplyModifiedProperties()) BuilderSystem.MarkDirty();
+            if (serializedObject.ApplyModifiedProperties()) BuilderSystem.MarkDirty(targets);
             if (targets.Length == 1)
                 using (new EditorGUILayout.HorizontalScope())
                 {

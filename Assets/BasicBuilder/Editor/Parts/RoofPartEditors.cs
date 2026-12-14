@@ -25,7 +25,7 @@ namespace BasicBuilder.EditorTools
                 InspectorUI.Swatches(serializedObject, ("frameMaterial", "Frame"), ("glassMaterial", "Glass"));
             if (!EditorGUI.EndChangeCheck()) return;
             serializedObject.ApplyModifiedProperties();
-            BuilderSystem.MarkDirty(); // the roof's hole changes too
+            BuilderSystem.MarkDirty(targets); // the roof's hole changes too
         }
 
         void OnSceneGUI() => PartHandles.Move(((Component)target).transform, false);

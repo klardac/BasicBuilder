@@ -58,7 +58,7 @@ namespace BasicBuilder.EditorTools
                     Undo.RecordObject(h.transform, "Add Floor Hole");
                     h.transform.localPosition = new Vector3(hit.x, floor.topOffset, hit.z);
                     Selection.activeGameObject = h.gameObject;
-                    BuilderSystem.MarkDirty();
+                    BuilderSystem.MarkDirty(h);
                 });
                 menu.AddItem(new GUIContent("Add Rug Here"), false, () => Selection.activeGameObject = PartOps.AddRug(floor, new Vector2(hit.x, hit.z)).gameObject);
                 menu.AddItem(new GUIContent("Add Railing Along The Edge"), false, () => Selection.activeGameObject = RailingOps.AlongFloor(floor).gameObject);
@@ -147,7 +147,7 @@ namespace BasicBuilder.EditorTools
             int i = Nearest(w, p, out var q);
             Undo.RecordObject(w, "Add Corner");
             w.points.Insert(i + 1, new PlanPoint(q));
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(w);
         }
 
         public static void DeleteNearestCorner(BuilderWall w, Vector2 p)
@@ -158,7 +158,7 @@ namespace BasicBuilder.EditorTools
                 if ((w.points[i].position - p).sqrMagnitude < (w.points[best].position - p).sqrMagnitude) best = i;
             Undo.RecordObject(w, "Delete Corner");
             w.points.RemoveAt(best);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(w);
         }
 
         /// <summary>
@@ -181,7 +181,7 @@ namespace BasicBuilder.EditorTools
                 w.points = open;
                 w.closed = false;
                 Undo.CollapseUndoOperations(group);
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(w);
                 return w;
             }
             var first = pts.Take(i + 1).ToList();
@@ -204,7 +204,7 @@ namespace BasicBuilder.EditorTools
                 if (Along(first, new Vector2(l.x, l.z)) > cut - 1e-3f) Undo.SetTransformParent(o.transform, nw.transform, "Split Wall");
             }
             Undo.CollapseUndoOperations(group);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(w, nw);
             return nw;
         }
 

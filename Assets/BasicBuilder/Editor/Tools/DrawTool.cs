@@ -369,7 +369,7 @@ namespace BasicBuilder.EditorTools
                 if (style != null) StyleOps.Apply(style, w);
                 else if (SurfaceMaterial != null) w.frontMaterial = SurfaceMaterial;
             }
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(room);
             Undo.SetCurrentGroupName("Draw Room");
             Undo.CollapseUndoOperations(group);
             points.Clear();
@@ -466,7 +466,7 @@ namespace BasicBuilder.EditorTools
             }
             Undo.SetCurrentGroupName(CurrentMode == Mode.Floor ? "Draw Floor" : CurrentMode == Mode.Railing ? "Draw Railing" : CurrentMode == Mode.Room ? "Draw Room" : "Draw Wall");
             Undo.CollapseUndoOperations(group);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(created);
             points.Clear();
             Selection.activeGameObject = created;
         }

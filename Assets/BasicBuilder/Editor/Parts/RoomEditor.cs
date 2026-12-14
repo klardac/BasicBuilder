@@ -29,7 +29,7 @@ namespace BasicBuilder.EditorTools
             if (EditorGUI.EndChangeCheck())
             {
                 serializedObject.ApplyModifiedProperties();
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(targets);
             }
             if (targets.Length == 1)
             {
@@ -61,7 +61,7 @@ namespace BasicBuilder.EditorTools
                         Undo.RecordObjects(new Object[] { r, t }, "Size Room");
                         if (alongX) r.width = next; else r.depth = next;
                         t.position += shift;
-                        BuilderSystem.MarkDirty();
+                        BuilderSystem.MarkDirty(r);
                     }
             }
             Move(r);
@@ -84,7 +84,7 @@ namespace BasicBuilder.EditorTools
                 at.y = p.y;
                 Undo.RecordObject(t, "Move Room");
                 t.position = at;
-                BuilderSystem.MarkDirty();
+                BuilderSystem.MarkDirty(t);
             }
         }
 

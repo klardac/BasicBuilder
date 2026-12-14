@@ -52,7 +52,7 @@ namespace BasicBuilder.EditorTools
                 {
                     prop.objectReferenceValue = mat;
                     so.ApplyModifiedProperties();
-                    BuilderSystem.MarkDirty();
+                    BuilderSystem.MarkDirty(owner);
                 }
                 hoverLabel = null;
             }

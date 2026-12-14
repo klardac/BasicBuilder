@@ -63,7 +63,7 @@ namespace BasicBuilder.EditorTools
             a.spacing = RepeatSpacing;
             a.startMargin = a.endMargin = RepeatMargin;
             a.fitByCount = true;
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(go);
         }
         static OpeningStyle Style
         {

@@ -190,7 +190,7 @@ namespace BasicBuilder.EditorTools
                 Update(up.transform);
             }
             Update(level.transform);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(level, up);
             Undo.SetCurrentGroupName("Add Room Above");
             Undo.CollapseUndoOperations(group);
             return room;

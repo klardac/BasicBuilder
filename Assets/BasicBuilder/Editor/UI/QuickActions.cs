@@ -133,7 +133,7 @@ namespace BasicBuilder.EditorTools
                 {
                     so.ApplyModifiedProperties();
                     foreach (var c in parts) BuilderSystem.Refresh(c, true);
-                    BuilderSystem.MarkDirty();
+                    BuilderSystem.MarkDirty(parts);
                 }
             }
             EditorGUIUtility.labelWidth = label;
@@ -164,7 +164,7 @@ namespace BasicBuilder.EditorTools
         {
             Undo.RecordObjects(parts, undo);
             foreach (var p in parts) { act(p); BuilderSystem.Refresh(p, true); }
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(parts);
         }
 
         static void Menu<TEnum, T>(T[] parts, string undo, Func<T, TEnum> now, Action<T, TEnum> set) where T : Component where TEnum : Enum
@@ -283,7 +283,7 @@ namespace BasicBuilder.EditorTools
                         bool on = !rm.All(x => x.roof);
                         Undo.RecordObjects(rm, "Room Roof");
                         foreach (var x in rm) x.roof = on;
-                        BuilderSystem.MarkDirty();
+                        BuilderSystem.MarkDirty(rm);
                     }));
                     list.Add(new QuickAction("Room Above", "room above", "The same room on the level above (a new level if there is none); a roof goes up to it.",
                         () => Select(rm.Select(x => (Component)RoomLayout.AddAbove(x)).ToList()), rm.All(x => x.GetComponentInParent<Building>() != null)));

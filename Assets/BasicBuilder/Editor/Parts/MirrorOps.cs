@@ -67,7 +67,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var t in BuilderSystem.PartTypes)
                     foreach (Component p in go.GetComponentsInChildren(t, true)) BuilderSystem.Refresh(p, true);
             }
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(done.ToArray());
             Undo.SetCurrentGroupName(copy ? "Mirror Copy" : "Mirror");
             Undo.CollapseUndoOperations(group);
             return done;

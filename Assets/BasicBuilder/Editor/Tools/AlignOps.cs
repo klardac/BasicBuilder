@@ -20,7 +20,7 @@ namespace BasicBuilder.EditorTools
             float to = where < 0 ? v.Min() : where > 0 ? v.Max() : (v.Min() + v.Max()) * 0.5f;
             Undo.RecordObjects(ts, "Align");
             foreach (var t in ts) { var p = t.position; p[axis] = to; t.position = p; }
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(ts);
         }
 
         /// <summary>Even gaps along the axis between the first and the last (by their pivots).</summary>
@@ -36,7 +36,7 @@ namespace BasicBuilder.EditorTools
                 p[axis] = Mathf.Lerp(a, b, (float)i / (sorted.Length - 1));
                 sorted[i].position = p;
             }
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(ts);
         }
 
         static Transform[] Sel => Selection.transforms;

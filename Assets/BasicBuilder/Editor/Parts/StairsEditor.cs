@@ -61,7 +61,7 @@ namespace BasicBuilder.EditorTools
                         {
                             Undo.RecordObject(st0, "Ramp Slope");
                             st0.going = lay0.riser * 12f;
-                            BuilderSystem.MarkDirty();
+                            BuilderSystem.MarkDirty(st0);
                         }
                     }
                 }
