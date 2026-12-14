@@ -33,15 +33,24 @@ namespace BasicBuilder.EditorTools
             Undo.undoRedoPerformed += () => { dirty = true; undone = true; };
             EditorApplication.update += Update;
             EditorSceneManager.sceneOpened += (s, m) => MarkDirty();
-            BuilderSettings.Changed += MarkDirty;
+            BuilderSettings.Changed += () => MarkDirty();
         }
 
-        /// <summary>Everything is looked at again at the next refresh.</summary>
-        public static void MarkDirty()
+        /// <summary>
+        /// Everything is looked at again at the next refresh; or, given the objects that changed, those (their parts and
+        /// what is near them) as if edited.
+        /// </summary>
+        public static void MarkDirty(params Object[] changed)
         {
             dirty = true;
-            everything = true;
-            Why = "marked";
+            if (changed == null || changed.Length == 0)
+            {
+                everything = true;
+                Why = "marked";
+                return;
+            }
+            foreach (var o in changed)
+                if (o != null) changedIds.Add((o is Component c ? c.gameObject : o as GameObject ?? (Object)o).GetInstanceID());
         }
 
         /// <summary>Why the last refresh looked at everything (for the tests).</summary>
@@ -188,26 +197,36 @@ namespace BasicBuilder.EditorTools
         {
             if (BoundsOf(root, out var b)) rootBounds[root] = b;
             else rootBounds.Remove(root);
-            stamps[root] = Stamp(root);
+            stamps[root] = Stamp(root, out var each);
+            objectStamps[root] = each;
             if (parts) foreach (var p in PartsUnder(new[] { root })) RememberPart(p, root);
         }
 
         // each building's (or top object's) change count at its last refresh, and which ones there were
         static readonly Dictionary<GameObject, long> stamps = new Dictionary<GameObject, long>();
+        // and each object's in it (its own components): what in a changed root an undo changed
+        static readonly Dictionary<GameObject, Dictionary<GameObject, long>> objectStamps = new Dictionary<GameObject, Dictionary<GameObject, long>>();
         static long topKey;
 
         /// <summary>Its components' change counts added up, and how many there are: an edit, an undo or a redo moves it.</summary>
-        static long Stamp(GameObject root)
+        static long Stamp(GameObject root) => Stamp(root, out _);
+
+        /// <summary>The root's stamp, and each object's in it (<paramref name="each"/>).</summary>
+        static long Stamp(GameObject root, out Dictionary<GameObject, long> each)
         {
             unchecked
             {
+                each = new Dictionary<GameObject, long>();
                 long sum = 0;
                 int n = 0;
                 foreach (var c in root.GetComponentsInChildren<Component>(true))
                 {
                     if (c == null) continue;
                     n++;
-                    sum += EditorUtility.GetDirtyCount(c);
+                    long d = EditorUtility.GetDirtyCount(c);
+                    sum += d;
+                    var go = c.gameObject;
+                    each[go] = (each.TryGetValue(go, out long s) ? s * 31 : 17) + d * 1000003L + 1;
                 }
                 return sum * 1000003L + n;
             }
@@ -234,7 +253,7 @@ namespace BasicBuilder.EditorTools
         /// The buildings an undo or redo changed: those whose change counts moved. Null when that cannot be told (in a prefab,
         /// nothing remembered yet, a building or top object come or gone, or nothing moved: an asset then): everything is.
         /// </summary>
-        static List<GameObject> Undone(out bool unknown)
+        static List<Object> Undone(out bool unknown)
         {
             unknown = true;
             if (stamps.Count == 0) { Why = "undo, nothing remembered"; return null; }
@@ -242,14 +261,24 @@ namespace BasicBuilder.EditorTools
             if (TopKey() != topKey) { Why = "undo, top objects changed"; return null; }
             unknown = false;
             // one deleted since its refresh: an undo bringing a building back changes the key above, so it is only forgotten
-            var moved = new List<GameObject>();
+            var moved = new List<Object>();
             var gone = new List<GameObject>();
             foreach (var kv in stamps)
             {
-                if (kv.Key == null) gone.Add(kv.Key);
-                else if (Stamp(kv.Key) != kv.Value) moved.Add(kv.Key);
+                if (kv.Key == null) { gone.Add(kv.Key); continue; }
+                if (Stamp(kv.Key, out var now) == kv.Value) continue;
+                // the objects in it that changed; an object come or gone: the root as a whole
+                if (!objectStamps.TryGetValue(kv.Key, out var was) || was.Count != now.Count) { moved.Add(kv.Key); continue; }
+                int before = moved.Count;
+                bool whole = false;
+                foreach (var o in now)
+                {
+                    if (!was.TryGetValue(o.Key, out long s)) { whole = true; break; }
+                    if (s != o.Value) moved.Add(o.Key);
+                }
+                if (whole || moved.Count == before) { moved.RemoveRange(before, moved.Count - before); moved.Add(kv.Key); }
             }
-            foreach (var g in gone) stamps.Remove(g);
+            foreach (var g in gone) { stamps.Remove(g); objectStamps.Remove(g); }
             if (moved.Count == 0) Why = "undo, nothing moved";
             return moved.Count > 0 ? moved : null;
         }
@@ -500,6 +529,7 @@ namespace BasicBuilder.EditorTools
                 // every building's place, for the changes that come next
                 rootBounds.Clear();
                 stamps.Clear();
+                objectStamps.Clear();
                 partBounds.Clear();
                 var roots = new HashSet<GameObject>();
                 foreach (var p in parts) if (p != null) roots.Add(RootOf(p.gameObject));
@@ -1584,7 +1614,7 @@ namespace BasicBuilder.EditorTools
             var mb = new MeshBuilder();
             OpeningModelMesher.Build(mb, spec);
             Apply(m, mb, mats, OpeningModelMesher.SlotCount, false, "Opening Model", Fields(m, "frameMaterial", "glassMaterial", "leafMaterial", "handleMaterial", "shutterMaterial"), booleans, 0, sig);
-            DoorLeaves(m, spec, mats);
+            DoorLeaves(m, spec, mats, sig);
             m.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(m);
@@ -1603,7 +1633,7 @@ namespace BasicBuilder.EditorTools
         /// own mesh and a box collider, and the Door component that turns them in Play mode. Removed when the model
         /// is not an openable door.
         /// </summary>
-        static void DoorLeaves(BuilderOpeningModel m, OpeningModelSpec spec, Material[] mats)
+        static void DoorLeaves(BuilderOpeningModel m, OpeningModelSpec spec, Material[] mats, string sig = null)
         {
             var old = new List<Transform>();
             foreach (Transform c in m.transform) if (c.name.StartsWith(LeafName)) old.Add(c);
@@ -1651,9 +1681,20 @@ namespace BasicBuilder.EditorTools
                 }
                 mb.RemapSubmeshes(map, used.Count);
                 var mf = t.GetComponent<MeshFilter>();
-                mf.sharedMesh = mb.ToMesh(MeshPrefix + "Door Leaf " + m.name, used.ConvertAll(x => UvFor(x, m)),
-                    BuilderSettings.instance.lightmapUvs, Owns(mf.sharedMesh, t) ? mf.sharedMesh : null); // a duplicate's leaf gets its own
-                owners[mf.sharedMesh] = t;
+                // the same door built the same way in the scene: its leaf's mesh is shared (the model's signature covers it)
+                string key = sig != null ? "Door Leaf|" + m.gameObject.scene.handle + "|" + sig + "|" + name : null;
+                Mesh leafMesh;
+                if (key != null && sameAs.TryGetValue(key, out var twin) && twin != null && built.TryGetValue(twin, out var twinKey) && twinKey == key)
+                    leafMesh = twin;
+                else
+                {
+                    leafMesh = mb.ToMesh(MeshPrefix + "Door Leaf " + m.name, used.ConvertAll(x => UvFor(x, m)),
+                        BuilderSettings.instance.lightmapUvs, Owns(mf.sharedMesh, t) ? mf.sharedMesh : null); // a duplicate's leaf gets its own
+                    owners[leafMesh] = t;
+                    if (key != null) { sameAs[key] = leafMesh; built[leafMesh] = key; }
+                }
+                Use(leafMesh, t);
+                if (mf.sharedMesh != leafMesh) mf.sharedMesh = leafMesh;
                 t.GetComponent<MeshRenderer>().sharedMaterials = used.ToArray();
                 t.GetComponent<MeshRenderer>().shadowCastingMode = DetailShadows;
                 var box = t.GetComponent<BoxCollider>();

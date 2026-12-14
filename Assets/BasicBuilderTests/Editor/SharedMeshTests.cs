@@ -199,5 +199,35 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(4, meshes.Count);
             Assert.AreEqual(1, meshes.Distinct().Count(), "four windows, one mesh");
         }
+
+        [Test]
+        public void SameDoors_ShareTheirLeaves_AChangedOneGetsItsOwn()
+        {
+            var w = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(12, 0) }, false, Ground.transform, 0.2f);
+            var doors = new List<BuilderOpeningModel>();
+            for (int i = 0; i < 2; i++)
+            {
+                var go = new GameObject("Door " + i);
+                go.transform.SetParent(w.transform, false);
+                go.transform.localPosition = new Vector3(2f + i * 5f, 0f, 0f);
+                var o = go.AddComponent<BuilderOpening>();
+                o.kind = OpeningKind.Door;
+                o.height = 2.1f;
+                var m = OpeningOps.AddModel(o);
+                m.style = OpeningModelStyle.Door;
+                m.openable = true;
+                m.frameWidth = 0.0713f; // its own, so no door left by another test shares with these
+                doors.Add(m);
+            }
+            BuilderSystem.RefreshAll();
+            Mesh Leaf(BuilderOpeningModel m) => m.GetComponent<BuilderDoor>().leaves[0].GetComponent<MeshFilter>().sharedMesh;
+            Assert.AreSame(Leaf(doors[0]), Leaf(doors[1]), "two same doors, one leaf mesh");
+            var shared = Leaf(doors[0]);
+            var before = shared.vertices;
+            doors[1].leafThickness += 0.02f;
+            BuilderSystem.RefreshAll();
+            Assert.AreNotSame(Leaf(doors[0]), Leaf(doors[1]), "the changed door's leaf gets its own mesh");
+            CollectionAssert.AreEqual(before, Leaf(doors[0]).vertices, "the other door's leaf is as it was");
+        }
     }
 }

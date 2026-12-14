@@ -701,7 +701,7 @@ namespace BasicBuilder.EditorTools
             go.transform.SetParent(wall.transform, false);
             go.transform.position = f.World(u, v, s.kind == OpeningKind.Door ? 0f : s.sillHeight);
             var o = go.AddComponent<BuilderOpening>();
-            StyleOps.Apply(s, o);
+            StyleOps.Apply(s, o, false); // the house is built once, at the end
             if (width > 0f) o.width = width;
         }
 

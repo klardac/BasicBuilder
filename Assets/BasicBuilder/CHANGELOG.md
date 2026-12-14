@@ -2,6 +2,16 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.29.0] - 2026-12-14
+
+### Changed
+- Undo and redo rebuild only the objects whose components they changed, not the whole building they are in (the whole
+  building when an object came or went). 300 houses on one level: undo takes about 0.2 s instead of 0.9 s.
+- Doors built the same way in a scene share their leaf meshes. A changed door gets its own. 300 houses build in about
+  41 s instead of 108 s, and the scene file is about 30% smaller.
+- Building a house makes its windows' and doors' models once, at the end, not also as each one is placed.
+- Applying an opening style, and duplicating, repeating or moving a level, rebuild only that building, not the scene.
+
 ## [2.28.0] - 2026-12-14
 
 ### Changed

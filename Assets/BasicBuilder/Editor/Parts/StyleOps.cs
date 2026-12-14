@@ -7,7 +7,8 @@ namespace BasicBuilder.EditorTools
     /// <summary>Applying and capturing styles. Every change can be undone.</summary>
     internal static class StyleOps
     {
-        public static void Apply(OpeningStyle s, BuilderOpening o)
+        /// <summary>Gives the opening the style's settings (and its model, built now unless <paramref name="build"/> is false: the next refresh does it).</summary>
+        public static void Apply(OpeningStyle s, BuilderOpening o, bool build = true)
         {
             Undo.RecordObject(o, "Apply Opening Style");
             o.kind = s.kind; o.shape = s.shape; o.width = s.width; o.height = s.height; o.archRise = s.archRise; o.smoothness = s.smoothness;
@@ -20,7 +21,7 @@ namespace BasicBuilder.EditorTools
                 if (m == null) m = Undo.AddComponent<BuilderOpeningModel>(o.gameObject);
                 Undo.RecordObject(m, "Apply Opening Style");
                 CopyModel(s, m);
-                BuilderSystem.Refresh(m, true);
+                if (build) BuilderSystem.Refresh(m, true);
             }
             else if (m != null)
             {
@@ -28,7 +29,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var c in new Component[] { o.GetComponent<MeshRenderer>(), o.GetComponent<MeshFilter>() })
                     if (c != null) Undo.DestroyObjectImmediate(c);
             }
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(o);
         }
 
         /// <summary>A generated model's settings from a style.</summary>

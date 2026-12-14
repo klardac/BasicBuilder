@@ -126,9 +126,22 @@ namespace BasicBuilder.Tests
                 BuilderSystem.RefreshAll(true);
                 for (int i = 0; i < 3; i++) yield return null;
 
+                void Compare(int step, string what)
+                {
+                    var editor = AllVertices(new[] { walls.gameObject, rooms.gameObject });
+                    BuilderSystem.RefreshAll(true);
+                    var full = AllVertices(new[] { walls.gameObject, rooms.gameObject });
+                    foreach (var kv in full)
+                    {
+                        Assert.IsTrue(editor.ContainsKey(kv.Key), $"step {step} ({what}): {kv.Key.name} was built");
+                        CollectionAssert.AreEqual(kv.Value, editor[kv.Key], $"step {step} ({what}): {kv.Key.name} under {kv.Key.transform.parent.name}");
+                    }
+                }
+
                 var random = new System.Random(7);
                 for (int step = 0; step < 12; step++)
                 {
+                    Undo.IncrementCurrentGroup();
                     string what;
                     switch (step % 4)
                     {
@@ -168,16 +181,33 @@ namespace BasicBuilder.Tests
                         }
                     }
                     for (int i = 0; i < 6; i++) yield return null;
-                    var editor = AllVertices(new[] { walls.gameObject, rooms.gameObject });
-                    BuilderSystem.RefreshAll(true);
-                    var full = AllVertices(new[] { walls.gameObject, rooms.gameObject });
-                    foreach (var kv in full)
-                    {
-                        Assert.IsTrue(editor.ContainsKey(kv.Key), $"step {step} ({what}): {kv.Key.name} was built");
-                        CollectionAssert.AreEqual(kv.Value, editor[kv.Key], $"step {step} ({what}): {kv.Key.name} under {kv.Key.transform.parent.name}");
-                    }
+                    Compare(step, what);
                     for (int i = 0; i < 3; i++) yield return null;
+                    // every other edit: undone, then done again
+                    if (step % 2 == 1)
+                    {
+                        Undo.PerformUndo();
+                        for (int i = 0; i < 6; i++) yield return null;
+                        Compare(step, "undo of " + what);
+                        for (int i = 0; i < 3; i++) yield return null;
+                        Undo.PerformRedo();
+                        for (int i = 0; i < 6; i++) yield return null;
+                        Compare(step, "redo of " + what);
+                        for (int i = 0; i < 3; i++) yield return null;
+                    }
                 }
+
+                // an undo of a change to one wall looks at that wall and what is near it, not the whole building
+                Undo.IncrementCurrentGroup();
+                var far = new SerializedObject(w[4]);
+                far.FindProperty("thickness").floatValue = 0.27f;
+                far.ApplyModifiedProperties();
+                for (int i = 0; i < 6; i++) yield return null;
+                int beforeUndo = BuilderSystem.Checked;
+                Undo.PerformUndo();
+                for (int i = 0; i < 6; i++) yield return null;
+                Assert.Less(BuilderSystem.Checked - beforeUndo, AllVertices(new[] { walls.gameObject }).Count, "the undo looked at the whole building; because: " + BuilderSystem.Why);
+                Compare(99, "undo of the lone wall");
 
                 // a wall away from the rest: only it and what is near it is looked at
                 int checkedBefore = BuilderSystem.Checked;

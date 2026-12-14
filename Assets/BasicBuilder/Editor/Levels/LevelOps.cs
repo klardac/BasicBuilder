@@ -70,7 +70,7 @@ namespace BasicBuilder.EditorTools
             SortSiblings(b);
             Restack(b);
             Undo.SetCurrentGroupName("Duplicate Level");
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(b);
             return copy;
         }
 
@@ -116,7 +116,7 @@ namespace BasicBuilder.EditorTools
             Restack(b);
             Undo.SetCurrentGroupName("Repeat Levels");
             Undo.CollapseUndoOperations(group);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(b);
             return copies;
         }
 
@@ -134,7 +134,7 @@ namespace BasicBuilder.EditorTools
             SetIndex(other, a);
             SortSiblings(b);
             Restack(b);
-            BuilderSystem.MarkDirty();
+            BuilderSystem.MarkDirty(b);
         }
 
         /// <summary>A new index; a default name follows it.</summary>
