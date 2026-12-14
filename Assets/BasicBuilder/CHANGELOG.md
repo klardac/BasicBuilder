@@ -2,6 +2,17 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.28.0] - 2026-12-14
+
+### Changed
+- Inside a building, an edit rebuilds the parts it is, holds or sits in, then, wave by wave, the parts near a part that
+  was rebuilt (where it was and where it is now), until nothing more changes. A deleted part's neighbours are found from
+  where it was. 300 houses on one level: a wall change takes about 30 ms instead of 0.9 s.
+- Rooms are laid out only around the selection or the changed buildings, and on a level only the rooms that changed and
+  those near them (all of them when a room comes or goes). Dragging a wall in a scene of 300 houses takes about 8 ms a
+  frame instead of 63 ms.
+- Telling whether a shared mesh is still used by another part stops at the first one.
+
 ## [2.27.0] - 2026-12-14
 
 ### Changed

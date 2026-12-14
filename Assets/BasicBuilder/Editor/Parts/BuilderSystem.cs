@@ -50,6 +50,7 @@ namespace BasicBuilder.EditorTools
         // what changed in the scene since the last refresh: these objects (their buildings are looked at again), or
         // something no object stands for (an asset, an undo, a scene): then everything is
         static readonly HashSet<int> changedIds = new HashSet<int>();
+        static readonly HashSet<int> goneIds = new HashSet<int>();
         static bool everything = true;
         // an undo or redo says nothing of what it changed: the buildings whose change counts moved since their last refresh
         static bool undone;
@@ -91,8 +92,10 @@ namespace BasicBuilder.EditorTools
                     case ObjectChangeKind.DestroyGameObjectHierarchy:
                         // gone: its parent stands for it (where it was is still known from the parent's last bounds)
                         stream.GetDestroyGameObjectHierarchyEvent(i, out var destroyed);
-                        if (destroyed.parentInstanceId != 0) changedIds.Add(destroyed.parentInstanceId);
-                        else { everything = true; Why = "top object deleted"; }
+                        // a part: the gap it leaves is known from its last bounds; anything else: its parent stands for it
+                        if (destroyed.parentInstanceId == 0) { everything = true; Why = "top object deleted"; }
+                        else if (partBounds.ContainsKey(destroyed.instanceId)) goneIds.Add(destroyed.instanceId);
+                        else changedIds.Add(destroyed.parentInstanceId);
                         break;
                     case ObjectChangeKind.ChangeScene:
                         sceneChanged = true;
@@ -142,13 +145,16 @@ namespace BasicBuilder.EditorTools
             {
                 everything = false;
                 changedIds.Clear();
+                goneIds.Clear();
                 RefreshAll();
                 return;
             }
             var changed = new List<Object>();
             foreach (int id in changedIds) changed.Add(EditorUtility.InstanceIDToObject(id));
+            var gone = new List<int>(goneIds);
             changedIds.Clear();
-            RefreshChanged(changed);
+            goneIds.Clear();
+            RefreshChanged(changed, gone);
         }
 
         // each building's (or other top object's) bounds at its last refresh: where its parts were, for its neighbours
@@ -175,11 +181,15 @@ namespace BasicBuilder.EditorTools
             return any;
         }
 
-        static void Remember(GameObject root)
+        static void Remember(GameObject root) => Remember(root, true);
+
+        /// <summary>A root's bounds and change counts (and, with <paramref name="parts"/>, each of its parts' bounds).</summary>
+        static void Remember(GameObject root, bool parts)
         {
             if (BoundsOf(root, out var b)) rootBounds[root] = b;
             else rootBounds.Remove(root);
             stamps[root] = Stamp(root);
+            if (parts) foreach (var p in PartsUnder(new[] { root })) RememberPart(p, root);
         }
 
         // each building's (or top object's) change count at its last refresh, and which ones there were
@@ -252,10 +262,25 @@ namespace BasicBuilder.EditorTools
         /// (before or after) come near them. Anything that cannot be placed (a deleted object, an asset, a boolean cutter,
         /// nothing remembered yet) looks at everything instead.
         /// </summary>
-        internal static void RefreshChanged(IEnumerable<Object> changed)
+        internal static void RefreshChanged(IEnumerable<Object> changed) => RefreshChanged(changed, null);
+
+        /// <summary>
+        /// Rebuilds what these objects' changes touch (<paramref name="goneIds"/>: objects deleted since, by instance id). In
+        /// the building (or top object) a change is in: the parts it is, holds or sits in, then, wave by wave, the parts whose
+        /// bounds come near a part that was rebuilt (where it was and where it is now), until a wave rebuilds nothing. Loose
+        /// walls join across top objects: those near a changed one's loose walls are rebuilt whole. Anything that cannot be
+        /// placed (a deleted top object, an asset, a boolean cutter, nothing remembered yet) looks at everything instead.
+        /// </summary>
+        internal static void RefreshChanged(IEnumerable<Object> changed, IEnumerable<int> goneIds)
         {
             var stage = StageUtility.GetCurrentStageHandle();
-            var roots = new HashSet<GameObject>();
+            var seeds = new Dictionary<GameObject, HashSet<Component>>();
+            var regions = new Dictionary<GameObject, List<Bounds>>();
+            HashSet<Component> SeedsOf(GameObject root)
+            {
+                if (!seeds.TryGetValue(root, out var s)) { seeds[root] = s = new HashSet<Component>(); regions[root] = new List<Bounds>(); }
+                return s;
+            }
             foreach (var o in changed)
             {
                 var go = o as GameObject ?? (o as Component)?.gameObject;
@@ -263,40 +288,129 @@ namespace BasicBuilder.EditorTools
                 if (!stage.Contains(go)) continue;
                 var root = RootOf(go);
                 if (root.GetComponentInChildren<BuilderBooleanCutter>(true) != null || go.GetComponentInParent<BuilderBooleanCutter>(true) != null) { Why = "cutter"; RefreshAll(); return; }
-                roots.Add(root);
+                var s = SeedsOf(root);
+                // the parts it is or holds, and those it sits in (a wall's opening changes the wall)
+                foreach (var t in PartTypes)
+                {
+                    foreach (var p in go.GetComponentsInChildren(t, true)) s.Add(p);
+                    foreach (var p in go.GetComponentsInParent(t, true)) s.Add(p);
+                }
             }
+            // a deleted part leaves a gap where it was: its neighbours are looked at
+            if (goneIds != null)
+                foreach (int id in goneIds)
+                    if (partBounds.TryGetValue(id, out var was) && was.root != null && stage.Contains(was.root))
+                    {
+                        SeedsOf(was.root);
+                        regions[was.root].Add(was.bounds);
+                    }
             if (rootBounds.Count == 0) { Why = "nothing remembered"; RefreshAll(); return; }
             using var _ = refreshMarker.Auto();
-            RoomLayout.UpdateAll();
+            RoomLayout.UpdateIn(seeds.Keys);
             ArrayOps.UpdateAll();
-            if (roots.Count == 0) return;
-            // where the changed ones were, and where they are now
-            var around = new List<Bounds>();
-            foreach (var r in roots) if (rootBounds.TryGetValue(r, out var was)) around.Add(was);
-            bool any = Refresh(PartsUnder(roots), false);
-            foreach (var r in roots)
+            if (seeds.Count == 0) return;
+            bool any = false;
+            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass();
+            try
             {
-                Remember(r);
-                if (rootBounds.TryGetValue(r, out var now)) around.Add(now);
+                var around = new List<Bounds>();
+                foreach (var kv in seeds)
+                {
+                    var root = kv.Key;
+                    if (rootBounds.TryGetValue(root, out var rootWas)) around.Add(rootWas);
+                    any |= Spread(root, kv.Value, regions[root]);
+                    Remember(root, false);
+                    if (rootBounds.TryGetValue(root, out var rootNow)) around.Add(rootNow);
+                }
+                // loose walls join across top objects: those near a changed one's loose walls follow
+                var near = new HashSet<GameObject>();
+                var gone = new List<GameObject>();
+                bool loose = false;
+                foreach (var r in seeds.Keys) loose |= HasLooseWalls(r);
+                if (loose)
+                    foreach (var kv in rootBounds)
+                    {
+                        if (kv.Key == null) { gone.Add(kv.Key); continue; }
+                        if (seeds.ContainsKey(kv.Key) || !stage.Contains(kv.Key)) continue;
+                        var b = kv.Value;
+                        b.Expand(NeighbourGap * 2f);
+                        foreach (var a in around) if (a.Intersects(b) && HasLooseWalls(kv.Key)) { near.Add(kv.Key); break; }
+                    }
+                foreach (var g in gone) rootBounds.Remove(g);
+                if (near.Count > 0)
+                {
+                    any |= Refresh(PartsUnder(near), false);
+                    foreach (var r in near) Remember(r);
+                }
             }
-            var near = new HashSet<GameObject>();
-            var gone = new List<GameObject>();
-            foreach (var kv in rootBounds)
+            finally
             {
-                if (kv.Key == null) { gone.Add(kv.Key); continue; }
-                if (roots.Contains(kv.Key) || !stage.Contains(kv.Key)) continue;
-                var b = kv.Value;
-                b.Expand(NeighbourGap * 2f);
-                foreach (var a in around) if (a.Intersects(b)) { near.Add(kv.Key); break; }
-            }
-            foreach (var g in gone) rootBounds.Remove(g);
-            if (near.Count > 0)
-            {
-                any |= Refresh(PartsUnder(near), false);
-                foreach (var r in near) Remember(r);
+                if (walls) WallJoins.EndPass();
+                if (cutters) BooleanOps.EndPass();
+                if (edges) FloorEdges.EndPass();
             }
             topKey = TopKey();
             if (any) SceneView.RepaintAll();
+        }
+
+        /// <summary>
+        /// Rebuilds the seeds, then wave by wave the root's parts whose bounds come near (where they were, or are now) a part
+        /// that was rebuilt, until a wave rebuilds nothing. True when any was rebuilt.
+        /// </summary>
+        static bool Spread(GameObject root, HashSet<Component> seeds, List<Bounds> region)
+        {
+            var all = PartsUnder(new[] { root });
+            var looked = new HashSet<Component>();
+            var wave = all.FindAll(seeds.Contains);
+            bool any = false;
+            while (wave.Count > 0)
+            {
+                var fresh = new List<Bounds>();
+                foreach (var p in wave)
+                {
+                    looked.Add(p);
+                    Checked++;
+                    bool built = Refresh(p, false);
+                    any |= built;
+                    if (!built && !seeds.Contains(p)) continue;
+                    // where it was and where it is now
+                    if (p != null && partBounds.TryGetValue(p.gameObject.GetInstanceID(), out var was)) fresh.Add(was.bounds);
+                    RememberPart(p, root);
+                    if (p != null && partBounds.TryGetValue(p.gameObject.GetInstanceID(), out var now)) fresh.Add(now.bounds);
+                }
+                fresh.AddRange(region);
+                region.Clear();
+                wave = new List<Component>();
+                if (fresh.Count == 0) break;
+                foreach (var p in all)
+                {
+                    if (p == null || looked.Contains(p)) continue;
+                    // a part with no bounds (nothing built yet) is always looked at
+                    if (!partBounds.TryGetValue(p.gameObject.GetInstanceID(), out var b)) { wave.Add(p); continue; }
+                    var grown = b.bounds;
+                    grown.Expand(NeighbourGap * 2f);
+                    foreach (var f in fresh) if (f.Intersects(grown)) { wave.Add(p); break; }
+                }
+            }
+            return any;
+        }
+
+        // each part's bounds at its last refresh (by its object's instance id, so a deleted one is still found) and its root
+        static readonly Dictionary<int, (Bounds bounds, GameObject root)> partBounds = new Dictionary<int, (Bounds, GameObject)>();
+
+        static void RememberPart(Component p, GameObject root)
+        {
+            if (p == null) return;
+            int id = p.gameObject.GetInstanceID();
+            if (p.TryGetComponent<Renderer>(out var r) && r.enabled && p.gameObject.activeInHierarchy) partBounds[id] = (r.bounds, root);
+            else partBounds.Remove(id);
+        }
+
+        /// <summary>Whether a root has walls outside any level (those join walls under other roots).</summary>
+        static bool HasLooseWalls(GameObject root)
+        {
+            foreach (var w in root.GetComponentsInChildren<BuilderWall>()) if (w.GetComponentInParent<BuildingLevel>() == null) return true;
+            return false;
         }
 
         static List<Component> PartsUnder(IEnumerable<GameObject> roots)
@@ -358,8 +472,8 @@ namespace BasicBuilder.EditorTools
             // floors, the railings) is rebuilt once it is let go
             var held = !force && GUIUtility.hotControl != 0 ? Selection.transforms : null;
             // rooms set their walls', floors' and roofs' shapes first (while held, only when a room is part of it)
-            if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderRoom>(true) != null || s.GetComponentInParent<BuilderRoom>(true) != null))
-                RoomLayout.UpdateAll();
+            if (held == null) RoomLayout.UpdateAll();
+            else RoomLayout.UpdateIn(System.Array.ConvertAll(held, s => s != null ? s.gameObject : null));
             // and arrays lay out their copies (while held, only when an array is part of it)
             if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderArray>(true) != null || s.GetComponentInParent<BuilderArray>(true) != null))
                 ArrayOps.UpdateAll();
@@ -386,6 +500,7 @@ namespace BasicBuilder.EditorTools
                 // every building's place, for the changes that come next
                 rootBounds.Clear();
                 stamps.Clear();
+                partBounds.Clear();
                 var roots = new HashSet<GameObject>();
                 foreach (var p in parts) if (p != null) roots.Add(RootOf(p.gameObject));
                 foreach (var r in roots) Remember(r);
@@ -398,7 +513,7 @@ namespace BasicBuilder.EditorTools
         public static void RefreshUnder(GameObject root, bool force)
         {
             using var _ = refreshMarker.Auto();
-            RoomLayout.UpdateAll();
+            RoomLayout.UpdateIn(new[] { root });
             ArrayOps.UpdateAll();
             var parts = new List<Component>();
             foreach (var t in PartTypes) parts.AddRange(root.GetComponentsInChildren(t, true));
@@ -1779,7 +1894,7 @@ namespace BasicBuilder.EditorTools
         {
             if (mesh == null || EditorUtility.IsPersistent(mesh) || !mesh.name.StartsWith(MeshPrefix)) return false;
             if (owners.TryGetValue(mesh, out var o) && o != null && o != part && Uses(o, mesh)) return false; // shared with a duplicate
-            if (Users(mesh, part) > 0) return false; // others use it: this part gets one of its own
+            if (Shared(mesh, part)) return false; // others use it: this part gets one of its own
             owners[mesh] = part;
             return true;
         }
@@ -1789,13 +1904,29 @@ namespace BasicBuilder.EditorTools
         /// <summary>The last mesh built for a kind, scene and signature (see Apply).</summary>
         static readonly Dictionary<string, Mesh> sameAs = new Dictionary<string, Mesh>();
         /// <summary>The parts each mesh was given to (some may have moved on since: see <see cref="Users"/>).</summary>
-        static readonly Dictionary<Mesh, List<Component>> users = new Dictionary<Mesh, List<Component>>();
+        static readonly Dictionary<Mesh, HashSet<Component>> users = new Dictionary<Mesh, HashSet<Component>>();
 
         static void Use(Mesh mesh, Component part)
         {
             if (mesh == null) return;
-            if (!users.TryGetValue(mesh, out var l)) users[mesh] = l = new List<Component>();
-            if (!l.Contains(part)) l.Add(part);
+            if (!users.TryGetValue(mesh, out var l)) users[mesh] = l = new HashSet<Component>();
+            l.Add(part);
+        }
+
+        /// <summary>Whether a part besides <paramref name="except"/> still uses the mesh: stops at the first (those passed that moved on are forgotten).</summary>
+        static bool Shared(Mesh mesh, Object except)
+        {
+            if (mesh == null || !users.TryGetValue(mesh, out var l)) return false;
+            List<Component> gone = null;
+            bool any = false;
+            foreach (var c in l)
+            {
+                if (c == except) continue;
+                if (c != null && Uses(c, mesh)) { any = true; break; }
+                (gone ??= new List<Component>()).Add(c);
+            }
+            if (gone != null) foreach (var g in gone) l.Remove(g);
+            return any;
         }
 
         static bool Uses(Object o, Mesh mesh)
@@ -1811,7 +1942,7 @@ namespace BasicBuilder.EditorTools
         internal static int Users(Mesh mesh, Object except = null)
         {
             if (mesh == null || !users.TryGetValue(mesh, out var l)) return 0;
-            l.RemoveAll(c => c == null || !Uses(c, mesh));
+            l.RemoveWhere(c => c == null || !Uses(c, mesh));
             int n = 0;
             foreach (var c in l) if (c != except) n++;
             return n;

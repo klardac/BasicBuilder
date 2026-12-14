@@ -86,6 +86,116 @@ namespace BasicBuilder.Tests
             Assert.GreaterOrEqual(BuilderSystem.Checked - checkedBefore, 3);
         }
 
+        static Dictionary<Component, Vector3[]> AllVertices(IEnumerable<GameObject> roots)
+        {
+            var r = new Dictionary<Component, Vector3[]>();
+            foreach (var root in roots)
+                foreach (var t in BuilderSystem.PartTypes)
+                    foreach (var p in root.GetComponentsInChildren(t))
+                    {
+                        var mf = p.GetComponent<MeshFilter>();
+                        if (mf != null && mf.sharedMesh != null) r[p] = mf.sharedMesh.vertices;
+                    }
+            return r;
+        }
+
+        /// <summary>Random edits in a building of walls and floors and in one of rooms: after each, what the editor built is what rebuilding everything gives.</summary>
+        [UnityTest]
+        public IEnumerator RandomEdits_BuildWhatAFullRebuildBuilds()
+        {
+            var walls = LevelOps.CreateBuilding("Partial Walls", new Vector3(0f, 0f, 80f));
+            var rooms = LevelOps.CreateBuilding("Partial Rooms", new Vector3(40f, 0f, 80f));
+            try
+            {
+                var ground = walls.GetLevels()[0].transform;
+                var upper = LevelOps.AddLevel(walls, true).transform;
+                var w = new List<BuilderWall>
+                {
+                    PartOps.CreateWall(new[] { P(0, 0), P(8, 0) }, false, ground, 0.2f),
+                    PartOps.CreateWall(new[] { P(8, 0), P(8, 6) }, false, ground, 0.2f),
+                    PartOps.CreateWall(new[] { P(8, 6), P(0, 6) }, false, ground, 0.2f),
+                    PartOps.CreateWall(new[] { P(0, 6), P(0, 0) }, false, ground, 0.2f),
+                    PartOps.CreateWall(new[] { P(20, 0), P(24, 0), P(24, 4), P(20, 4) }, true, ground, 0.2f),
+                };
+                PartOps.CreateFloor(new[] { P(-0.1f, -0.1f), P(8.1f, -0.1f), P(8.1f, 6.1f), P(-0.1f, 6.1f) }, upper);
+                PartOps.CreateFloor(new[] { P(19.9f, -0.1f), P(24.1f, -0.1f), P(24.1f, 4.1f), P(19.9f, 4.1f) }, upper);
+                var level = rooms.GetLevels()[0].transform;
+                var r = new List<BuilderRoom>();
+                for (int i = 0; i < 4; i++) r.Add(RoomLayout.Create(level, new Vector3(i * 4.2f, 0f, 0f), Quaternion.identity, 4f, 3f, 0.2f, true));
+                r.Add(RoomLayout.Create(level, new Vector3(30f, 0f, 0f), Quaternion.identity, 4f, 3f, 0.2f, true));
+                BuilderSystem.RefreshAll(true);
+                for (int i = 0; i < 3; i++) yield return null;
+
+                var random = new System.Random(7);
+                for (int step = 0; step < 12; step++)
+                {
+                    string what;
+                    switch (step % 4)
+                    {
+                        case 0:
+                        {
+                            var x = w[random.Next(w.Count)];
+                            what = "thickness of " + x.name;
+                            var so = new SerializedObject(x);
+                            so.FindProperty("thickness").floatValue = 0.15f + (float)random.NextDouble() * 0.3f;
+                            so.ApplyModifiedProperties();
+                            break;
+                        }
+                        case 1:
+                        {
+                            var x = w[random.Next(w.Count)];
+                            what = "a point of " + x.name;
+                            Undo.RecordObject(x, "Move Point");
+                            x.points[0] = new PlanPoint(x.points[0].position + new Vector2((float)random.NextDouble() - 0.5f, (float)random.NextDouble() - 0.5f));
+                            break;
+                        }
+                        case 2:
+                        {
+                            var x = r[random.Next(r.Count)];
+                            what = "width of " + x.name;
+                            var so = new SerializedObject(x);
+                            so.FindProperty("width").floatValue = 3f + (float)random.NextDouble() * 2f;
+                            so.ApplyModifiedProperties();
+                            break;
+                        }
+                        default:
+                        {
+                            var x = r[random.Next(r.Count)];
+                            what = "place of " + x.name;
+                            Undo.RecordObject(x.transform, "Move Room");
+                            x.transform.localPosition += new Vector3((float)random.NextDouble() - 0.5f, 0f, 0f);
+                            break;
+                        }
+                    }
+                    for (int i = 0; i < 6; i++) yield return null;
+                    var editor = AllVertices(new[] { walls.gameObject, rooms.gameObject });
+                    BuilderSystem.RefreshAll(true);
+                    var full = AllVertices(new[] { walls.gameObject, rooms.gameObject });
+                    foreach (var kv in full)
+                    {
+                        Assert.IsTrue(editor.ContainsKey(kv.Key), $"step {step} ({what}): {kv.Key.name} was built");
+                        CollectionAssert.AreEqual(kv.Value, editor[kv.Key], $"step {step} ({what}): {kv.Key.name} under {kv.Key.transform.parent.name}");
+                    }
+                    for (int i = 0; i < 3; i++) yield return null;
+                }
+
+                // a wall away from the rest: only it and what is near it is looked at
+                int checkedBefore = BuilderSystem.Checked;
+                var lone = w[4];
+                var lso = new SerializedObject(lone);
+                lso.FindProperty("thickness").floatValue = 0.33f;
+                lso.ApplyModifiedProperties();
+                for (int i = 0; i < 6; i++) yield return null;
+                int total = AllVertices(new[] { walls.gameObject }).Count;
+                Assert.Less(BuilderSystem.Checked - checkedBefore, total, "not every part of the building is looked at; all because: " + BuilderSystem.Why);
+            }
+            finally
+            {
+                Object.DestroyImmediate(walls.gameObject);
+                Object.DestroyImmediate(rooms.gameObject);
+            }
+        }
+
         [UnityTest]
         public IEnumerator AnUndo_RebuildsOnlyTheBuildingItChanged()
         {

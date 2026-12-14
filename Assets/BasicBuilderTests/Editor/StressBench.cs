@@ -88,8 +88,10 @@ namespace BasicBuilder.Tests
                 ($"{houses} houses", "houses", () => Neighbourhood(houses, notes)),
                 ($"{houses} houses, one level", "onelevel", () => new List<GameObject> { OneLevel(houses) }),
             };
+            string only = Environment.GetEnvironmentVariable("BB_STRESS_ONLY");
             foreach (var (title, name, build) in scenes)
             {
+                if (!string.IsNullOrEmpty(only) && !only.Split(',').Contains(name)) continue;
                 var values = new List<(string, string)>();
                 rows.Add((title, values));
                 var steps = Measure(name, build, values, notes);
@@ -264,6 +266,29 @@ namespace BasicBuilder.Tests
             }
             foreach (var kv in byKind.OrderByDescending(kv => kv.Value).Take(4))
                 v.Add(($"  of it: {kv.Key} ({parts.Count(p => p.GetType().Name.Replace("Builder", "") == kv.Key)})", F(kv.Value)));
+            // a floor's checks: the walls along its edges, and its holes (cutters, stairwells)
+            var floors = parts.OfType<BuilderFloor>().ToList();
+            if (floors.Count > 0)
+            {
+                bool w2 = WallJoins.BeginPass(), c2 = BooleanOps.BeginPass(), e2 = FloorEdges.BeginPass();
+                try
+                {
+                    var mats = new List<Material>();
+                    var fields = new List<(Object, string)>();
+                    var sw = Stopwatch.StartNew();
+                    foreach (var f in floors) FloorEdges.Slots(f, f.topOffset - BuilderSystem.FloorThickness(f), mats, fields);
+                    v.Add(("    floors: walls along their edges", F(sw.Elapsed.TotalMilliseconds)));
+                    sw.Restart();
+                    foreach (var f in floors) FloorHoles.Collect(f, BuilderSystem.FloorThickness(f));
+                    v.Add(("    floors: their holes", F(sw.Elapsed.TotalMilliseconds)));
+                }
+                finally
+                {
+                    if (w2) WallJoins.EndPass();
+                    if (c2) BooleanOps.EndPass();
+                    if (e2) FloorEdges.EndPass();
+                }
+            }
             yield return null;
             v.Add(("Rebuild everything", F(Ms(() => BuilderSystem.RefreshAll(true)))));
             yield return null;
@@ -284,6 +309,27 @@ namespace BasicBuilder.Tests
             foreach (var t in BuilderSystem.PartTypes) own.AddRange(wall.GetComponentsInChildren(t, true));
             void Alone() { wall.thickness = wall.thickness > 0.22f ? 0.2f : 0.25f; BuilderSystem.Refresh(own, false); }
             v.Add(($"  of it: the wall alone ({own.Count} parts)", F(Ms(Alone, 5))));
+            // the wall's own mesh, then the models in it, each timed on its own
+            var models = own.Where(p => p != wall).ToList();
+            double wallMs = 0, modelMs = 0;
+            for (int i = 0; i < 5; i++)
+            {
+                wall.thickness = wall.thickness > 0.22f ? 0.2f : 0.25f;
+                var sw = Stopwatch.StartNew();
+                BuilderSystem.Refresh(new List<Component> { wall }, false);
+                wallMs += sw.Elapsed.TotalMilliseconds;
+                sw.Restart();
+                BuilderSystem.Refresh(models, false);
+                modelMs += sw.Elapsed.TotalMilliseconds;
+            }
+            v.Add(("    the wall's mesh", F(wallMs / 5)));
+            v.Add(($"    the {models.Count} parts in it", F(modelMs / 5)));
+            // a room's rooms laid out again (what a held room wall waits for)
+            if (wall.GetComponentInParent<BuilderRoom>() != null)
+            {
+                v.Add(("    rooms looked at, none changed", F(Ms(RoomLayout.UpdateAll, 5))));
+                v.Add(("    its rooms laid out", F(Ms(() => { wall.thickness = wall.thickness > 0.22f ? 0.2f : 0.25f; EditorUtility.SetDirty(wall); RoomLayout.UpdateAll(); }, 5))));
+            }
             // let go: the editor rebuilds what the selection touches
             v.Add(("  then released", F(Ms(() => BuilderSystem.RefreshChanged(new Object[] { wall })))));
             Selection.activeObject = null;
@@ -328,6 +374,7 @@ namespace BasicBuilder.Tests
             string path = $"{Folder}/{name}.unity";
             v.Add(("Save scene", F(Ms(() => EditorSceneManager.SaveScene(scene, path)))));
             v.Add(("Scene file", $"{new FileInfo(path).Length / 1048576.0:N1} MB"));
+            notes.AppendLine($"- {name}: the scene file by what is in it: {FileShare(path)}.");
             yield return null;
             v.Add(("Open scene", F(Ms(() => EditorSceneManager.OpenScene(path, OpenSceneMode.Single)))));
             v.Add(("First refresh after opening", F(Ms(() => BuilderSystem.RefreshAll()))));
@@ -403,6 +450,40 @@ namespace BasicBuilder.Tests
             finally { SceneView.duringSceneGui -= Count; }
             result.Add(frames / sw.Elapsed.TotalSeconds);
             result.Add(longest);
+        }
+
+        /// <summary>A saved scene's bytes by kind of object (scripts by name), the largest first.</summary>
+        static string FileShare(string path)
+        {
+            var bytes = new Dictionary<string, long>();
+            var count = new Dictionary<string, int>();
+            string kind = null;
+            long size = 0;
+            void Close()
+            {
+                if (kind == null) return;
+                bytes[kind] = (bytes.TryGetValue(kind, out long b) ? b : 0) + size;
+                count[kind] = (count.TryGetValue(kind, out int n) ? n : 0) + 1;
+            }
+            foreach (var line in File.ReadLines(path))
+            {
+                if (line.StartsWith("--- !u!"))
+                {
+                    Close();
+                    kind = null;
+                    size = 0;
+                }
+                else if (kind == null && line.Length > 0 && !line.StartsWith(" ")) kind = line.TrimEnd(':');
+                else if (kind == "MonoBehaviour" && line.StartsWith("  m_Script: ") && line.Contains("guid: "))
+                {
+                    string guid = line.Substring(line.IndexOf("guid: ") + 6, 32);
+                    kind = "MonoBehaviour " + Path.GetFileNameWithoutExtension(AssetDatabase.GUIDToAssetPath(guid));
+                }
+                size += line.Length + 1;
+            }
+            Close();
+            return string.Join(", ", bytes.OrderByDescending(kv => kv.Value).Take(8)
+                .Select(kv => $"{kv.Key} {kv.Value / 1048576.0:N1} MB ({count[kv.Key]:N0})"));
         }
 
         /// <summary>How long a part's inspector takes to draw (a layout and a repaint pass), in a window of its own.</summary>

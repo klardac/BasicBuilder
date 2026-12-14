@@ -38,21 +38,33 @@ namespace BasicBuilder.EditorTools
         // were last laid out: a parent whose rooms have not changed since is not laid out again
         static readonly Dictionary<int, long> laidOut = new Dictionary<int, long>();
 
+        // each room as it was when last laid out: its own fingerprint and where it reached
+        static readonly Dictionary<int, (long print, Rect reach)> roomSeen = new Dictionary<int, (long, Rect)>();
+        static readonly Dictionary<int, int> roomCount = new Dictionary<int, int>();
+
+        /// <summary>A room's place, size and everything under it (their change counts).</summary>
+        static long RoomPrint(BuilderRoom r)
+        {
+            unchecked
+            {
+                var t = r.transform;
+                long h = Ids.Of(r);
+                void Add(long v) => h = h * 1000003L + v;
+                Add(t.position.GetHashCode());
+                Add(t.rotation.GetHashCode());
+                Add(t.lossyScale.GetHashCode());
+                foreach (var c in r.GetComponentsInChildren<Component>(true)) if (c != null) Add(EditorUtility.GetDirtyCount(c));
+                return h;
+            }
+        }
+
         static long Fingerprint(Transform parent, List<BuilderRoom> rooms)
         {
             unchecked
             {
                 long h = rooms.Count;
                 void Add(long v) => h = h * 1000003L + v;
-                foreach (var r in rooms)
-                {
-                    var t = r.transform;
-                    Add(Ids.Of(r));
-                    Add(t.position.GetHashCode());
-                    Add(t.rotation.GetHashCode());
-                    Add(t.lossyScale.GetHashCode());
-                    foreach (var c in r.GetComponentsInChildren<Component>(true)) if (c != null) Add(EditorUtility.GetDirtyCount(c));
-                }
+                foreach (var r in rooms) Add(RoomPrint(r));
                 // the rooms above shape the lean-tos
                 var level = parent != null ? parent.GetComponent<BuildingLevel>() : null;
                 var levels = level != null && level.Building != null ? level.Building.GetLevels() : null;
@@ -68,13 +80,46 @@ namespace BasicBuilder.EditorTools
             }
         }
 
-        /// <summary>Lays out a parent's rooms unless nothing about them changed since the last time (always after an undo).</summary>
+        /// <summary>
+        /// Lays out a parent's rooms unless nothing about them changed since the last time (always after an undo): only the
+        /// rooms that changed and those near where they were or are, when that can be told; else all of them.
+        /// </summary>
         static void LayOut(Transform parent, bool always)
         {
             int key = parent != null ? Ids.Of(parent) : 0;
-            if (!always && laidOut.TryGetValue(key, out long was) && was == Fingerprint(parent, Rooms(parent))) return;
-            Update(parent);
-            laidOut[key] = Fingerprint(parent, Rooms(parent));
+            var rooms = Rooms(parent);
+            if (!always && laidOut.TryGetValue(key, out long was) && was == Fingerprint(parent, rooms)) return;
+            HashSet<BuilderRoom> only = null;
+            // a room gone (or come by an undo): all of them
+            if (!always && laidOut.ContainsKey(key) && roomCount.TryGetValue(key, out int count) && count == rooms.Count)
+            {
+                // the rooms that changed, where they were and where they are now
+                var around = new List<Rect>();
+                bool unknown = false;
+                foreach (var r in rooms)
+                {
+                    if (!roomSeen.TryGetValue(Ids.Of(r), out var seenAs)) { around.Add(Reach(r)); continue; } // new
+                    if (seenAs.print == RoomPrint(r)) continue;
+                    around.Add(seenAs.reach);
+                    around.Add(Reach(r));
+                }
+                // nothing of their own changed (a room gone, the rooms above): all of them
+                if (around.Count == 0) unknown = true;
+                if (!unknown)
+                {
+                    only = new HashSet<BuilderRoom>();
+                    foreach (var r in rooms)
+                    {
+                        var reach = Reach(r);
+                        foreach (var a in around) if (a.Overlaps(reach)) { only.Add(r); break; }
+                    }
+                }
+            }
+            Update(parent, only);
+            foreach (var r in only ?? (IEnumerable<BuilderRoom>)rooms) roomSeen[Ids.Of(r)] = (RoomPrint(r), Reach(r));
+            var now = Rooms(parent);
+            laidOut[key] = Fingerprint(parent, now);
+            roomCount[key] = now.Count;
         }
 
         /// <summary>A room's plan bounds in the world, widened by its walls: two rooms whose bounds do not meet do not touch.</summary>
@@ -164,14 +209,30 @@ namespace BasicBuilder.EditorTools
         /// <summary>Every room in the open scenes (or prefab), before the parts are built.</summary>
         static readonly Unity.Profiling.ProfilerMarker marker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Rooms");
 
-        public static void UpdateAll()
+        public static void UpdateAll() => UpdateRooms(StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderRoom>());
+
+        /// <summary>The rooms in these objects, or that these objects are in (and the other rooms beside them).</summary>
+        public static void UpdateIn(IEnumerable<GameObject> scopes)
+        {
+            var rooms = new HashSet<BuilderRoom>();
+            foreach (var s in scopes)
+            {
+                if (s == null) continue;
+                rooms.UnionWith(s.GetComponentsInChildren<BuilderRoom>());
+                var up = s.GetComponentInParent<BuilderRoom>();
+                if (up != null) rooms.Add(up);
+            }
+            if (rooms.Count > 0) UpdateRooms(rooms);
+        }
+
+        static void UpdateRooms(IEnumerable<BuilderRoom> rooms)
         {
             using var _ = marker.Auto();
             bool wasUndo = undoing;
             undoing = false;
             var parents = new HashSet<Transform>();
             bool top = false;
-            foreach (var r in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderRoom>())
+            foreach (var r in rooms)
             {
                 if (!r.isActiveAndEnabled) continue;
                 var t = r.transform;
@@ -195,22 +256,42 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The rooms under one parent: their walls, floors and roofs.</summary>
-        public static void Update(Transform parent)
+        public static void Update(Transform parent) => Update(parent, null);
+
+        /// <summary>
+        /// The rooms under one parent, or only <paramref name="only"/> of them (null: all): their walls and floors, the roofs of
+        /// every roof group they are in, their lean-tos.
+        /// </summary>
+        static void Update(Transform parent, HashSet<BuilderRoom> only)
         {
             var rooms = Rooms(parent);
             // each room looks only at the rooms near it (in their order)
             var reach = new Dictionary<BuilderRoom, Rect>();
-            foreach (var r in rooms) reach[r] = Reach(r);
+            var index = new Dictionary<BuilderRoom, int>();
+            for (int i = 0; i < rooms.Count; i++) { reach[rooms[i]] = Reach(rooms[i]); index[rooms[i]] = i; }
             bool Near(BuilderRoom a, BuilderRoom b) => reach[a].Overlaps(reach[b]);
             for (int i = 0; i < rooms.Count; i++)
             {
+                if (only != null && !only.Contains(rooms[i])) continue;
                 var near = rooms.Where(o => Near(rooms[i], o)).ToList();
-                var older = near.Where(o => rooms.IndexOf(o) < i).ToList();
+                var older = near.Where(o => index[o] < i).ToList();
                 Walls(rooms[i], older, near);
                 Floors(rooms[i], older);
             }
-            Roofs(rooms, Near);
-            foreach (var r in rooms) LeanTos(r);
+            if (only == null) Roofs(rooms, Near);
+            else
+            {
+                // every room a roof of theirs may reach through rooms that touch, in their order
+                var group = new HashSet<BuilderRoom>(only);
+                var todo = new Queue<BuilderRoom>(only);
+                while (todo.Count > 0)
+                {
+                    var r = todo.Dequeue();
+                    foreach (var o in rooms) if (!group.Contains(o) && Near(r, o)) { group.Add(o); todo.Enqueue(o); }
+                }
+                Roofs(rooms.Where(group.Contains).ToList(), Near);
+            }
+            foreach (var r in rooms) if (only == null || only.Contains(r)) LeanTos(r);
         }
 
         /// <summary>Half the room's size at its walls' centre line.</summary>
