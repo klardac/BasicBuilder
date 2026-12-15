@@ -9,9 +9,11 @@ using System.Text;
 using BasicBuilder.EditorTools;
 using UnityEditor;
 using UnityEditor.SceneManagement;
+using UnityEditor.Profiling;
 using UnityEditorInternal;
 using UnityEngine;
 using UnityEngine.Profiling;
+using UnityEngine.SceneManagement;
 using Debug = UnityEngine.Debug;
 using Object = UnityEngine.Object;
 
@@ -34,6 +36,9 @@ namespace BasicBuilder.Tests
         static bool windowed;
         static IEnumerator running;
         static int houses;
+        // BB_STRESS_DEEP=1 (start Unity with -deepprofiling): the Profiler records only the build and the bake of each scene,
+        // each saved to Logs/stress_deep_{houses}_{scene}_{step}.data; Dump() sums those by function
+        static readonly bool deep = Environment.GetEnvironmentVariable("BB_STRESS_DEEP") == "1";
         static string Name => $"Logs/stress_{(windowed ? "window" : "batch")}_{houses}";
 
         public static void Run()
@@ -47,7 +52,12 @@ namespace BasicBuilder.Tests
                 return;
             }
             // BB_STRESS_PROFILE=0: no Profiler (it keeps every frame in memory, too much for a big run)
-            if (Environment.GetEnvironmentVariable("BB_STRESS_PROFILE") != "0")
+            if (deep)
+            {
+                ProfilerDriver.profileEditor = true;
+                Debug.Log("[Stress] deep profiling: " + ProfilerDriver.deepProfiling);
+            }
+            else if (Environment.GetEnvironmentVariable("BB_STRESS_PROFILE") != "0")
             {
                 ProfilerDriver.ClearAllFrames();
                 ProfilerDriver.profileEditor = true;
@@ -130,6 +140,55 @@ namespace BasicBuilder.Tests
             Directory.CreateDirectory("Logs");
             File.WriteAllText(Name + ".md", md.ToString());
             Debug.Log("[Stress]\n" + md);
+        }
+
+        // the Profiler takes its frames in a while after them (a big one longer): wait for a few after the step, ten minutes at most
+        static bool DeepPending(Stopwatch wait) => ProfilerDriver.lastFrameIndex - ProfilerDriver.firstFrameIndex < 4 && wait.Elapsed.TotalMinutes < 10;
+
+        static void SaveDeep(string scene, string step)
+        {
+            ProfilerDriver.enabled = false;
+            ProfilerDriver.SaveProfile($"Logs/stress_deep_{houses}_{scene}_{step}.data");
+            ProfilerDriver.ClearAllFrames();
+        }
+
+        /// <summary>
+        /// -executeMethod BasicBuilder.Tests.StressBench.Dump with BB_PROFILE_FILES (paths split by ';'): each profile summed
+        /// by function over all its frames, to the same path with .csv (total ms counted once a stack, self ms, calls).
+        /// </summary>
+        public static void Dump()
+        {
+            foreach (var path in Environment.GetEnvironmentVariable("BB_PROFILE_FILES").Split(';'))
+            {
+                if (!ProfilerDriver.LoadProfile(path, false)) { Debug.LogError("[Stress] cannot load " + path); continue; }
+                var sums = new Dictionary<string, (double total, double self, double calls)>();
+                for (int f = ProfilerDriver.firstFrameIndex; f >= 0 && f <= ProfilerDriver.lastFrameIndex; f++)
+                    using (var view = ProfilerDriver.GetHierarchyFrameDataView(f, 0, HierarchyFrameDataView.ViewModes.MergeSamplesWithTheSameName, HierarchyFrameDataView.columnTotalTime, false))
+                        if (view.valid) Sum(view, view.GetRootItemID(), new HashSet<string>(), sums);
+                var csv = new StringBuilder("function;total ms;self ms;calls\n");
+                foreach (var kv in sums.OrderByDescending(kv => kv.Value.total))
+                    csv.Append($"{kv.Key.Replace(';', ',')};{kv.Value.total:F1};{kv.Value.self:F1};{kv.Value.calls:F0}\n");
+                File.WriteAllText(Path.ChangeExtension(path, ".csv"), csv.ToString());
+                Debug.Log($"[Stress] {path}: {ProfilerDriver.lastFrameIndex - ProfilerDriver.firstFrameIndex + 1} frames, {sums.Count} functions");
+            }
+        }
+
+        // a function inside itself (recursion) counts its total once, at the outermost call
+        static void Sum(HierarchyFrameDataView view, int id, HashSet<string> open, Dictionary<string, (double total, double self, double calls)> sums)
+        {
+            var kids = new List<int>();
+            view.GetItemChildren(id, kids);
+            foreach (int k in kids)
+            {
+                string n = view.GetItemName(k);
+                bool outer = open.Add(n);
+                sums.TryGetValue(n, out var s);
+                sums[n] = (s.total + (outer ? view.GetItemColumnDataAsDouble(k, HierarchyFrameDataView.columnTotalTime) : 0),
+                           s.self + view.GetItemColumnDataAsDouble(k, HierarchyFrameDataView.columnSelfTime),
+                           s.calls + view.GetItemColumnDataAsDouble(k, HierarchyFrameDataView.columnCalls));
+                Sum(view, k, open, sums);
+                if (outer) open.Remove(n);
+            }
         }
 
         static List<GameObject> Neighbourhood(int houses, StringBuilder notes)
@@ -229,17 +288,15 @@ namespace BasicBuilder.Tests
             GC.Collect();
             long mem0 = Profiler.GetTotalAllocatedMemoryLong();
             List<GameObject> roots = null;
+            if (deep) { ProfilerDriver.ClearAllFrames(); ProfilerDriver.enabled = true; yield return null; }
             v.Add(("Build", F(Ms(() => roots = build()))));
             BuilderSystem.RefreshAll();
             yield return null;
+            if (deep) { var wait = Stopwatch.StartNew(); while (DeepPending(wait)) yield return null; SaveDeep(name, "build"); }
             var parts = BakeOps.Collect(roots.ToArray());
             var counts = MeshStats.Of(parts, out int objects);
             v.Add(("Parts", $"{parts.Count:N0}"));
-            v.Add(("Triangles", $"{counts.tris:N0}"));
-            long meshBytes = parts.Select(p => p.GetComponent<MeshFilter>()).Where(f => f != null && f.sharedMesh != null)
-                .Select(f => f.sharedMesh).Distinct().Sum(m => Profiler.GetRuntimeMemorySizeLong(m));
-            v.Add(("Meshes (shared ones once)", $"{parts.Select(p => p.GetComponent<MeshFilter>()).Where(f => f != null && f.sharedMesh != null).Select(f => f.sharedMesh).Distinct().Count():N0}"));
-            v.Add(("Mesh memory", $"{meshBytes / 1048576.0:N1} MB"));
+            AddMeshes(v, "", roots);
             v.Add((ProfilerDriver.enabled ? "Memory allocated (Profiler on)" : "Memory allocated", $"{(Profiler.GetTotalAllocatedMemoryLong() - mem0) / 1048576.0:N0} MB"));
 
             v.Add(("Refresh, nothing changed", F(Ms(() => BuilderSystem.RefreshAll(), 5))));
@@ -382,20 +439,57 @@ namespace BasicBuilder.Tests
 
             var buildings = Object.FindObjectsByType<Building>(FindObjectsSortMode.None).Select(b => b.gameObject).ToArray();
             BakeReport report = default;
-            v.Add(("Bake (separate)", F(Ms(() => report = BakeOps.Bake(buildings, new BakeOptions())))));
-            v.Add(("  meshes shared", $"{report.sharedMeshes:N0}"));
+            if (deep) { ProfilerDriver.ClearAllFrames(); ProfilerDriver.enabled = true; yield return null; }
+            // from here on, the baked scene (rows starting "Baked:", the bake's own first)
+            v.Add(("Baked: bake time", F(Ms(() => report = BakeOps.Bake(buildings, new BakeOptions())))));
+            if (deep) { var wait = Stopwatch.StartNew(); while (DeepPending(wait)) yield return null; SaveDeep(name, "bake"); yield break; }
+            v.Add(("Baked: meshes shared by the bake", $"{report.sharedMeshes:N0}"));
+            AddMeshes(v, "Baked: ", buildings);
+            v.Add(("Baked: refresh, nothing changed", F(Ms(() => BuilderSystem.RefreshAll(), 5))));
+            yield return null;
+            string bakedPath = $"{Folder}/{name}_baked.unity";
+            v.Add(("Baked: save scene", F(Ms(() => EditorSceneManager.SaveScene(SceneManager.GetActiveScene(), bakedPath)))));
+            v.Add(("Baked: scene file", $"{new FileInfo(bakedPath).Length / 1048576.0:N1} MB"));
+            yield return null;
+            v.Add(("Baked: open scene", F(Ms(() => EditorSceneManager.OpenScene(bakedPath, OpenSceneMode.Single)))));
+            v.Add(("Baked: first refresh after opening", F(Ms(() => BuilderSystem.RefreshAll()))));
+            yield return null;
             if (windowed)
             {
-                yield return null;
-                var view = Look(buildings.ToList());
-                v.Add(("Scene View frame, baked (CPU)", F(Ms(() => Paint(view), 30))));
+                var view = Look(SceneManager.GetActiveScene().GetRootGameObjects().ToList());
+                v.Add(("Baked: Scene View frame (CPU)", F(Ms(() => Paint(view), 30))));
                 var fps = new List<double>();
                 var count = Fps(view, fps);
                 while (count.MoveNext()) yield return null;
-                v.Add(("Scene View FPS, baked", $"{fps[0]:N0}"));
-                v.Add(("  longest frame, baked", F(fps[1])));
+                v.Add(("Baked: Scene View FPS", $"{fps[0]:N0}"));
+                v.Add(("Baked:   longest frame", F(fps[1])));
             }
             notes.AppendLine($"- {name}: {objects:N0} objects with a mesh, {counts}.");
+        }
+
+        /// <summary>Every object with a mesh under the roots: how many, their triangles, the meshes (shared ones once) and their memory.</summary>
+        static void AddMeshes(List<(string, string)> v, string prefix, IEnumerable<GameObject> roots)
+        {
+            int objects = 0;
+            long tris = 0;
+            var meshes = new HashSet<Mesh>();
+            foreach (var r in roots)
+            {
+                if (r == null) continue;
+                foreach (var mf in r.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var m = mf.sharedMesh;
+                    if (m == null) continue;
+                    objects++;
+                    for (int s = 0; s < m.subMeshCount; s++)
+                        if (m.GetTopology(s) == MeshTopology.Triangles) tris += m.GetIndexCount(s) / 3;
+                    meshes.Add(m);
+                }
+            }
+            v.Add((prefix + "Objects with a mesh", $"{objects:N0}"));
+            v.Add((prefix + "Triangles", $"{tris:N0}"));
+            v.Add((prefix + "Meshes (shared ones once)", $"{meshes.Count:N0}"));
+            v.Add((prefix + "Mesh memory", $"{meshes.Sum(m => Profiler.GetRuntimeMemorySizeLong(m)) / 1048576.0:N1} MB"));
         }
 
         // ------------------------------------------------------------------ with a window

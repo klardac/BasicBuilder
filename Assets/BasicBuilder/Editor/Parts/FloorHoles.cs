@@ -18,6 +18,28 @@ namespace BasicBuilder.EditorTools
             public BuilderBooleanCutter cutter;
         }
 
+        // while a refresh runs: each building's stairs, found once for all its floors (stairs do not come or go meanwhile)
+        static Dictionary<(Building, System.Type), Component[]> passStairs;
+
+        /// <summary>Starts keeping the stairs for a refresh; false when one is already running (that one ends it).</summary>
+        internal static bool BeginPass()
+        {
+            if (passStairs != null) return false;
+            passStairs = new Dictionary<(Building, System.Type), Component[]>();
+            return true;
+        }
+
+        internal static void EndPass() => passStairs = null;
+
+        /// <summary>The stairs of a kind in a building (null: in the open scenes or prefab), kept for the pass.</summary>
+        static T[] StairsIn<T>(Building building) where T : Component
+        {
+            if (passStairs != null && passStairs.TryGetValue((building, typeof(T)), out var kept)) return (T[])kept;
+            T[] found = building != null ? building.GetComponentsInChildren<T>() : StageUtility.GetCurrentStageHandle().FindComponentsOfType<T>();
+            if (passStairs != null) passStairs[(building, typeof(T))] = found;
+            return found;
+        }
+
         public static List<Hole> Collect(BuilderFloor f, float thickness) => Collect(f, thickness, out _, out _);
 
         /// <summary>
@@ -65,7 +87,7 @@ namespace BasicBuilder.EditorTools
         static void AddSpiralWells(BuilderFloor f, Building building, float floorTop, List<Hole> holes)
         {
             var ft = f.transform;
-            foreach (var st in (building != null ? building.GetComponentsInChildren<BuilderSpiralStairs>() : StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderSpiralStairs>()))
+            foreach (var st in StairsIn<BuilderSpiralStairs>(building))
             {
                 if (!st.isActiveAndEnabled || building != null && st.GetComponentInParent<Building>() != building) continue;
                 var spec = BuilderSystem.Describe(st);
@@ -92,7 +114,7 @@ namespace BasicBuilder.EditorTools
             var ft = f.transform;
             var building = f.GetComponentInParent<Building>();
             float floorTop = ft.TransformPoint(new Vector3(0f, f.topOffset, 0f)).y;
-            foreach (var st in (building != null ? building.GetComponentsInChildren<BuilderStairs>() : StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderStairs>()))
+            foreach (var st in StairsIn<BuilderStairs>(building))
             {
                 if (!st.isActiveAndEnabled || building != null && st.GetComponentInParent<Building>() != building) continue;
                 var spec = BuilderSystem.Describe(st);

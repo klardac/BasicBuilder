@@ -339,7 +339,7 @@ namespace BasicBuilder.EditorTools
             ArrayOps.UpdateAll();
             if (seeds.Count == 0) return;
             bool any = false;
-            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass();
+            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass(), stairs = FloorHoles.BeginPass();
             try
             {
                 var around = new List<Bounds>();
@@ -377,6 +377,7 @@ namespace BasicBuilder.EditorTools
                 if (walls) WallJoins.EndPass();
                 if (cutters) BooleanOps.EndPass();
                 if (edges) FloorEdges.EndPass();
+                if (stairs) FloorHoles.EndPass();
             }
             topKey = TopKey();
             if (any) SceneView.RepaintAll();
@@ -556,7 +557,7 @@ namespace BasicBuilder.EditorTools
         public static bool Refresh(List<Component> parts, bool force)
         {
             Checked += parts.Count;
-            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass();
+            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass(), stairs = FloorHoles.BeginPass();
             try
             {
                 bool any = false;
@@ -568,6 +569,7 @@ namespace BasicBuilder.EditorTools
                 if (walls) WallJoins.EndPass();
                 if (cutters) BooleanOps.EndPass();
                 if (edges) FloorEdges.EndPass();
+                if (stairs) FloorHoles.EndPass();
             }
         }
 

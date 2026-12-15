@@ -324,13 +324,27 @@ namespace BasicBuilder.EditorTools
             tooltip = "The active level: new parts go there.";
             clicked += ShowMenu;
             EditorApplication.update += Refresh;
-            RegisterCallback<UnityEngine.UIElements.DetachFromPanelEvent>(_ => EditorApplication.update -= Refresh);
+            Selection.selectionChanged += Stale;
+            EditorApplication.hierarchyChanged += Stale;
+            RegisterCallback<UnityEngine.UIElements.DetachFromPanelEvent>(_ =>
+            {
+                EditorApplication.update -= Refresh;
+                Selection.selectionChanged -= Stale;
+                EditorApplication.hierarchyChanged -= Stale;
+            });
             Refresh();
         }
 
+        // the building is looked for again only when the selection or the scene changes: looking every frame goes through every building
+        Building building;
+        bool stale = true;
+
+        void Stale() => stale = true;
+
         void Refresh()
         {
-            var b = LevelOps.FindBuilding();
+            if (stale) { building = LevelOps.FindBuilding(); stale = false; }
+            var b = building;
             string t = b == null ? "No building" : b.ActiveLevel != null ? b.ActiveLevel.name : b.name;
             if (text != t) text = t;
         }

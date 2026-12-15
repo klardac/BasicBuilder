@@ -145,8 +145,11 @@ namespace BasicBuilder.EditorTools
             r.depth = Mathf.Max(0.3f, depth);
             r.thickness = Mathf.Max(0.02f, thickness);
             r.roof = roof;
-            r.order = Rooms(parent).Select(o => o.order).DefaultIfEmpty(0).Max() + 1;
-            Update(parent);
+            var rooms = Rooms(parent);
+            r.order = rooms.Select(o => o.order).DefaultIfEmpty(0).Max() + 1;
+            // only the new room and the rooms near it: laying out every room for each new one grows with their count squared
+            var reach = Reach(r);
+            Update(parent, new HashSet<BuilderRoom>(rooms.Where(o => Reach(o).Overlaps(reach))));
             return r;
         }
 
@@ -269,16 +272,16 @@ namespace BasicBuilder.EditorTools
             var reach = new Dictionary<BuilderRoom, Rect>();
             var index = new Dictionary<BuilderRoom, int>();
             for (int i = 0; i < rooms.Count; i++) { reach[rooms[i]] = Reach(rooms[i]); index[rooms[i]] = i; }
-            bool Near(BuilderRoom a, BuilderRoom b) => reach[a].Overlaps(reach[b]);
+            var nearOf = Neighbours(rooms, reach);
             for (int i = 0; i < rooms.Count; i++)
             {
                 if (only != null && !only.Contains(rooms[i])) continue;
-                var near = rooms.Where(o => Near(rooms[i], o)).ToList();
+                var near = nearOf(rooms[i]);
                 var older = near.Where(o => index[o] < i).ToList();
                 Walls(rooms[i], older, near);
                 Floors(rooms[i], older);
             }
-            if (only == null) Roofs(rooms, Near);
+            if (only == null) Roofs(rooms, nearOf);
             else
             {
                 // every room a roof of theirs may reach through rooms that touch, in their order
@@ -287,11 +290,47 @@ namespace BasicBuilder.EditorTools
                 while (todo.Count > 0)
                 {
                     var r = todo.Dequeue();
-                    foreach (var o in rooms) if (!group.Contains(o) && Near(r, o)) { group.Add(o); todo.Enqueue(o); }
+                    foreach (var o in nearOf(r)) if (group.Add(o)) todo.Enqueue(o);
                 }
-                Roofs(rooms.Where(group.Contains).ToList(), Near);
+                Roofs(rooms.Where(group.Contains).ToList(), nearOf);
             }
             foreach (var r in rooms) if (only == null || only.Contains(r)) LeanTos(r);
+        }
+
+        /// <summary>
+        /// For a room, the rooms whose reach meets its own (itself too), in their order: looked up in a grid of cells as big as the
+        /// biggest reach, not by going through every room.
+        /// </summary>
+        static System.Func<BuilderRoom, List<BuilderRoom>> Neighbours(List<BuilderRoom> rooms, Dictionary<BuilderRoom, Rect> reach)
+        {
+            float cell = 1f;
+            foreach (var r in rooms) cell = Mathf.Max(cell, reach[r].width, reach[r].height);
+            var grid = new Dictionary<(int, int), List<int>>();
+            (int x0, int z0, int x1, int z1) Cells(Rect a) =>
+                (Mathf.FloorToInt(a.xMin / cell), Mathf.FloorToInt(a.yMin / cell), Mathf.FloorToInt(a.xMax / cell), Mathf.FloorToInt(a.yMax / cell));
+            for (int i = 0; i < rooms.Count; i++)
+            {
+                var c = Cells(reach[rooms[i]]);
+                for (int x = c.x0; x <= c.x1; x++)
+                    for (int z = c.z0; z <= c.z1; z++)
+                    {
+                        if (!grid.TryGetValue((x, z), out var list)) grid[(x, z)] = list = new List<int>();
+                        list.Add(i);
+                    }
+            }
+            return a =>
+            {
+                var mine = reach[a];
+                var c = Cells(mine);
+                var found = new HashSet<int>();
+                for (int x = c.x0; x <= c.x1; x++)
+                    for (int z = c.z0; z <= c.z1; z++)
+                        if (grid.TryGetValue((x, z), out var list))
+                            foreach (int i in list) if (mine.Overlaps(reach[rooms[i]])) found.Add(i);
+                var order = found.ToList();
+                order.Sort();
+                return order.ConvertAll(i => rooms[i]);
+            };
         }
 
         /// <summary>Half the room's size at its walls' centre line.</summary>
@@ -672,7 +711,7 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ roofs
 
-        static void Roofs(List<BuilderRoom> rooms, System.Func<BuilderRoom, BuilderRoom, bool> near)
+        static void Roofs(List<BuilderRoom> rooms, System.Func<BuilderRoom, List<BuilderRoom>> nearOf)
         {
             var roofs = new List<BuilderRoof>();
             foreach (var r in rooms)
@@ -683,10 +722,12 @@ namespace BasicBuilder.EditorTools
             // rooms with a roof that touch: one roof
             var group = with.Select((r, i) => i).ToArray();
             int Find(int i) => group[i] == i ? i : group[i] = Find(group[i]);
+            var at = new Dictionary<BuilderRoom, int>();
+            for (int i = 0; i < with.Count; i++) at[with[i]] = i;
             for (int i = 0; i < with.Count; i++)
-                for (int j = i + 1; j < with.Count; j++)
+                foreach (var o in nearOf(with[i]))
                 {
-                    if (!near(with[i], with[j])) continue;
+                    if (!at.TryGetValue(o, out int j) || j <= i) continue;
                     var hi = Half(with[i]) + Vector2.one * (with[i].thickness * 0.5f + Eps);
                     if (In(with[i], with[j], with[j].thickness * 0.5f, out var b) && b.x0 <= hi.x && b.x1 >= -hi.x && b.z0 <= hi.y && b.z1 >= -hi.y)
                         group[Find(j)] = Find(i);

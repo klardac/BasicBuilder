@@ -2,6 +2,15 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.31.0] - 2026-12-15
+
+### Changed
+- Adding a room lays out only that room and the rooms near it, not every room on the level.
+- Room layout finds each room's neighbours and roof groups through a grid, not by checking every pair of rooms.
+- Floor holes look up a building's stairs once per refresh, not once per floor.
+- The level dropdown in the scene overlay looks for the selected building only when the selection or hierarchy
+  changes, not on every editor frame.
+
 ## [2.30.0] - 2026-12-14
 
 ### Changed
