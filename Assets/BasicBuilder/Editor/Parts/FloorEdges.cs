@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using UnityEditor;
 using UnityEngine;
 
 namespace BasicBuilder.EditorTools
@@ -23,6 +24,15 @@ namespace BasicBuilder.EditorTools
         static Dictionary<BuilderWall, BuilderSystem.WallInfo> passDescribed;
         // and each level's walls with their plan bounds, found once for all its floors
         static Dictionary<BuildingLevel, List<(BuilderWall wall, Rect rect)>> passWalls;
+        // and each building's key (see KeyOf), worked out once for all its floors
+        static Dictionary<Building, long> passKeys;
+
+        // each floor's sides as last worked out: the building's key then, the slots it was given, the ones it added, the sides.
+        // A building whose parts, places and theme have not changed gives the same sides again, without describing its walls
+        static readonly Dictionary<int, (long key, Material[] given, Material[] mats, (Object, string)[] fields, Dictionary<int, Edge> edges)> kept =
+            new Dictionary<int, (long, Material[], Material[], (Object, string)[], Dictionary<int, Edge>)>();
+
+        static FloorEdges() => BuilderSettings.Changed += kept.Clear;
 
         /// <summary>Starts a refresh's wall descriptions; false when one is already running (that one ends it).</summary>
         internal static bool BeginPass()
@@ -30,6 +40,7 @@ namespace BasicBuilder.EditorTools
             if (passDescribed != null) return false;
             passDescribed = new Dictionary<BuilderWall, BuilderSystem.WallInfo>();
             passWalls = new Dictionary<BuildingLevel, List<(BuilderWall, Rect)>>();
+            passKeys = new Dictionary<Building, long>();
             return true;
         }
 
@@ -37,6 +48,32 @@ namespace BasicBuilder.EditorTools
         {
             passDescribed = null;
             passWalls = null;
+            passKeys = null;
+        }
+
+        /// <summary>
+        /// What a floor's sides are worked out from: every part of the building (its change count, its object's place and
+        /// whether it is on) and its theme's change count. Any edit, undo or move in the building changes it.
+        /// </summary>
+        static long KeyOf(Building b)
+        {
+            if (passKeys != null && passKeys.TryGetValue(b, out long k)) return k;
+            unchecked
+            {
+                k = b.theme != null ? EditorUtility.GetDirtyCount(b.theme) : 0;
+                k = k * 31 + b.transform.lossyScale.GetHashCode();
+                foreach (var c in b.GetComponentsInChildren<Component>(true))
+                {
+                    if (c == null) continue;
+                    k = k * 1000003L + c.GetInstanceID();
+                    k = k * 31 + EditorUtility.GetDirtyCount(c);
+                    if (c is Transform t)
+                        k = k * 31 + (t.localPosition.GetHashCode() ^ t.localRotation.GetHashCode() * 7 ^ t.localScale.GetHashCode() * 13 ^ (t.gameObject.activeSelf ? 1 : 0));
+                    else if (c is Behaviour be) k = k * 31 + (be.enabled ? 1 : 0);
+                }
+            }
+            if (passKeys != null) passKeys[b] = k;
+            return k;
         }
 
         /// <summary>A level's live walls with their plan bounds (widened by their thickness), kept for the pass.</summary>
@@ -70,6 +107,27 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>The material slots of each straight side of the floor's outline (adding the walls' materials to the list).</summary>
         public static Dictionary<int, Edge> Slots(BuilderFloor f, float bottom, List<Material> mats, List<(Object, string)> fields)
+        {
+            var level = f.GetComponentInParent<BuildingLevel>();
+            var building = level != null ? level.Building : null;
+            if (building == null || f.points.Count < 3) return new Dictionary<int, Edge>();
+            long key;
+            unchecked { key = KeyOf(building) * 31 + bottom.GetHashCode(); }
+            int id = Ids.Of(f);
+            if (kept.TryGetValue(id, out var k) && k.key == key && k.given.SequenceEqual(mats))
+            {
+                mats.AddRange(k.mats);
+                fields.AddRange(k.fields);
+                return k.edges;
+            }
+            var given = mats.ToArray();
+            int m0 = mats.Count, f0 = fields.Count;
+            var edges = Work(f, mats, fields);
+            kept[id] = (key, given, mats.Skip(m0).ToArray(), fields.Skip(f0).ToArray(), edges);
+            return edges;
+        }
+
+        static Dictionary<int, Edge> Work(BuilderFloor f, List<Material> mats, List<(Object, string)> fields)
         {
             var level = f.GetComponentInParent<BuildingLevel>();
             var building = level != null ? level.Building : null;

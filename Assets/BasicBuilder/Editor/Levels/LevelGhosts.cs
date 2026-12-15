@@ -9,17 +9,33 @@ namespace BasicBuilder.EditorTools
     {
         static readonly Color Line = new Color(0.6f, 0.75f, 1f, 0.35f);
 
+        // the ghost levels, found again only when the hierarchy, the stage or a level's ghost mark changes: not every repaint
+        static readonly System.Collections.Generic.List<BuildingLevel> ghosts = new System.Collections.Generic.List<BuildingLevel>();
+        static bool stale = true;
+
+        internal static void Stale() => stale = true;
+
         static LevelGhosts()
         {
             SceneView.duringSceneGui += Draw;
+            EditorApplication.hierarchyChanged += Stale;
+            UnityEditor.SceneManagement.PrefabStage.prefabStageOpened += _ => Stale();
+            UnityEditor.SceneManagement.PrefabStage.prefabStageClosing += _ => Stale();
         }
 
         static void Draw(SceneView view)
         {
             if (Event.current.type != EventType.Repaint) return;
-            foreach (var l in UnityEditor.SceneManagement.StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuildingLevel>())
+            if (stale)
             {
-                if (!LevelOps.IsGhost(l)) continue;
+                stale = false;
+                ghosts.Clear();
+                foreach (var g in UnityEditor.SceneManagement.StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuildingLevel>())
+                    if (LevelOps.IsGhost(g)) ghosts.Add(g);
+            }
+            foreach (var l in ghosts)
+            {
+                if (l == null) continue;
                 Handles.color = Line;
                 foreach (var w in l.GetComponentsInChildren<BuilderWall>())
                 {

@@ -40,7 +40,8 @@ namespace BasicBuilder.EditorTools
 
         // each room as it was when last laid out: its own fingerprint and where it reached
         static readonly Dictionary<int, (long print, Rect reach)> roomSeen = new Dictionary<int, (long, Rect)>();
-        static readonly Dictionary<int, int> roomCount = new Dictionary<int, int>();
+        // the rooms each parent had when last laid out: where a room gone since was is laid out again
+        static readonly Dictionary<int, HashSet<int>> roomIds = new Dictionary<int, HashSet<int>>();
 
         /// <summary>A room's place, size and everything under it (their change counts).</summary>
         static long RoomPrint(BuilderRoom r)
@@ -90,12 +91,20 @@ namespace BasicBuilder.EditorTools
             var rooms = Rooms(parent);
             if (!always && laidOut.TryGetValue(key, out long was) && was == Fingerprint(parent, rooms)) return;
             HashSet<BuilderRoom> only = null;
-            // a room gone (or come by an undo): all of them
-            if (!always && laidOut.ContainsKey(key) && roomCount.TryGetValue(key, out int count) && count == rooms.Count)
+            // after an undo: all of them
+            if (!always && laidOut.ContainsKey(key) && roomIds.TryGetValue(key, out var had))
             {
                 // the rooms that changed, where they were and where they are now
                 var around = new List<Rect>();
                 bool unknown = false;
+                var ids = new HashSet<int>(rooms.Select(Ids.Of));
+                // a room gone: where it was (not known: all of them)
+                foreach (int id in had)
+                    if (!ids.Contains(id))
+                    {
+                        if (roomSeen.TryGetValue(id, out var gone)) around.Add(gone.reach);
+                        else unknown = true;
+                    }
                 foreach (var r in rooms)
                 {
                     if (!roomSeen.TryGetValue(Ids.Of(r), out var seenAs)) { around.Add(Reach(r)); continue; } // new
@@ -103,7 +112,7 @@ namespace BasicBuilder.EditorTools
                     around.Add(seenAs.reach);
                     around.Add(Reach(r));
                 }
-                // nothing of their own changed (a room gone, the rooms above): all of them
+                // nothing of their own changed (the rooms above): all of them
                 if (around.Count == 0) unknown = true;
                 if (!unknown)
                 {
@@ -119,7 +128,7 @@ namespace BasicBuilder.EditorTools
             foreach (var r in only ?? (IEnumerable<BuilderRoom>)rooms) roomSeen[Ids.Of(r)] = (RoomPrint(r), Reach(r));
             var now = Rooms(parent);
             laidOut[key] = Fingerprint(parent, now);
-            roomCount[key] = now.Count;
+            roomIds[key] = new HashSet<int>(now.Select(Ids.Of));
         }
 
         /// <summary>A room's plan bounds in the world, widened by its walls: two rooms whose bounds do not meet do not touch.</summary>
@@ -148,9 +157,15 @@ namespace BasicBuilder.EditorTools
             var rooms = Rooms(parent);
             r.order = rooms.Select(o => o.order).DefaultIfEmpty(0).Max() + 1;
             // only the new room and the rooms near it: laying out every room for each new one grows with their count squared
-            var reach = Reach(r);
-            Update(parent, new HashSet<BuilderRoom>(rooms.Where(o => Reach(o).Overlaps(reach))));
+            UpdateNear(r);
             return r;
+        }
+
+        /// <summary>A room and the rooms near it under its parent: their walls, floors, roof groups and lean-tos.</summary>
+        static void UpdateNear(BuilderRoom r)
+        {
+            var reach = Reach(r);
+            Update(r.transform.parent, new HashSet<BuilderRoom>(Rooms(r.transform.parent).Where(o => Reach(o).Overlaps(reach))));
         }
 
         /// <summary>
@@ -184,15 +199,16 @@ namespace BasicBuilder.EditorTools
             if (wFrom != null && wTo != null) { EditorUtility.CopySerialized(wFrom, wTo); wTo.signature = ""; }
             var (fFrom, fTo) = (First<BuilderFloor>(r), First<BuilderFloor>(room));
             if (fFrom != null && fTo != null) { EditorUtility.CopySerialized(fFrom, fTo); fTo.signature = ""; }
-            Update(up.transform);
+            UpdateNear(room);
             if (keep != null)
             {
                 var newRoof = First<BuilderRoof>(room) ?? up.GetComponentsInChildren<BuilderRoof>().FirstOrDefault(x => x.transform.parent.GetComponent<BuilderRoom>() != null);
                 if (newRoof != null) { EditorUtility.CopySerialized(keep, newRoof); newRoof.signature = ""; }
                 Object.DestroyImmediate(keep.gameObject);
-                Update(up.transform);
+                UpdateNear(room);
             }
-            Update(level.transform);
+            // the room below loses its roof and gains lean-tos: it and the rooms near it
+            UpdateNear(r);
             BuilderSystem.MarkDirty(level, up);
             Undo.SetCurrentGroupName("Add Room Above");
             Undo.CollapseUndoOperations(group);

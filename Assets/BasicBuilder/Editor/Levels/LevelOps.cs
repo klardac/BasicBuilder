@@ -319,6 +319,7 @@ namespace BasicBuilder.EditorTools
         public static void SetGhost(BuildingLevel l, bool ghost)
         {
             SessionState.SetBool(GhostKey(l), ghost);
+            LevelGhosts.Stale();
             if (ghost) SceneVisibilityManager.instance.Hide(l.gameObject, true);
             SceneView.RepaintAll();
         }

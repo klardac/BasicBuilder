@@ -2,6 +2,15 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.32.0] - 2026-12-15
+
+### Changed
+- Taking a room away lays out only the rooms near where it was, not every room on the level.
+- Adding a room above lays out only it, the room under it and the rooms near them.
+- Ghost levels are looked for when the hierarchy or a level's ghost mark changes, not on every Scene View repaint.
+- A floor's edges on wall faces are worked out again only when something in its building changed: a refresh with nothing
+  changed no longer describes every wall for the floors.
+
 ## [2.31.0] - 2026-12-15
 
 ### Changed
