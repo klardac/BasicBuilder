@@ -48,6 +48,9 @@ namespace BasicBuilder.EditorTools
 
         static readonly Unity.Profiling.ProfilerMarker marker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Arrays");
 
+        // the arrays seen at the last look: one gone since leaves copies that go too, which only a look at everything finds
+        static readonly HashSet<BuilderArray> known = new HashSet<BuilderArray>();
+
         public static void UpdateAll()
         {
             using var _ = marker.Auto();
@@ -60,8 +63,36 @@ namespace BasicBuilder.EditorTools
                 Object.DestroyImmediate(c.gameObject);
                 if (scene.IsValid()) EditorSceneManager.MarkSceneDirty(scene);
             }
+            known.Clear();
             foreach (var a in stage.FindComponentsOfType<BuilderArray>())
+            {
+                known.Add(a);
                 if (a.isActiveAndEnabled) Update(a, copies.Where(c => c != null && c.source == a).OrderBy(c => c.index).ToList());
+            }
+        }
+
+        /// <summary>
+        /// The arrays in these objects (and those whose copies are in them): an edit elsewhere leaves the others as they are,
+        /// without a look through the whole scene. Everything when an array seen before is gone.
+        /// </summary>
+        public static void UpdateIn(IEnumerable<GameObject> roots)
+        {
+            if (known.Any(a => a == null)) { UpdateAll(); return; }
+            var arrays = new HashSet<BuilderArray>();
+            foreach (var r in roots)
+            {
+                if (r == null) continue;
+                arrays.UnionWith(r.GetComponentsInChildren<BuilderArray>(true));
+                foreach (var c in r.GetComponentsInChildren<BuilderArrayCopy>(true)) if (c.source != null) arrays.Add(c.source);
+            }
+            if (arrays.Count == 0) return;
+            using var _ = marker.Auto();
+            var copies = StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderArrayCopy>().ToList();
+            foreach (var a in arrays)
+            {
+                known.Add(a);
+                if (a.isActiveAndEnabled) Update(a, copies.Where(c => c != null && c.source == a).OrderBy(c => c.index).ToList());
+            }
         }
 
         static void Update(BuilderArray a, List<BuilderArrayCopy> have)

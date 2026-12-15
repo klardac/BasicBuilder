@@ -1,4 +1,4 @@
-# Basic Builder 2.32.0
+# Basic Builder 2.33.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -309,6 +309,10 @@ Each wall, floor, column and railing has its own **Collider**:
 - **Export:** `Export Selection As OBJ...` (with its `.mtl` and a folder of textures, quads kept as quads) and `As FBX...` (with Unity's FBX
   Exporter package).
 - **Small Parts Cast Shadows** in the settings: off makes the shadow pass cheaper.
+- **Insides Of Selected Buildings Only** in the settings (on by default): in the editor, what an exterior-only bake would
+  leave out (inside walls and their doors, inside stairs, railings, rugs) is drawn only for the selected buildings. With
+  3000 houses a Scene View frame takes about 104 ms instead of 178 ms. Only the drawing stops: colliders, saved scenes,
+  play mode and builds draw everything.
 
 ## Texel density and UVs
 

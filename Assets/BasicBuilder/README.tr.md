@@ -1,4 +1,4 @@
-# Basic Builder 2.32.0
+# Basic Builder 2.33.0
 
 *English: [README.md](README.md)*
 
@@ -176,6 +176,12 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   değiştirir. Pencere öncesi/sonrası üçgen ve collider sayısını gösterir.
 - **Generate LODs** (Bake penceresi, Separate, bütün bina): binaya yeni mesh üretmeden LOD Group: LOD0 hepsi, LOD1 silme ve
   halısız, LOD2 ayrıca içeridekiler ve korkuluklar olmadan. Collider'lara dokunmaz.
+
+## 2.33 eklemeleri (büyük sahne)
+
+- **Insides Of Selected Buildings Only** (Settings, varsayılan açık): editörde exterior-only bake'in bırakacağı parçalar
+  (iç duvarlar ve kapıları, iç merdivenler, korkuluklar, halılar) yalnızca seçili binalarda çizilir. 3000 evde Scene View
+  karesi 178 ms yerine yaklaşık 104 ms. Yalnız çizim durur: collider'lar, kaydedilen sahne, Play mode ve build hepsini çizer.
 
 ## 2.11 eklemeleri (optimizasyon)
 

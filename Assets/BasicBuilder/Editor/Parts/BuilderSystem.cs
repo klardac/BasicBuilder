@@ -77,14 +77,17 @@ namespace BasicBuilder.EditorTools
                         changedIds.Add(props.instanceId);
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructure:
+                        topMaybeChanged = true;
                         stream.GetChangeGameObjectStructureEvent(i, out var structure);
                         changedIds.Add(structure.instanceId);
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
+                        topMaybeChanged = true;
                         stream.GetChangeGameObjectStructureHierarchyEvent(i, out var hierarchy);
                         changedIds.Add(hierarchy.instanceId);
                         break;
                     case ObjectChangeKind.ChangeGameObjectParent:
+                        topMaybeChanged = true;
                         stream.GetChangeGameObjectParentEvent(i, out var parent);
                         changedIds.Add(parent.instanceId);
                         changedIds.Add(parent.previousParentInstanceId);
@@ -95,10 +98,12 @@ namespace BasicBuilder.EditorTools
                         changedIds.Add(order.instanceId);
                         break;
                     case ObjectChangeKind.CreateGameObjectHierarchy:
+                        topMaybeChanged = true;
                         stream.GetCreateGameObjectHierarchyEvent(i, out var created);
                         changedIds.Add(created.instanceId);
                         break;
                     case ObjectChangeKind.DestroyGameObjectHierarchy:
+                        topMaybeChanged = true;
                         // gone: its parent stands for it (where it was is still known from the parent's last bounds)
                         stream.GetDestroyGameObjectHierarchyEvent(i, out var destroyed);
                         // a part: the gap it leaves is known from its last bounds; anything else: its parent stands for it
@@ -107,9 +112,11 @@ namespace BasicBuilder.EditorTools
                         else changedIds.Add(destroyed.parentInstanceId);
                         break;
                     case ObjectChangeKind.ChangeScene:
+                        topMaybeChanged = true;
                         sceneChanged = true;
                         break;
                     default:
+                        topMaybeChanged = true;
                         everything = true;
                         Why = "event " + stream.GetEventType(i);
                         break;
@@ -207,6 +214,17 @@ namespace BasicBuilder.EditorTools
         // and each object's in it (its own components): what in a changed root an undo changed
         static readonly Dictionary<GameObject, Dictionary<GameObject, long>> objectStamps = new Dictionary<GameObject, Dictionary<GameObject, long>>();
         static long topKey;
+        // a top object or a building may have come or gone (an object made, deleted, moved to another parent, or given
+        // or stripped of components) since topKey was counted: the local refreshes count it again only then
+        static bool topMaybeChanged = true;
+
+        /// <summary>topKey counted again if a top object or a building may have come or gone since.</summary>
+        static void RememberTop()
+        {
+            if (!topMaybeChanged) return;
+            topMaybeChanged = false;
+            topKey = TopKey();
+        }
 
         /// <summary>Its components' change counts added up, and how many there are: an edit, an undo or a redo moves it.</summary>
         static long Stamp(GameObject root) => Stamp(root, out _);
@@ -336,7 +354,7 @@ namespace BasicBuilder.EditorTools
             if (rootBounds.Count == 0) { Why = "nothing remembered"; RefreshAll(); return; }
             using var _ = refreshMarker.Auto();
             RoomLayout.UpdateIn(seeds.Keys);
-            ArrayOps.UpdateAll();
+            ArrayOps.UpdateIn(seeds.Keys);
             if (seeds.Count == 0) return;
             bool any = false;
             bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass(), stairs = FloorHoles.BeginPass();
@@ -379,7 +397,7 @@ namespace BasicBuilder.EditorTools
                 if (edges) FloorEdges.EndPass();
                 if (stairs) FloorHoles.EndPass();
             }
-            topKey = TopKey();
+            RememberTop();
             if (any) SceneView.RepaintAll();
         }
 
@@ -443,7 +461,7 @@ namespace BasicBuilder.EditorTools
             return false;
         }
 
-        static List<Component> PartsUnder(IEnumerable<GameObject> roots)
+        internal static List<Component> PartsUnder(IEnumerable<GameObject> roots)
         {
             var parts = new List<Component>();
             foreach (var t in PartTypes)
@@ -470,7 +488,10 @@ namespace BasicBuilder.EditorTools
             var t = part.GetType();
             if (!partMarkers.TryGetValue(t, out var marker)) partMarkers[t] = marker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Refresh " + t.Name);
             using var _ = marker.Auto();
-            return RefreshPart(part, force);
+            bool built = RefreshPart(part, force);
+            // a rebuilt part may now be inside or outside, or have new renderers
+            if (built) InteriorView.Touched(part);
+            return built;
         }
 
         static bool RefreshPart(Component part, bool force) => part switch
@@ -535,6 +556,7 @@ namespace BasicBuilder.EditorTools
                 var roots = new HashSet<GameObject>();
                 foreach (var p in parts) if (p != null) roots.Add(RootOf(p.gameObject));
                 foreach (var r in roots) Remember(r);
+                topMaybeChanged = false;
                 topKey = TopKey();
             }
             if (any) SceneView.RepaintAll();
@@ -545,12 +567,12 @@ namespace BasicBuilder.EditorTools
         {
             using var _ = refreshMarker.Auto();
             RoomLayout.UpdateIn(new[] { root });
-            ArrayOps.UpdateAll();
+            ArrayOps.UpdateIn(new[] { root });
             var parts = new List<Component>();
             foreach (var t in PartTypes) parts.AddRange(root.GetComponentsInChildren(t, true));
             if (Refresh(parts, force)) SceneView.RepaintAll();
             Remember(RootOf(root));
-            topKey = TopKey();
+            RememberTop();
         }
 
         /// <summary>Rebuilds these parts (those that changed, or all), finding the walls by place and the cutters once for all of them.</summary>

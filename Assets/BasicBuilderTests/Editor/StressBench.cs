@@ -39,6 +39,15 @@ namespace BasicBuilder.Tests
         // BB_STRESS_DEEP=1 (start Unity with -deepprofiling): the Profiler records only the build and the bake of each scene,
         // each saved to Logs/stress_deep_{houses}_{scene}_{step}.data; Dump() sums those by function
         static readonly bool deep = Environment.GetEnvironmentVariable("BB_STRESS_DEEP") == "1";
+        // BB_STRESS_FRAME=1 (with a window, BB_STRESS_PROFILE=0): the Profiler records only the Scene View FPS counts, each
+        // saved to Logs/stress_frame_{houses}_{scene}_{step}.data for Dump()
+        static readonly bool frameProfile = Environment.GetEnvironmentVariable("BB_STRESS_FRAME") == "1";
+        // BB_STRESS_FRAMEONLY=1: each scene stops after its Scene View counts (no inspector, save, open or bake)
+        static readonly bool frameOnly = Environment.GetEnvironmentVariable("BB_STRESS_FRAMEONLY") == "1";
+        // BB_STRESS_GRD=1: the render pipeline's GPU Resident Drawer on (and its renderer on Forward+) while the bench runs,
+        // put back as it was before Unity quits
+        static readonly bool residentDrawer = Environment.GetEnvironmentVariable("BB_STRESS_GRD") == "1";
+        static readonly List<(SerializedObject so, string field, int was)> pipelineWas = new List<(SerializedObject, string, int)>();
         static string Name => $"Logs/stress_{(windowed ? "window" : "batch")}_{houses}";
 
         public static void Run()
@@ -57,6 +66,8 @@ namespace BasicBuilder.Tests
                 ProfilerDriver.profileEditor = true;
                 Debug.Log("[Stress] deep profiling: " + ProfilerDriver.deepProfiling);
             }
+            else if (frameProfile) ProfilerDriver.profileEditor = true;
+            if (residentDrawer) ResidentDrawer(true);
             else if (Environment.GetEnvironmentVariable("BB_STRESS_PROFILE") != "0")
             {
                 ProfilerDriver.ClearAllFrames();
@@ -76,7 +87,35 @@ namespace BasicBuilder.Tests
             EditorApplication.update -= Tick;
             if (ProfilerDriver.enabled) ProfilerDriver.SaveProfile(Name + "_profile.data");
             ProfilerDriver.enabled = false;
+            if (residentDrawer) ResidentDrawer(false);
             EditorApplication.Exit(0);
+        }
+
+        /// <summary>The GPU Resident Drawer (instanced drawing) and Forward+ on in the pipeline asset and its first renderer, or back as they were.</summary>
+        static void ResidentDrawer(bool on)
+        {
+            if (!on)
+            {
+                foreach (var (so, field, was) in pipelineWas) { so.Update(); so.FindProperty(field).intValue = was; so.ApplyModifiedProperties(); }
+                AssetDatabase.SaveAssets();
+                Debug.Log("[Stress] GPU Resident Drawer put back");
+                return;
+            }
+            var asset = UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline;
+            var pipeline = new SerializedObject(asset);
+            var renderer = pipeline.FindProperty("m_RendererDataList").GetArrayElementAtIndex(0).objectReferenceValue;
+            void Set(SerializedObject so, string field, int value)
+            {
+                var p = so.FindProperty(field);
+                pipelineWas.Add((so, field, p.intValue));
+                p.intValue = value;
+                so.ApplyModifiedProperties();
+            }
+            // the drawer stays off unless the BatchRendererGroup shader variants are all kept
+            Set(new SerializedObject(UnityEngine.Rendering.GraphicsSettings.GetGraphicsSettings()), "m_BrgStripping", (int)UnityEditor.Rendering.BatchRendererGroupStrippingMode.KeepAll);
+            Set(new SerializedObject(renderer), "m_RenderingMode", 2); // Forward+
+            Set(pipeline, "m_GPUResidentDrawerMode", 1); // instanced drawing
+            Debug.Log($"[Stress] GPU Resident Drawer on: {asset.name}, {renderer.name}");
         }
 
         static IEnumerator All()
@@ -90,6 +129,9 @@ namespace BasicBuilder.Tests
             if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "__BBStress");
             Library.Install(LibraryFolder, false);
             HouseOps.LibraryFolder = LibraryFolder;
+            // every inside drawn, as before the setting (its gain is counted on its own below); put back at the end
+            bool insidesWas = BuilderSettings.instance.selectedInsidesOnly;
+            BuilderSettings.instance.selectedInsidesOnly = false;
 
             var scenes = new (string title, string name, Func<List<GameObject>> build)[]
             {
@@ -118,6 +160,7 @@ namespace BasicBuilder.Tests
                 Undo.ClearAll();
                 yield return null;
             }
+            BuilderSettings.instance.selectedInsidesOnly = insidesWas;
 
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             AssetDatabase.DeleteAsset(Folder);
@@ -407,10 +450,41 @@ namespace BasicBuilder.Tests
                 var view = Look(roots);
                 v.Add(("Scene View frame (CPU)", F(Ms(() => Paint(view), 30))));
                 var fps = new List<double>();
-                var count = Fps(view, fps);
+                var count = Frames(view, fps, name, "all");
                 while (count.MoveNext()) yield return null;
                 v.Add(("Scene View FPS", $"{fps[0]:N0}"));
                 v.Add(("  longest frame", F(fps[1])));
+                // the same frame without the insides (hidden in the Scene View, or switched off as a light stand-in for a
+                // house would leave them), and with no house at all: what drawing the parts costs and what the editor does
+                GameObject[] inside = null;
+                v.Add(("  insides found (every building)", F(Ms(() => inside = InteriorOps.Interior(parts).Where(p => p != null).Select(p => p.gameObject).Distinct().ToArray()))));
+                notes.AppendLine($"- {name}: {inside.Length:N0} inside parts (as an exterior-only bake leaves out).");
+                var insideRenderers = inside.SelectMany(g => g.GetComponentsInChildren<Renderer>(true)).ToArray();
+                var without = new (string label, string step, Action on, Action off)[]
+                {
+                    ("insides hidden", "hidden", () => SceneVisibilityManager.instance.Hide(inside, false), () => SceneVisibilityManager.instance.Show(inside, false)),
+                    ("insides not drawn", "notdrawn", () => { foreach (var r in insideRenderers) r.forceRenderingOff = true; }, () => { foreach (var r in insideRenderers) r.forceRenderingOff = false; }),
+                    ("insides switched off", "insideoff", () => { foreach (var g in inside) g.SetActive(false); }, () => { foreach (var g in inside) g.SetActive(true); }),
+                    ("houses switched off", "housesoff", () => { foreach (var r in roots) if (r != null) r.SetActive(false); }, () => { foreach (var r in roots) if (r != null) r.SetActive(true); }),
+                };
+                foreach (var (label, step, on, off) in without)
+                {
+                    v.Add(($"  {label}: switch", F(Ms(on))));
+                    yield return null;
+                    BuilderSystem.RefreshPending();
+                    yield return null;
+                    v.Add(($"  {label}: frame (CPU)", F(Ms(() => Paint(view), 10))));
+                    fps.Clear();
+                    count = Frames(view, fps, name, step);
+                    while (count.MoveNext()) yield return null;
+                    v.Add(($"  {label}: FPS", $"{fps[0]:N0}"));
+                    v.Add(($"  {label}: longest frame", F(fps[1])));
+                    off();
+                    yield return null;
+                    BuilderSystem.RefreshPending();
+                    yield return null;
+                }
+                if (frameOnly) yield break;
                 Selection.activeGameObject = wall.gameObject;
                 yield return null;
                 v.Add(("Scene View frame, wall selected (CPU)", F(Ms(() => Paint(view), 30))));
@@ -511,6 +585,21 @@ namespace BasicBuilder.Tests
             view.LookAt(bounds.center, Quaternion.Euler(35f, 30f, 0f), bounds.extents.magnitude, false, true);
             for (int i = 0; i < 3; i++) Paint(view);
             return view;
+        }
+
+        /// <summary>The FPS count (see Fps), recorded by the Profiler with BB_STRESS_FRAME=1.</summary>
+        static IEnumerator Frames(SceneView view, List<double> result, string scene, string step)
+        {
+            if (frameProfile) { ProfilerDriver.ClearAllFrames(); ProfilerDriver.enabled = true; }
+            var count = Fps(view, result);
+            while (count.MoveNext()) yield return null;
+            var drawer = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("UnityEngine.Rendering.GPUResidentDrawer")).FirstOrDefault(t => t != null)?.GetMethod("IsEnabled", BindingFlags.Static | BindingFlags.NonPublic);
+            Debug.Log($"[Stress] {scene} {step}: GPU Resident Drawer {(drawer != null ? drawer.Invoke(null, null) : "?")}");
+            if (!frameProfile) yield break;
+            ProfilerDriver.enabled = false;
+            Debug.Log($"[Stress] {scene} {step}: {ProfilerDriver.lastFrameIndex - ProfilerDriver.firstFrameIndex + 1} frames recorded");
+            ProfilerDriver.SaveProfile($"Logs/stress_frame_{houses}_{scene}_{step}.data");
+            ProfilerDriver.ClearAllFrames();
         }
 
         /// <summary>

@@ -2,6 +2,19 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.33.0] - 2026-12-15
+
+### Added
+- Settings > Insides Of Selected Buildings Only (on by default): in the editor, what an exterior-only bake would leave out
+  is drawn only for the selected buildings. With 3000 houses a Scene View frame takes about 104 ms instead of 178 ms.
+  Only the drawing stops (it is not saved): colliders, play mode and builds are not affected.
+
+### Changed
+- An edit, and each house built, lays out only the arrays in the buildings it touched (and the arrays whose copies are
+  there), not every array in the scene after a look through all of it.
+- The local refreshes count the scene's top objects and buildings again only when an object was made, deleted, moved to
+  another parent or given or stripped of components.
+
 ## [2.32.0] - 2026-12-15
 
 ### Changed
