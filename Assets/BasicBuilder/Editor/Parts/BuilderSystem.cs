@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text;
 using UnityEditor;
 using UnityEditor.SceneManagement;
@@ -31,6 +32,18 @@ namespace BasicBuilder.EditorTools
         {
             ObjectChangeEvents.changesPublished += Changed;
             Undo.undoRedoPerformed += () => { dirty = true; undone = true; };
+            Undo.undoRedoEvent += (in UndoRedoInfo info) => undoneGroup = info.undoGroup;
+            // a property recorded for undo is counted in its step as it happens (the change events may come a step later)
+            Undo.postprocessModifications += mods =>
+            {
+                int g = Undo.GetCurrentGroup();
+                foreach (var m in mods)
+                {
+                    var target = m.currentValue?.target;
+                    if (target != null) IdsOf(g).Add(target.GetInstanceID());
+                }
+                return mods;
+            };
             EditorApplication.update += Update;
             EditorSceneManager.sceneOpened += (s, m) => MarkDirty();
             BuilderSettings.Changed += () => MarkDirty();
@@ -66,9 +79,82 @@ namespace BasicBuilder.EditorTools
         // a scene change no event describes (an undo sends one too): told the same way, but nothing moved means nothing to do
         static bool sceneChanged;
 
+        // the objects each undo step changed, as they were seen changing (the last steps only): an undo looks at their roots
+        // first, not at every root
+        static readonly Dictionary<int, HashSet<int>> groupIds = new Dictionary<int, HashSet<int>>();
+        static int undoneGroup = -1;
+        const int GroupsKept = 100;
+
+        static HashSet<int> IdsOf(int group)
+        {
+            if (!groupIds.TryGetValue(group, out var ids))
+            {
+                groupIds[group] = ids = new HashSet<int>();
+                if (groupIds.Count > GroupsKept) groupIds.Remove(groupIds.Keys.Min());
+            }
+            return ids;
+        }
+
         static void Changed(ref ObjectChangeEventStream stream)
         {
             dirty = true;
+            var seenBefore = changedIds.Count > 0 ? new HashSet<int>(changedIds) : null;
+            try { Collect(ref stream); }
+            finally
+            {
+                var ids = IdsOf(Undo.GetCurrentGroup());
+                foreach (int id in changedIds) if (seenBefore == null || !seenBefore.Contains(id)) ids.Add(id);
+                foreach (int id in goneIds) ids.Add(id);
+            }
+        }
+
+        // after an undo answered from the roots its step was seen changing: every other root, looked at a few a frame, so
+        // one the step changed unseen is refreshed too (soon after, not never)
+        static readonly Queue<GameObject> toVerify = new Queue<GameObject>();
+        internal static double VerifyBudgetMs = 4.0;
+        internal static int VerifyLeft => toVerify.Count;
+
+        /// <summary>For the tests: an object's changes as if never seen in any undo step.</summary>
+        internal static void Unsee(Object o)
+        {
+            foreach (var ids in groupIds.Values) ids.Remove(o.GetInstanceID());
+        }
+
+        static void Verify()
+        {
+            if (toVerify.Count == 0) return;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (toVerify.Count > 0 && sw.Elapsed.TotalMilliseconds < VerifyBudgetMs)
+            {
+                var root = toVerify.Dequeue();
+                if (root == null || !stamps.TryGetValue(root, out long was) || Stamp(root) == was) continue;
+                changedIds.Add(root.GetInstanceID());
+                dirty = true;
+            }
+        }
+
+        /// <summary>
+        /// The roots an undo step changed, as seen (with the steps beside it: a change may be counted in the next step);
+        /// null when that step was not seen (then every root is looked at).
+        /// </summary>
+        static HashSet<GameObject> RootsOfGroup(int group)
+        {
+            if (group < 0 || !groupIds.ContainsKey(group)) return null;
+            var roots = new HashSet<GameObject>();
+            for (int g = group - 1; g <= group + 1; g++)
+                if (groupIds.TryGetValue(g, out var ids))
+                    foreach (int id in ids)
+                    {
+                        var o = EditorUtility.InstanceIDToObject(id);
+                        var go = o is Component c ? c.gameObject : o as GameObject;
+                        if (go == null) return null; // gone, or not an object in the scene: every root then
+                        roots.Add(RootOf(go));
+                    }
+            return roots;
+        }
+
+        static void Collect(ref ObjectChangeEventStream stream)
+        {
             for (int i = 0; i < stream.length; i++)
                 switch (stream.GetEventType(i))
                 {
@@ -155,6 +241,7 @@ namespace BasicBuilder.EditorTools
 
         static void Update()
         {
+            Verify();
             // let go: what was left out while held is what the selection touches
             if (deferred && GUIUtility.hotControl == 0)
             {
@@ -307,7 +394,35 @@ namespace BasicBuilder.EditorTools
             // one deleted since its refresh: an undo bringing a building back changes the key above, so it is only forgotten
             var moved = new List<Object>();
             var gone = new List<GameObject>();
-            foreach (var kv in stamps)
+            // the roots the undone step was seen changing first; every root when it was not seen, or nothing moved there
+            var first = RootsOfGroup(undoneGroup);
+            undoneGroup = -1;
+            if (first != null)
+            {
+                Scan(stamps.Where(kv => first.Contains(kv.Key)).ToList(), moved, gone);
+                if (moved.Count > 0 || gone.Count > 0)
+                {
+                    Forget(gone);
+                    toVerify.Clear();
+                    foreach (var r in stamps.Keys) if (!first.Contains(r)) toVerify.Enqueue(r);
+                    return moved.Count > 0 ? moved : null;
+                }
+            }
+            Scan(stamps.ToList(), moved, gone);
+            Forget(gone);
+            if (moved.Count == 0) Why = "undo, nothing moved";
+            return moved.Count > 0 ? moved : null;
+        }
+
+        static void Forget(List<GameObject> gone)
+        {
+            foreach (var g in gone) { stamps.Remove(g); objectStamps.Remove(g); }
+        }
+
+        /// <summary>The roots whose change counts moved since their last refresh: the objects in them that changed.</summary>
+        static void Scan(List<KeyValuePair<GameObject, long>> roots, List<Object> moved, List<GameObject> gone)
+        {
+            foreach (var kv in roots)
             {
                 if (kv.Key == null) { gone.Add(kv.Key); continue; }
                 if (Stamp(kv.Key, out var now) == kv.Value) continue;
@@ -322,9 +437,6 @@ namespace BasicBuilder.EditorTools
                 }
                 if (whole || moved.Count == before) { moved.RemoveRange(before, moved.Count - before); moved.Add(kv.Key); }
             }
-            foreach (var g in gone) { stamps.Remove(g); objectStamps.Remove(g); }
-            if (moved.Count == 0) Why = "undo, nothing moved";
-            return moved.Count > 0 ? moved : null;
         }
 
         /// <summary>Parts checked by the refreshes so far (for the tests: how much a change looked at).</summary>
@@ -556,12 +668,30 @@ namespace BasicBuilder.EditorTools
         static readonly Unity.Profiling.ProfilerMarker refreshMarker = new Unity.Profiling.ProfilerMarker("BasicBuilder.RefreshAll");
         static readonly Dictionary<System.Type, Unity.Profiling.ProfilerMarker> partMarkers = new Dictionary<System.Type, Unity.Profiling.ProfilerMarker>();
 
+        /// <summary>When set (the stress bench): the time (ms) each step of the refreshes took, added up.</summary>
+        internal static Dictionary<string, double> Timing;
+
+        internal readonly struct Timed : System.IDisposable
+        {
+            readonly string name;
+            readonly long start;
+            public Timed(string name) { this.name = name; start = Timing != null ? System.Diagnostics.Stopwatch.GetTimestamp() : 0; }
+            public void Dispose()
+            {
+                if (Timing == null || name == null) return;
+                double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - start) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+                Timing.TryGetValue(name, out double was);
+                Timing[name] = was + ms;
+            }
+        }
+
         public static bool Refresh(Component part, bool force)
         {
             if (part == null) return false;
             var t = part.GetType();
             if (!partMarkers.TryGetValue(t, out var marker)) partMarkers[t] = marker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Refresh " + t.Name);
             using var _ = marker.Auto();
+            using var __ = new Timed(Timing != null ? t.Name : null);
             bool built = RefreshPart(part, force);
             // a rebuilt part may now be inside or outside, or have new renderers
             if (built) { InteriorView.Touched(part); InsideVisibility.Touched(part); BuildingLook.Touched(part); }
@@ -597,11 +727,15 @@ namespace BasicBuilder.EditorTools
             // floors, the railings) is rebuilt once it is let go
             var held = !force && GUIUtility.hotControl != 0 ? Selection.transforms : null;
             // rooms set their walls', floors' and roofs' shapes first (while held, only when a room is part of it)
-            if (held == null) RoomLayout.UpdateAll();
-            else RoomLayout.UpdateIn(System.Array.ConvertAll(held, s => s != null ? s.gameObject : null));
+            using (new Timed("rooms"))
+            {
+                if (held == null) RoomLayout.UpdateAll();
+                else RoomLayout.UpdateIn(System.Array.ConvertAll(held, s => s != null ? s.gameObject : null));
+            }
             // and arrays lay out their copies (while held, only when an array is part of it)
             if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderArray>(true) != null || s.GetComponentInParent<BuilderArray>(true) != null))
-                ArrayOps.UpdateAll();
+                using (new Timed("arrays")) ArrayOps.UpdateAll();
+            var finding = new Timed("finding parts");
             var parts = new List<Component>();
             if (held != null)
             {
@@ -619,9 +753,11 @@ namespace BasicBuilder.EditorTools
                 foreach (var t in PartTypes)
                     foreach (Component p in Resources.FindObjectsOfTypeAll(t))
                         if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) parts.Add(p);
+            finding.Dispose();
             bool any = Refresh(parts, force);
             if (held == null)
             {
+                using var remembering = new Timed("remembering places");
                 // every building's place, for the changes that come next
                 rootBounds.Clear();
                 rootIndex.Clear();
@@ -656,7 +792,11 @@ namespace BasicBuilder.EditorTools
         public static bool Refresh(List<Component> parts, bool force)
         {
             Checked += parts.Count;
-            bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass(), stairs = FloorHoles.BeginPass();
+            bool walls, cutters, edges, stairs;
+            using (new Timed("passes begun"))
+            {
+                walls = WallJoins.BeginPass(); cutters = BooleanOps.BeginPass(); edges = FloorEdges.BeginPass(); stairs = FloorHoles.BeginPass();
+            }
             try
             {
                 bool any = false;

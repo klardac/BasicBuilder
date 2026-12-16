@@ -112,7 +112,8 @@ namespace BasicBuilder.EditorTools
             var building = level != null ? level.Building : null;
             if (building == null || f.points.Count < 3) return new Dictionary<int, Edge>();
             long key;
-            unchecked { key = KeyOf(building) * 31 + bottom.GetHashCode(); }
+            using (new BuilderSystem.Timed("floor edges keys"))
+                unchecked { key = KeyOf(building) * 31 + bottom.GetHashCode(); }
             int id = Ids.Of(f);
             if (kept.TryGetValue(id, out var k) && k.key == key && k.given.SequenceEqual(mats))
             {
@@ -122,7 +123,8 @@ namespace BasicBuilder.EditorTools
             }
             var given = mats.ToArray();
             int m0 = mats.Count, f0 = fields.Count;
-            var edges = Work(f, mats, fields);
+            Dictionary<int, Edge> edges;
+            using (new BuilderSystem.Timed("floor edges worked out")) edges = Work(f, mats, fields);
             kept[id] = (key, given, mats.Skip(m0).ToArray(), fields.Skip(f0).ToArray(), edges);
             return edges;
         }

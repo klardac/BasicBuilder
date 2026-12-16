@@ -235,6 +235,53 @@ namespace BasicBuilder.Tests
             EditorSceneManager.OpenScene(refPath, OpenSceneMode.Single);
         }
 
+        // ------------------------------------------------------------------ refresh profile
+
+        static string Breakdown()
+        {
+            var t = BuilderSystem.Timing;
+            return string.Join(", ", t.OrderByDescending(kv => kv.Value).Where(kv => kv.Value >= 1).Select(kv => $"{kv.Key} {kv.Value:N0} ms"));
+        }
+
+        /// <summary>Where a refresh's time goes: the first after opening, one with nothing changed, an edit, its undo and redo.</summary>
+        static IEnumerator RefreshSuite(StringBuilder notes)
+        {
+            var sw = Stopwatch.StartNew();
+            void Step(string name, Action act)
+            {
+                BuilderSystem.Timing = new Dictionary<string, double>();
+                sw.Restart();
+                act();
+                double ms = sw.Elapsed.TotalMilliseconds;
+                notes.AppendLine($"- {name}: {ms:N0} ms ({Breakdown()}).");
+                Debug.Log($"[Stress] {name}: {ms:N0} ms ({Breakdown()})");
+                BuilderSystem.Timing = null;
+            }
+            Step("Refresh after opening, everything looked at", () => BuilderSystem.RefreshAll());
+            yield return null;
+            Step("Refresh with nothing changed", () => BuilderSystem.RefreshAll());
+            yield return null;
+            Step("Refresh with nothing changed, again", () => BuilderSystem.RefreshAll());
+            yield return null;
+            BuilderSystem.RefreshPending();
+            yield return null;
+            var b = Object.FindObjectsByType<Building>(FindObjectsSortMode.InstanceID)[1500];
+            var wall = b.GetComponentsInChildren<BuilderWall>().First(w => w.points.Count >= 2);
+            Undo.RecordObject(wall, "Move Wall");
+            var p = wall.points[1];
+            p.position += new Vector2(0.2f, 0f);
+            wall.points[1] = p;
+            Undo.FlushUndoRecordObjects();
+            Step("A wall moved, refreshed", () => BuilderSystem.RefreshPending());
+            yield return null;
+            Step("Undo", () => { Undo.PerformUndo(); BuilderSystem.RefreshPending(); });
+            yield return null;
+            Step("Redo", () => { Undo.PerformRedo(); BuilderSystem.RefreshPending(); });
+            yield return null;
+            if (Environment.GetEnvironmentVariable("BB_STRESS_NO_REBUILD") != "1") Step("Rebuild all", () => BuilderSystem.RefreshAll(true));
+            yield return null;
+        }
+
         static double Percentile(List<double> sorted, double q) => sorted.Count == 0 ? 0 : sorted[Mathf.Clamp((int)Math.Ceiling(q * sorted.Count) - 1, 0, sorted.Count - 1)];
 
         // ------------------------------------------------------------------ cameras
@@ -539,6 +586,15 @@ namespace BasicBuilder.Tests
             // BB_STRESS_PREVIEW_ONLY=1: the City Preview rows only; BB_STRESS_CACHE_ONLY=1: the mesh cache, compact storage
             // and collider counts only
             bool cacheOnly = Environment.GetEnvironmentVariable("BB_STRESS_CACHE_ONLY") == "1";
+            if (Environment.GetEnvironmentVariable("BB_STRESS_REFRESH_ONLY") == "1")
+            {
+                var it = RefreshSuite(notes);
+                while (it.MoveNext()) yield return null;
+                File.WriteAllText($"Logs/stress_refresh_{houses}.md", $"# Basic Builder refresh profile, {houses} houses{Environment.NewLine}{Environment.NewLine}" + notes);
+                Debug.Log("[Stress] refresh suite written: Logs/stress_refresh_" + houses + ".md");
+                PutBack();
+                yield break;
+            }
             bool previewOnly = cacheOnly || Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW_ONLY") == "1";
             if (cacheOnly)
             {
