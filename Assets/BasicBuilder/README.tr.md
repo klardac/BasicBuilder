@@ -1,4 +1,4 @@
-# Basic Builder 2.41.0
+# Basic Builder 2.42.0
 
 *English: [README.md](README.md)*
 
@@ -204,7 +204,8 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   altında, onun layer'ında ve Rigidbody'sinde kalır; bir parçanın tek bir kutu nesnesine verilen referans geçişten sonra
   kalmaz. Geçiş parçaları bir kez yeniden kurar (3000 evde 156 s).
 - Düzenlemeler yerel kalır: 3000 ev arasında duvar sürüklemek kare başına 16 ms; undo ve redo 70-90 ms; hiçbir şey
-  değişmemişken her şeyin refresh'i (bir ayar ya da üst düzeyde bir silme sonrası) 1,1 s; Rebuild All 48 s.
+  değişmemişken her şeyin refresh'i (bir ayar ya da üst düzeyde bir silme sonrası) 1,1 s; Rebuild All 48 s; hepsinin bake'i 6 dk
+  (44 dk idi).
 
 ## 2.33 eklemeleri (büyük sahne)
 

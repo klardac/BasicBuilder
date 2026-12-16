@@ -2,6 +2,23 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.42.0] - 2026-12-16
+
+### Changed
+- A bake of many buildings writes their backups in one go (one asset import for all), with old backups thrown away once
+  per building afterwards; a building's backup folder is listed from the disk instead of searched in the asset database.
+  A plain building (not a prefab instance) is saved as it is, without a copy made and deleted. Each scene's history is
+  found once for the whole bake.
+- Inside a bake, what goes (the parts' components, openings, floor holes, arrays, cutters, inside parts) is destroyed
+  without an undo record each: the whole state of the baked buildings is already on the bake's undo step, and undoing
+  it brings all of it back as before. Each record had grown slower with the number before it.
+- Extra collider holders (see 2.40.1) are removed only when they look as the builder makes them; one with anything else
+  in it stays.
+
+### Measured (default bake options)
+- 100 houses 14.0 s before, now 6.4 s; 500 houses 137.9 s before, now 36.9 s; 1000 houses over 48 min before (stopped),
+  now 95 s; 3000 houses 2640 s before, now 357 s. Of it, with 3000 houses: backups 261 s, hidden faces 60 s.
+
 ## [2.41.0] - 2026-12-16
 
 ### Changed

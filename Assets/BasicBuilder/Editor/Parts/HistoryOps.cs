@@ -55,11 +55,13 @@ namespace BasicBuilder.EditorTools
             var used = many ? new HashSet<string>() : null;
             var folders = many ? new HashSet<string>() : null;
             if (many) AssetDatabase.StartAssetEditing();
+            // each scene's history found once (looking through every top object for each building was most of a town's bake)
+            var histories = new Dictionary<UnityEngine.SceneManagement.Scene, BuilderHistory>();
             try
             {
                 foreach (var root in roots)
                 {
-                    var h = Of(root.scene, true);
+                    if (!histories.TryGetValue(root.scene, out var h)) histories[root.scene] = h = Of(root.scene, true);
                     if (h == null) continue;
                     h.entries.Add(new BuilderHistory.Entry
                     {
@@ -74,7 +76,7 @@ namespace BasicBuilder.EditorTools
                     EditorSceneManager.MarkSceneDirty(root.scene);
                 }
             }
-            finally { if (many) AssetDatabase.StopAssetEditing(); }
+            finally { if (many) using (new BuilderSystem.Timed("backup: asset editing stopped")) AssetDatabase.StopAssetEditing(); }
             if (many)
             {
                 AssetDatabase.StartAssetEditing();
@@ -104,11 +106,19 @@ namespace BasicBuilder.EditorTools
                 for (int k = 1; used.Contains(path) || File.Exists(path); k++) path = $"{stem} {k}.prefab";
                 used.Add(path);
             }
-            var copy = Object.Instantiate(root);
-            copy.name = root.name;
-            foreach (var c in copy.GetComponentsInChildren<BuilderHistory>(true)) Object.DestroyImmediate(c);
-            PrefabUtility.SaveAsPrefabAsset(copy, path);
-            Object.DestroyImmediate(copy);
+            // a plain building is saved as it is (the scene's object is left as it was); a prefab instance, or one holding
+            // a history, through a plain copy without it
+            if (!PrefabUtility.IsPartOfPrefabInstance(root) && root.GetComponentInChildren<BuilderHistory>(true) == null)
+                using (new BuilderSystem.Timed("backup: prefab saved")) PrefabUtility.SaveAsPrefabAsset(root, path);
+            else
+            {
+                GameObject copy;
+                using (new BuilderSystem.Timed("backup: copy made")) copy = Object.Instantiate(root);
+                copy.name = root.name;
+                foreach (var c in copy.GetComponentsInChildren<BuilderHistory>(true)) Object.DestroyImmediate(c);
+                using (new BuilderSystem.Timed("backup: prefab saved")) PrefabUtility.SaveAsPrefabAsset(copy, path);
+                using (new BuilderSystem.Timed("backup: copy destroyed")) Object.DestroyImmediate(copy);
+            }
             if (folders != null) folders.Add(folder);
             else Prune(folder);
             return path;

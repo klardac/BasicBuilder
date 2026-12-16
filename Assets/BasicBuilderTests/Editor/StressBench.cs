@@ -166,13 +166,19 @@ namespace BasicBuilder.Tests
             // step of it timed, to see how it grows
             if (Environment.GetEnvironmentVariable("BB_STRESS_BAKE_ONLY") == "1")
             {
+                // 0: the kept reference neighbourhood of BB_STRESS_HOUSES houses (Assets/__BBStressRef), opened, not built
                 var sizes = (Environment.GetEnvironmentVariable("BB_STRESS_BAKE_SIZES") ?? "100,500,1000").Split(',').Select(int.Parse).ToList();
                 notes.AppendLine("| Houses | Parts | Bake | Steps (ms) |");
                 notes.AppendLine("|---|---|---|---|");
                 foreach (int n in sizes)
                 {
-                    EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
-                    Neighbourhood(n, new StringBuilder());
+                    string refScene = $"{RefFolder}/houses_{houses}.unity";
+                    if (n == 0 && File.Exists(refScene)) EditorSceneManager.OpenScene(refScene, OpenSceneMode.Single);
+                    else
+                    {
+                        EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+                        Neighbourhood(n, new StringBuilder());
+                    }
                     BuilderSystem.RefreshAll();
                     yield return null;
                     var buildingRoots = Object.FindObjectsByType<Building>(FindObjectsSortMode.None).Select(b => b.gameObject).ToArray();
@@ -181,7 +187,7 @@ namespace BasicBuilder.Tests
                     var watch = Stopwatch.StartNew();
                     BakeOps.Bake(buildingRoots, new BakeOptions());
                     double ms = watch.Elapsed.TotalMilliseconds;
-                    string steps = string.Join(", ", BuilderSystem.Timing.Where(kv => kv.Key.StartsWith("bake") || kv.Value > 500).OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value:N0}"));
+                    string steps = string.Join(", ", BuilderSystem.Timing.Where(kv => kv.Key.StartsWith("bake") || kv.Key.StartsWith("backup") || kv.Value > 500).OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value:N0}"));
                     BuilderSystem.Timing = null;
                     notes.AppendLine($"| {n:N0} | {partCount:N0} | {ms / 1000.0:N1} s | {steps} |");
                     Debug.Log($"[Stress] bake {n} houses, {partCount} parts: {ms / 1000.0:N1} s ({steps})");
