@@ -9,6 +9,10 @@ All notable changes to Basic Builder. Dates are when the version was prepared.
   moved what was on them to the original and deleted them; the array made them again from the original, so its box
   colliders grew four times at every refresh (4, 16, 64, 256). The room now leaves an array's copies alone, and the
   colliders of a wall or floor it removes go with it.
+- Parts that already gained extra collider holders lose them on their next build (only the builder's own holders, by
+  name; colliders of yours stay).
+- Tested on a small scene: 100 refreshes and 20 rebuilds keep the boxes (Standard and Optimized), more and fewer copies
+  and their undo and redo, saving and opening again, a bake.
 
 ## [2.40.0] - 2026-12-16
 

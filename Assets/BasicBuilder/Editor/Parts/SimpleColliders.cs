@@ -38,6 +38,14 @@ namespace BasicBuilder.EditorTools
         public static Transform Holder(Component part, bool on)
         {
             var holder = part.transform.Find(Name);
+            // more than one: left by 2.40.0 and older (a room took an array's copies apart onto the original); only
+            // the builder's own holders, by their name, go, never colliders of the user's
+            if (holder != null)
+                for (int i = part.transform.childCount - 1; i >= 0; i--)
+                {
+                    var extra = part.transform.GetChild(i);
+                    if (extra != holder && extra.name == Name) Object.DestroyImmediate(extra.gameObject);
+                }
             // the convex pieces' meshes are ours: they go with their colliders, unless a copy of the part still uses them
             if (holder != null)
                 foreach (var mc in holder.GetComponentsInChildren<MeshCollider>(true))
