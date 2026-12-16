@@ -563,6 +563,7 @@ namespace BasicBuilder.EditorTools
             if (seeds.Count == 0) return;
             bool any = false;
             bool walls = WallJoins.BeginPass(), cutters = BooleanOps.BeginPass(), edges = FloorEdges.BeginPass(), stairs = FloorHoles.BeginPass();
+            bool colliders = SimpleColliders.BeginPass();
             try
             {
                 var around = new List<Bounds>();
@@ -601,6 +602,8 @@ namespace BasicBuilder.EditorTools
             }
             finally
             {
+                wallMeshed.Clear();
+                if (colliders) SimpleColliders.EndPass();
                 if (walls) WallJoins.EndPass();
                 if (cutters) BooleanOps.EndPass();
                 if (edges) FloorEdges.EndPass();
@@ -719,6 +722,14 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>When set (the stress bench): the time (ms) each step of the refreshes took, added up.</summary>
         internal static Dictionary<string, double> Timing;
+
+        /// <summary>For the stress bench: how many times something happened (kept with the timings, as "count ...").</summary>
+        internal static void Count(string name)
+        {
+            if (Timing == null) return;
+            Timing.TryGetValue("count " + name, out double was);
+            Timing["count " + name] = was + 1;
+        }
 
         internal readonly struct Timed : System.IDisposable
         {
@@ -1104,6 +1115,10 @@ namespace BasicBuilder.EditorTools
             {
                 walls = WallJoins.BeginPass(); cutters = BooleanOps.BeginPass(); edges = FloorEdges.BeginPass(); stairs = FloorHoles.BeginPass();
             }
+            // everything built again: each mesh made once afresh in this pass (not taken from one built before it), then
+            // shared by the parts built the same way
+            if (force) sameAs.Clear();
+            bool colliders = SimpleColliders.BeginPass();
             try
             {
                 bool any = false;
@@ -1112,6 +1127,8 @@ namespace BasicBuilder.EditorTools
             }
             finally
             {
+                wallMeshed.Clear();
+                if (colliders) SimpleColliders.EndPass();
                 if (walls) WallJoins.EndPass();
                 if (cutters) BooleanOps.EndPass();
                 if (edges) FloorEdges.EndPass();
@@ -1244,13 +1261,18 @@ namespace BasicBuilder.EditorTools
         public static bool Refresh(BuilderWall w, bool force = false)
         {
             if (Off(w)) return false;
+            var fit = new Timed("wall: fit models");
             if (w != null)
                 foreach (var o in w.GetComponentsInChildren<BuilderOpening>())
                     if (o.Wall == w) OpeningOps.FitModelToHole(o);
+            fit.Dispose();
             if (w == null || w.points.Count < 2) return false;
+            var describing = new Timed("wall: describe");
             var collider = SimpleColliders.Resolve(ref w.colliderType, w.generateCollider, true);
             var info = Describe(w);
             foreach (var o in info.openings) Snap(o, w, info);
+            describing.Dispose();
+            var specTime = new Timed("wall: openings, materials, cutters");
             // the wall's four slots, then one per extra material of the openings (reveals, trims)
             var mats = new List<Material>(WallMaterials(w));
             var wallFields = new List<(Object, string)>(Fields(w, "frontMaterial", "backMaterial", "edgeMaterial", "jambMaterial"));
@@ -1302,12 +1324,36 @@ namespace BasicBuilder.EditorTools
                 Report(c, w, outcome == CutterWeave.Outcome.Nothing ? "does not reach a face" : outcome.ToString().ToLowerInvariant());
             }
 
+            specTime.Dispose();
+            var signing = new Timed("wall: signature");
             string sig = WallSignature(w, info.spec, mats.ToArray(), cutters);
+            signing.Dispose();
             var mf = w.GetComponent<MeshFilter>();
             if (!force && UpToDate(mf.sharedMesh, w, sig, w.signature)) return false;
 
-            var mb = new MeshBuilder();
-            var res = WallMesher.Build(mb, info.spec);
+            // a wall built the same way as one already built in this pass (its mesh shared): what the mesher worked out
+            // for that one holds for this one too, unless something was refused or warned of (those name its own openings)
+            string shareKey = booleans.Count == 0 ? "Wall|" + w.gameObject.scene.handle + "|" + sig : null;
+            MeshBuilder mb = null;
+            WallMesher.Result res;
+            int[] counts = null;
+            if (shareKey != null && wallMeshed.TryGetValue(shareKey, out var done) && TwinOf(shareKey, sig) != null)
+            {
+                res = done.res;
+                counts = done.counts;
+                Count("wall meshers skipped (twin in this pass)");
+            }
+            else
+            {
+                mb = new MeshBuilder();
+                using (new Timed("wall: mesher")) res = WallMesher.Build(mb, info.spec);
+                if (shareKey != null && res.refused.Count == 0 && res.warnings.Count == 0)
+                {
+                    var c = new int[mats.Count];
+                    for (int i = 0; i < c.Length; i++) c[i] = mb.TrianglesIn(i);
+                    wallMeshed[shareKey] = (res, c);
+                }
+            }
             foreach (var o in info.openings) issues.Remove(o);
             foreach (var (source, reason) in res.refused)
             {
@@ -1322,9 +1368,12 @@ namespace BasicBuilder.EditorTools
             }
             warnings[Ids.Of(w)] = res.warnings.FindAll(m => !cutters.Exists(c => m.StartsWith(c.name + ":")));
             collider = WithCuts(collider, booleans);
-            Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb, sig);
-            WallBoxes(w, info, res.built, collider == PartCollider.Simple);
-            SimpleColliders.Tidy(w);
+            using (new Timed("wall: apply"))
+                Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb, sig, counts);
+            using (new Timed("wall: boxes"))
+                WallBoxes(w, info, res.built, collider == PartCollider.Simple);
+            using (new Timed("tidy colliders"))
+                SimpleColliders.Tidy(w);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -1636,6 +1685,7 @@ namespace BasicBuilder.EditorTools
             ColumnMesher.Build(mb, spec);
             collider = WithCuts(collider, booleans);
             ColumnCollider(c, spec, collider == PartCollider.Simple);
+            SimpleColliders.Done(c);
             Apply(c, mb, mats, ColumnMesher.SlotCount, collider == PartCollider.Mesh, "Column", Fields(c, "material", "trimMaterial", "capMaterial"), booleans, 1, sig);
             c.signature = sig;
             built[mf.sharedMesh] = sig;
@@ -2512,6 +2562,12 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>The last mesh built for a kind, scene and signature (see Apply).</summary>
         static readonly Dictionary<string, Mesh> sameAs = new Dictionary<string, Mesh>();
+        // the walls meshed in this pass by share key: what the mesher worked out, and the triangles per slot
+        static readonly Dictionary<string, (WallMesher.Result res, int[] counts)> wallMeshed = new Dictionary<string, (WallMesher.Result, int[])>();
+
+        /// <summary>The mesh a part built this way (key, signature) can share, or null.</summary>
+        static Mesh TwinOf(string key, string sig) =>
+            sameAs.TryGetValue(key, out var twin) && twin != null && built.TryGetValue(twin, out var s) && s == sig ? twin : null;
         /// <summary>The parts each mesh was given to (some may have moved on since: see <see cref="Users"/>).</summary>
         static readonly Dictionary<Mesh, HashSet<Component>> users = new Dictionary<Mesh, HashSet<Component>>();
 
@@ -2629,10 +2685,11 @@ namespace BasicBuilder.EditorTools
         }
 
         static void Apply(Component part, MeshBuilder mb, Material[] slotMaterials, int slots, bool collider, string kind, (Object, string)[] fields = null,
-            List<BuilderBooleanCutter> booleans = null, int revealSlot = 0, string sig = null)
+            List<BuilderBooleanCutter> booleans = null, int revealSlot = 0, string sig = null, int[] knownCounts = null)
         {
-            var counts = new int[slots];
-            for (int i = 0; i < slots; i++) counts[i] = mb.TrianglesIn(i);
+            // mb null: a twin's mesh is taken (see the walls), with the triangles per slot it was made with
+            var counts = knownCounts ?? new int[slots];
+            if (knownCounts == null) for (int i = 0; i < slots; i++) counts[i] = mb.TrianglesIn(i);
             // one submesh per distinct material
             var distinct = new List<Material>();
             var map = new int[slots];
@@ -2642,25 +2699,32 @@ namespace BasicBuilder.EditorTools
                 if (k < 0) { k = distinct.Count; distinct.Add(slotMaterials[i]); }
                 map[i] = k;
             }
-            mb.RemapSubmeshes(map, distinct.Count);
-            var surfaces = new List<SurfaceUv>();
-            foreach (var m in distinct) surfaces.Add(UvFor(m, part));
-
             var mf = part.GetComponent<MeshFilter>();
             // a part built the same way as another in its scene (the walls of two same houses, a row of windows) uses
             // that one's mesh; a cut part never does (its cut is made in its own mesh)
             string key = sig != null && (booleans == null || booleans.Count == 0) ? kind + "|" + part.gameObject.scene.handle + "|" + sig : null;
+            var twin = key != null ? TwinOf(key, sig) : null;
+            if (mb == null && twin == null) throw new System.InvalidOperationException("Basic Builder: no mesh to share for " + part.name);
             Mesh mesh;
-            if (key != null && sameAs.TryGetValue(key, out var twin) && twin != null && built.TryGetValue(twin, out var twinSig) && twinSig == sig)
+            if (twin != null)
+            {
                 mesh = twin;
+                Count("meshes shared with a twin");
+            }
             else
             {
+                Count("meshes made");
+                mb.RemapSubmeshes(map, distinct.Count);
+                var surfaces = new List<SurfaceUv>();
+                foreach (var m in distinct) surfaces.Add(UvFor(m, part));
                 mesh = Owns(mf.sharedMesh, part) ? mf.sharedMesh : null;
-                mesh = mb.ToMesh(MeshPrefix + kind + " " + part.name, surfaces, BuilderSettings.instance.lightmapUvs, mesh);
+                using (new Timed("apply: to mesh (uv2 " + (BuilderSettings.instance.lightmapUvs ? "on)" : "off)")))
+                    mesh = mb.ToMesh(MeshPrefix + kind + " " + part.name, surfaces, BuilderSettings.instance.lightmapUvs, mesh);
                 if (BuilderSettings.instance.dirtMasks && VertexDirt.For(part)) VertexDirt.Write(part, mesh);
                 owners[mesh] = part;
                 if (key != null) sameAs[key] = mesh;
             }
+            var rest = new Timed("apply: slots, materials, colliders");
             Use(mesh, part);
             if (fields != null)
             {
@@ -2695,10 +2759,15 @@ namespace BasicBuilder.EditorTools
                 mc.sharedMesh = mesh;
             }
             else if (mc != null && mc.sharedMesh == mesh) Object.DestroyImmediate(mc); // our collider, no longer wanted
-            if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
+            rest.Dispose();
+            using (new Timed("apply: scene marked changed"))
+                if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
             // every mesh made (and cut) is checked at once, so a problem shows where it happens
-            if (BuilderSettings.instance.checkMeshes) geometry[Ids.Of(part)] = BakeChecks.Part(part);
-            else geometry.Remove(Ids.Of(part));
+            using (new Timed("apply: mesh checks"))
+            {
+                if (BuilderSettings.instance.checkMeshes) geometry[Ids.Of(part)] = booleans != null && booleans.Count > 0 ? BakeChecks.Part(part) : BakeChecks.Part(part, sig);
+                else geometry.Remove(Ids.Of(part));
+            }
             Revision++;
         }
 

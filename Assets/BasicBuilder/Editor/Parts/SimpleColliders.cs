@@ -26,6 +26,53 @@ namespace BasicBuilder.EditorTools
             return choice;
         }
 
+        // the boxes of a holder being built again that may be taken again (see Holder); those left go with Done
+        static readonly Dictionary<Transform, Queue<GameObject>> spare = new Dictionary<Transform, Queue<GameObject>>();
+
+        /// <summary>The boxes of a holder built again that were not taken again: gone.</summary>
+        public static void Done(Transform holder)
+        {
+            if (holder == null || !spare.TryGetValue(holder, out var left)) return;
+            spare.Remove(holder);
+            foreach (var go in left) if (go != null) Object.DestroyImmediate(go);
+        }
+
+        /// <summary>The part's boxes built (see <see cref="Done(Transform)"/>).</summary>
+        public static void Done(Component part)
+        {
+            if (part != null) Done(part.transform.Find(Name));
+        }
+
+        // within a refresh pass: how many mesh colliders use each convex piece mesh, counted once for the pass (a piece is
+        // deleted with its collider only when no other uses it: a copy of the part may)
+        static Dictionary<Mesh, int> users;
+        static bool inPass;
+
+        public static bool BeginPass()
+        {
+            if (inPass) return false;
+            inPass = true;
+            users = null;
+            return true;
+        }
+
+        public static void EndPass()
+        {
+            inPass = false;
+            users = null;
+            foreach (var h in spare.Keys.ToList()) Done(h);
+        }
+
+        static Dictionary<Mesh, int> Users()
+        {
+            if (users != null && inPass) return users;
+            var u = new Dictionary<Mesh, int>();
+            foreach (var mc in Resources.FindObjectsOfTypeAll<MeshCollider>())
+                if (mc != null && mc.sharedMesh != null) u[mc.sharedMesh] = u.TryGetValue(mc.sharedMesh, out int n) ? n + 1 : 1;
+            if (inPass) users = u;
+            return u;
+        }
+
         /// <summary>A part moved to another layer: its colliders follow (without a rebuild).</summary>
         public static void FollowLayer(Component part)
         {
@@ -37,6 +84,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>The empty holder of the part's simple colliders, or null (and the holder removed) when off.</summary>
         public static Transform Holder(Component part, bool on)
         {
+            using var timing = new BuilderSystem.Timed("collider holder");
             var holder = part.transform.Find(Name);
             // more than one: left by 2.40.0 and older (a room took an array's copies apart onto the original); only
             // the builder's own holders, by their name, go, never colliders of the user's
@@ -46,17 +94,27 @@ namespace BasicBuilder.EditorTools
                     var extra = part.transform.GetChild(i);
                     if (extra != holder && extra.name == Name) Object.DestroyImmediate(extra.gameObject);
                 }
+            if (holder != null) Done(holder);
             // the convex pieces' meshes are ours: they go with their colliders, unless a copy of the part still uses them
             if (holder != null)
-                foreach (var mc in holder.GetComponentsInChildren<MeshCollider>(true))
+            {
+                var pieces = holder.GetComponentsInChildren<MeshCollider>(true);
+                if (pieces.Length > 0)
                 {
-                    var mesh = mc.sharedMesh;
-                    if (mesh != null && mesh.name == "Builder Collider" && !EditorUtility.IsPersistent(mesh) &&
-                        !Resources.FindObjectsOfTypeAll<MeshCollider>().Any(o => o != mc && o.sharedMesh == mesh)) Object.DestroyImmediate(mesh);
+                    var users = Users();
+                    foreach (var mc in pieces)
+                    {
+                        var mesh = mc.sharedMesh;
+                        if (mesh == null || mesh.name != "Builder Collider" || EditorUtility.IsPersistent(mesh)) continue;
+                        if (users.TryGetValue(mesh, out int n) && n > 1) { users[mesh] = n - 1; continue; }
+                        users.Remove(mesh);
+                        Object.DestroyImmediate(mesh);
+                    }
                 }
+            }
             if (!on)
             {
-                if (holder != null) Object.DestroyImmediate(holder.gameObject);
+                if (holder != null) { spare.Remove(holder); Object.DestroyImmediate(holder.gameObject); }
                 return null;
             }
             if (holder == null)
@@ -66,7 +124,21 @@ namespace BasicBuilder.EditorTools
             }
             // the colliders are on the part's layer (its physics and queries go by it)
             holder.gameObject.layer = part.gameObject.layer;
-            for (int i = holder.childCount - 1; i >= 0; i--) Object.DestroyImmediate(holder.GetChild(i).gameObject);
+            // its plain boxes are taken again by the boxes made next (making and deleting objects was most of the time); the
+            // rest, and those not taken again, go
+            Queue<GameObject> reuse = null;
+            for (int i = 0; i < holder.childCount; i++)
+            {
+                var c = holder.GetChild(i).gameObject;
+                if (c.name == "Box" && c.GetComponents<Component>().Length == 2 && c.TryGetComponent<BoxCollider>(out _))
+                    (reuse ??= new Queue<GameObject>()).Enqueue(c);
+            }
+            for (int i = holder.childCount - 1; i >= 0; i--)
+            {
+                var c = holder.GetChild(i).gameObject;
+                if (reuse == null || !reuse.Contains(c)) Object.DestroyImmediate(c);
+            }
+            if (reuse != null) spare[holder] = reuse;
             return holder;
         }
 
@@ -79,6 +151,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         public static void Tidy(Component part)
         {
+            Done(part);
             var mode = BuilderSettings.instance.colliderMerge;
             if (mode == ColliderMerge.Standard || part == null) return;
             var holder = part.transform.Find(Name);
@@ -165,11 +238,29 @@ namespace BasicBuilder.EditorTools
 
         public static BoxCollider Box(Transform holder, Vector3 centre, Quaternion rotation, Vector3 size)
         {
-            var go = new GameObject("Box") { layer = holder.gameObject.layer };
-            go.transform.SetParent(holder, false);
+            BoxCollider b;
+            GameObject go = null;
+            if (spare.TryGetValue(holder, out var reuse))
+                while (reuse.Count > 0 && go == null) go = reuse.Dequeue();
+            if (go != null)
+            {
+                go.layer = holder.gameObject.layer;
+                go.transform.SetAsLastSibling();
+                go.transform.localScale = Vector3.one;
+                b = go.GetComponent<BoxCollider>();
+                b.center = Vector3.zero;
+                b.isTrigger = false;
+                b.sharedMaterial = null;
+                b.enabled = true;
+            }
+            else
+            {
+                go = new GameObject("Box") { layer = holder.gameObject.layer };
+                go.transform.SetParent(holder, false);
+                b = go.AddComponent<BoxCollider>();
+            }
             go.transform.localPosition = centre;
             go.transform.localRotation = rotation;
-            var b = go.AddComponent<BoxCollider>();
             b.size = size;
             return b;
         }
@@ -370,6 +461,7 @@ namespace BasicBuilder.EditorTools
             var mc = go.AddComponent<MeshCollider>();
             mc.convex = true;
             mc.sharedMesh = mesh;
+            if (users != null) users[mesh] = 1;
             return mc;
         }
 

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 namespace BasicBuilder.EditorTools
@@ -48,6 +49,38 @@ namespace BasicBuilder.EditorTools
         /// <summary>The checks of one part's own mesh.</summary>
         public static List<Issue> Part(Component part) => Check(part, null, 0);
 
+        // a mesh's own checks in its own space, by the signature it was built from: the parts sharing it (a street of
+        // same houses) are checked once
+        static readonly Dictionary<Mesh, (string sig, bool imported, List<Issue> issues)> byMesh = new Dictionary<Mesh, (string, bool, List<Issue>)>();
+
+        /// <summary>
+        /// As <see cref="Part"/>, the mesh's checks taken from another part built the same way when this one stands unscaled
+        /// and unmirrored (then its world is its mesh moved and turned); else worked out for it alone.
+        /// </summary>
+        public static List<Issue> Part(Component part, string sig)
+        {
+            var mf = part != null ? part.GetComponent<MeshFilter>() : null;
+            var mesh = mf != null ? mf.sharedMesh : null;
+            var s = part != null ? part.transform.lossyScale : Vector3.zero;
+            if (mesh == null || sig == null || (s - Vector3.one).sqrMagnitude > 1e-8f) return Part(part);
+            bool imported = part is BuilderCutTarget;
+            if (!byMesh.TryGetValue(mesh, out var kept) || kept.sig != sig || kept.imported != imported)
+            {
+                if (byMesh.Count > 4096) foreach (var gone in byMesh.Keys.Where(k => k == null).ToList()) byMesh.Remove(gone);
+                byMesh[mesh] = kept = (sig, imported, Check(part, null, 0, Matrix4x4.identity, false));
+            }
+            var t = part.transform;
+            var issues = new List<Issue>();
+            foreach (var i in kept.issues)
+            {
+                var marks = new List<(Vector3, Vector3)>(i.marks.Count);
+                foreach (var (a, b) in i.marks) marks.Add((t.TransformPoint(a), t.TransformPoint(b)));
+                issues.Add(new Issue { kind = i.kind, part = part, other = i.other, at = t.TransformPoint(i.at), count = i.count, marks = marks });
+            }
+            Materials(part, mesh, issues);
+            return issues;
+        }
+
         /// <summary>Every part's own checks, and faces of different parts over each other.</summary>
         public static List<Issue> Run(IList<Component> parts)
         {
@@ -86,11 +119,17 @@ namespace BasicBuilder.EditorTools
 
         static List<Issue> Check(Component part, List<Tri> all, int index)
         {
+            var mf = part != null ? part.GetComponent<MeshFilter>() : null;
+            return Check(part, all, index, mf != null ? mf.transform.localToWorldMatrix : Matrix4x4.identity, true);
+        }
+
+        /// <summary>The checks in the space <paramref name="space"/> takes the mesh to (the world, or its own).</summary>
+        static List<Issue> Check(Component part, List<Tri> all, int index, Matrix4x4 space, bool materials)
+        {
             var issues = new List<Issue>();
             var mf = part != null ? part.GetComponent<MeshFilter>() : null;
             if (mf == null || mf.sharedMesh == null) return issues;
             var m = mf.sharedMesh;
-            var t = mf.transform;
             var v = m.vertices;
             var normals = m.normals;
             var uv = m.uv;
@@ -115,12 +154,12 @@ namespace BasicBuilder.EditorTools
                 for (int i = 0; i < tris.Length; i += 3)
                 {
                     int ia = tris[i], ib = tris[i + 1], ic = tris[i + 2];
-                    Vector3 a = t.TransformPoint(v[ia]), b = t.TransformPoint(v[ib]), c = t.TransformPoint(v[ic]);
+                    Vector3 a = space.MultiplyPoint3x4(v[ia]), b = space.MultiplyPoint3x4(v[ib]), c = space.MultiplyPoint3x4(v[ic]);
                     var cr = Vector3.Cross(b - a, c - a);
                     if (cr.magnitude < 2e-8f) { Note(Kind.DegenerateTriangles, a, b, c); continue; }
                     var n = cr.normalized;
                     // its corners' normals face the other way
-                    if (normals.Length == v.Length && Vector3.Dot(n, t.TransformDirection(normals[ia] + normals[ib] + normals[ic])) < 0f) Note(Kind.FlippedNormals, a, b, c);
+                    if (normals.Length == v.Length && Vector3.Dot(n, space.rotation * (normals[ia] + normals[ib] + normals[ic])) < 0f) Note(Kind.FlippedNormals, a, b, c);
                     // UVs that are not numbers, squashed flat, or mirrored (Basic Builder never mirrors a texture)
                     if (uv.Length == v.Length)
                     {
@@ -156,16 +195,19 @@ namespace BasicBuilder.EditorTools
                 if (kv.Value + against == 1) { if (!imported) Note(Kind.OpenEdges, x, y, null); }
                 else if (kv.Value != against) Note(Kind.NonManifold, x, y, null);
             }
-            var renderer = part.GetComponent<MeshRenderer>();
-            if (renderer != null)
-            {
-                var mats = renderer.sharedMaterials;
-                int missing = 0;
-                for (int s = 0; s < m.subMeshCount; s++) if (s >= mats.Length || mats[s] == null) missing++;
-                if (missing > 0) issues.Add(new Issue { kind = Kind.MissingMaterials, part = part, at = renderer.bounds.center, count = missing, marks = new List<(Vector3, Vector3)>() });
-            }
+            if (materials) Materials(part, m, issues);
             issues.AddRange(found.Values);
             return issues;
+        }
+
+        static void Materials(Component part, Mesh m, List<Issue> issues)
+        {
+            var renderer = part.GetComponent<MeshRenderer>();
+            if (renderer == null) return;
+            var mats = renderer.sharedMaterials;
+            int missing = 0;
+            for (int s = 0; s < m.subMeshCount; s++) if (s >= mats.Length || mats[s] == null) missing++;
+            if (missing > 0) issues.Add(new Issue { kind = Kind.MissingMaterials, part = part, at = renderer.bounds.center, count = missing, marks = new List<(Vector3, Vector3)>() });
         }
 
         static Vector3Int Q(Vector3 p) => Vector3Int.RoundToInt(p * 1000f);

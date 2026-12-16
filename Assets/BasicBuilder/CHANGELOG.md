@@ -2,6 +2,25 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.41.0] - 2026-12-16
+
+### Changed
+- Rebuild All makes each different mesh once afresh in its pass (it no longer takes one built before it), then shares it
+  with every part built the same way, as before.
+- A wall built the same way as one already built in the pass takes what the wall mesher worked out for that one (unless
+  something was refused or warned of), instead of working it out again.
+- The box colliders of a part built again take its old box objects again (moved and resized) instead of deleting them
+  and making new ones; only those left over go.
+- Check Meshes checks a mesh once for all the parts sharing it (in its own space, then moved onto each part); a part that
+  is scaled, mirrored or cut is checked on its own, as before.
+- A part's convex collider pieces are counted once per refresh pass to know whether another part still uses their mesh
+  (it was a search of the whole scene for every piece).
+
+### Measured (3000 houses)
+- Rebuild All: 125 s before, now 48 s. Walls 64.5 s before, now 9.5 s (the mesher 25.7 s before, now 0.3 s; their box
+  colliders 17.4 s before, now 1.5 s); checking the meshes 29.5 s before, now under 1 s. Of 147,000 parts 724 meshes are
+  made, the rest shared; making them (with lightmap UVs) takes 9.3 s.
+
 ## [2.40.1] - 2026-12-16
 
 ### Fixed

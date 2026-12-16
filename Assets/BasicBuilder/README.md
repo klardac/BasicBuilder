@@ -1,4 +1,4 @@
-# Basic Builder 2.40.1
+# Basic Builder 2.41.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -360,7 +360,7 @@ How the UVs run:
   instead of 25.4. The boxes stay under the part, on its layer, in its Rigidbody; a reference to one box object of a part
   does not survive the switch. Switching rebuilds the parts once (156 s with 3000 houses).
 - Edits stay local: dragging a wall among 3000 houses took 16 ms a frame; undo and redo 70-90 ms; a refresh of everything
-  with nothing changed (after a setting or a deletion at the top) 1.1 s.
+  with nothing changed (after a setting or a deletion at the top) 1.1 s; Rebuild All 48 s.
 
 ## Limits
 
