@@ -477,7 +477,8 @@ namespace BasicBuilder.EditorTools
 
             // the walls: one per piece, the first one kept as the others' pattern
             var walls = new List<BuilderWall>();
-            foreach (Transform c in r.transform) if (c.TryGetComponent<BuilderWall>(out var w)) walls.Add(w);
+            // an array's copies of a wall are the array's, not more walls of the room (it would take them apart)
+            foreach (Transform c in r.transform) if (c.TryGetComponent<BuilderWall>(out var w) && !c.TryGetComponent<BuilderArrayCopy>(out _)) walls.Add(w);
             var openings = new List<BuilderOpening>();
             foreach (var w in walls)
                 foreach (Transform c in w.transform)
@@ -538,7 +539,8 @@ namespace BasicBuilder.EditorTools
             // walls no piece needs go; what else is on them stays with the first
             for (int k = Mathf.Max(1, pieces.Count); k < walls.Count; k++)
             {
-                foreach (var c in walls[k].transform.Cast<Transform>().ToList()) c.SetParent(walls[0].transform, true);
+                // (its generated colliders go with it)
+                foreach (var c in walls[k].transform.Cast<Transform>().ToList()) if (c.name != SimpleColliders.Name) c.SetParent(walls[0].transform, true);
                 Object.DestroyImmediate(walls[k].gameObject);
                 changed = true;
             }
@@ -611,7 +613,7 @@ namespace BasicBuilder.EditorTools
             var outlines = Region(own, boxes, false);
 
             var floors = new List<BuilderFloor>();
-            foreach (Transform c in r.transform) if (c.TryGetComponent<BuilderFloor>(out var f)) floors.Add(f);
+            foreach (Transform c in r.transform) if (c.TryGetComponent<BuilderFloor>(out var f) && !c.TryGetComponent<BuilderArrayCopy>(out _)) floors.Add(f);
             while (floors.Count < Mathf.Max(1, outlines.Count)) floors.Add(NewPart<BuilderFloor>(r, "Floor", floors.Count > 0 ? floors[0] : null));
             bool changed = false;
             for (int k = 0; k < outlines.Count; k++)
@@ -630,7 +632,7 @@ namespace BasicBuilder.EditorTools
             if (outlines.Count == 0 && floors[0].gameObject.activeSelf) { floors[0].gameObject.SetActive(false); changed = true; }
             for (int k = Mathf.Max(1, outlines.Count); k < floors.Count; k++)
             {
-                foreach (var c in floors[k].transform.Cast<Transform>().ToList()) c.SetParent(floors[0].transform, true);
+                foreach (var c in floors[k].transform.Cast<Transform>().ToList()) if (c.name != SimpleColliders.Name) c.SetParent(floors[0].transform, true);
                 Object.DestroyImmediate(floors[k].gameObject);
                 changed = true;
             }

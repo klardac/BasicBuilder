@@ -1,6 +1,6 @@
 {
   "name": "com.klardac.basicbuilder",
-  "version": "2.40.0",
+  "version": "2.40.1",
   "displayName": "Basic Builder",
   "description": "Editor-only building tool: walls, floors, doors, windows, columns, railings and stairs built from clean quad meshes with texel-density-correct UVs, organised in building levels. Works with the Built-in pipeline, URP and HDRP. Does not need Basic Cutter.",
   "unity": "6000.0",

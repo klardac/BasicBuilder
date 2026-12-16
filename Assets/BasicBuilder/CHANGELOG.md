@@ -2,6 +2,14 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.40.1] - 2026-12-16
+
+### Fixed
+- An array of a room's wall or floor: the room took the copies for walls (or floors) of its own that no piece needed,
+  moved what was on them to the original and deleted them; the array made them again from the original, so its box
+  colliders grew four times at every refresh (4, 16, 64, 256). The room now leaves an array's copies alone, and the
+  colliders of a wall or floor it removes go with it.
+
 ## [2.40.0] - 2026-12-16
 
 ### Changed
@@ -31,9 +39,6 @@ All notable changes to Basic Builder. Dates are when the version was prepared.
   Standard + Optimized boxes: 1113 MB, 384,000 objects, 22.0 s, 21.7 s, 18.4 s;
   Compact + Optimized boxes: 1067 MB, 384,000 objects, 24.9 s, 21.6 s, 18.3 s.
   Unity's allocated memory after opening stayed at 2.5-2.6 GB in all three.
-
-### Known
-- An array of a part with box colliders gains boxes on its copies refresh after refresh (17, 65, 257...).
 
 ## [2.39.0] - 2026-12-16
 

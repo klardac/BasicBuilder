@@ -162,12 +162,6 @@ namespace BasicBuilder.Tests
 
             // an array of a wall in the third house: copies made, then more of them
             var source = h3.GetComponentsInChildren<BuilderWall>().First();
-            // shortcut: no box colliders on the copied wall: copies of a wall with them gain boxes refresh after refresh
-            // (a fault of arrays of their own, not of the quick check); with them once that is mended
-            Undo.RecordObject(source, "No Colliders");
-            source.colliderType = PartCollider.None;
-            Edited(source);
-            AssertSameAsFullRebuild("a wall's colliders taken away");
             var array = ArrayOps.Add(source.gameObject);
             Edited(array);
             AssertSameAsFullRebuild("an array added");
