@@ -263,6 +263,11 @@ namespace BasicBuilder.Tests
             yield return null;
             Step("Refresh with nothing changed, again", () => BuilderSystem.RefreshAll());
             yield return null;
+            // as the editor does it (after a setting changed, a scene opened...): from its update, with the kept list of parts
+            Step("Refresh of everything from the editor's update, nothing changed", () => { BuilderSystem.MarkDirty(); BuilderSystem.RefreshPending(); });
+            yield return null;
+            Step("Again", () => { BuilderSystem.MarkDirty(); BuilderSystem.RefreshPending(); });
+            yield return null;
             BuilderSystem.RefreshPending();
             yield return null;
             var b = Object.FindObjectsByType<Building>(FindObjectsSortMode.InstanceID)[1500];

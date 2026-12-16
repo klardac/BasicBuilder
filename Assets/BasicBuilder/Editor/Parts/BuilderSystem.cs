@@ -45,8 +45,13 @@ namespace BasicBuilder.EditorTools
                 return mods;
             };
             EditorApplication.update += Update;
-            EditorSceneManager.sceneOpened += (s, m) => MarkDirty();
-            BuilderSettings.Changed += () => MarkDirty();
+            EditorSceneManager.sceneOpened += (s, m) => { PartsMayHaveChanged(); MarkDirty(); };
+            EditorSceneManager.sceneClosed += _ => PartsMayHaveChanged();
+            EditorSceneManager.newSceneCreated += (s, a, b) => PartsMayHaveChanged();
+            UnityEditor.SceneManagement.PrefabStage.prefabStageOpened += _ => PartsMayHaveChanged();
+            UnityEditor.SceneManagement.PrefabStage.prefabStageClosing += _ => PartsMayHaveChanged();
+            Undo.undoRedoPerformed += PartsMayHaveChanged;
+            BuilderSettings.Changed += () => { OutsideRevision++; MarkDirty(); };
         }
 
         /// <summary>
@@ -164,16 +169,19 @@ namespace BasicBuilder.EditorTools
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructure:
                         topMaybeChanged = true;
+                        partsStale = true;
                         stream.GetChangeGameObjectStructureEvent(i, out var structure);
                         changedIds.Add(structure.instanceId);
                         break;
                     case ObjectChangeKind.ChangeGameObjectStructureHierarchy:
                         topMaybeChanged = true;
+                        partsStale = true;
                         stream.GetChangeGameObjectStructureHierarchyEvent(i, out var hierarchy);
                         changedIds.Add(hierarchy.instanceId);
                         break;
                     case ObjectChangeKind.ChangeGameObjectParent:
                         topMaybeChanged = true;
+                        partsStale = true;
                         stream.GetChangeGameObjectParentEvent(i, out var parent);
                         changedIds.Add(parent.instanceId);
                         changedIds.Add(parent.previousParentInstanceId);
@@ -185,11 +193,13 @@ namespace BasicBuilder.EditorTools
                         break;
                     case ObjectChangeKind.CreateGameObjectHierarchy:
                         topMaybeChanged = true;
+                        partsStale = true;
                         stream.GetCreateGameObjectHierarchyEvent(i, out var created);
                         changedIds.Add(created.instanceId);
                         break;
                     case ObjectChangeKind.DestroyGameObjectHierarchy:
                         topMaybeChanged = true;
+                        partsStale = true;
                         // gone: its parent stands for it (where it was is still known from the parent's last bounds)
                         stream.GetDestroyGameObjectHierarchyEvent(i, out var destroyed);
                         // a part: the gap it leaves is known from its last bounds; anything else: its parent stands for it
@@ -199,6 +209,7 @@ namespace BasicBuilder.EditorTools
                         break;
                     case ObjectChangeKind.ChangeScene:
                         topMaybeChanged = true;
+                        partsStale = true;
                         sceneChanged = true;
                         break;
                     case ObjectChangeKind.ChangeAssetObjectProperties:
@@ -208,9 +219,12 @@ namespace BasicBuilder.EditorTools
                         if (IsVisibilityState(asset.instanceId)) break;
                         topMaybeChanged = true;
                         everything = true;
+                        // a material, mesh, model or Basic Builder asset: any building may follow it
+                        if (ShapesBuildings(asset.instanceId)) OutsideRevision++;
                         Why = "event " + stream.GetEventType(i);
                         break;
                     default:
+                        OutsideRevision++;
                         topMaybeChanged = true;
                         everything = true;
                         Why = "event " + stream.GetEventType(i);
@@ -270,7 +284,10 @@ namespace BasicBuilder.EditorTools
                 everything = false;
                 changedIds.Clear();
                 goneIds.Clear();
-                RefreshAll();
+                // the change events are in by now: the kept list of parts is up to date
+                fromUpdate = true;
+                try { RefreshAll(); }
+                finally { fromUpdate = false; }
                 return;
             }
             var changed = new List<Object>();
@@ -311,8 +328,22 @@ namespace BasicBuilder.EditorTools
         static void Remember(GameObject root) => Remember(root, true);
 
         /// <summary>A root's bounds and change counts (and, with <paramref name="parts"/>, each of its parts' bounds).</summary>
+        // where each root stood when remembered, and the roots with a part rebuilt since the last full refresh
+        static readonly Dictionary<GameObject, Matrix4x4> rootMatrix = new Dictionary<GameObject, Matrix4x4>();
+        static readonly HashSet<GameObject> rebuiltRoots = new HashSet<GameObject>();
+
+        static void ForgetRoot(GameObject r)
+        {
+            rootBounds.Remove(r);
+            rootIndex.Unregister(r);
+            stamps.Remove(r);
+            objectStamps.Remove(r);
+            rootMatrix.Remove(r);
+        }
+
         static void Remember(GameObject root, bool parts)
         {
+            rootMatrix[root] = root.transform.localToWorldMatrix;
             if (BoundsOf(root, out var b)) { rootBounds[root] = b; rootIndex.Register(root, b); }
             else { rootBounds.Remove(root); rootIndex.Unregister(root); }
             DetailSimulation.BoundsChanged();
@@ -694,7 +725,13 @@ namespace BasicBuilder.EditorTools
             using var __ = new Timed(Timing != null ? t.Name : null);
             bool built = RefreshPart(part, force);
             // a rebuilt part may now be inside or outside, or have new renderers
-            if (built) { InteriorView.Touched(part); InsideVisibility.Touched(part); BuildingLook.Touched(part); }
+            if (built)
+            {
+                InteriorView.Touched(part); InsideVisibility.Touched(part); BuildingLook.Touched(part);
+                var root = RootOf(part.gameObject);
+                rebuiltRoots.Add(root);
+                rebuiltSince.Add(root);
+            }
             return built;
         }
 
@@ -749,29 +786,248 @@ namespace BasicBuilder.EditorTools
                             foreach (var p in s.GetComponentsInParent(t, true)) if (seen.Add(p)) parts.Add(p);
                         }
             }
-            else
-                foreach (var t in PartTypes)
-                    foreach (Component p in Resources.FindObjectsOfTypeAll(t))
-                        if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) parts.Add(p);
+            else parts.AddRange(PartsInStage(stage));
             finding.Dispose();
-            bool any = Refresh(parts, force);
+            // the buildings nothing that shapes them changed in since they were last found up to date are passed over
+            // only from the editor's update: a script setting a field (without marking it changed) and refreshing itself is
+            // looked at in full
+            var quick = !force && held == null && fromUpdate ? QuickCheck(parts) : null;
+            bool any = Refresh(quick != null ? quick.toLook : parts, force);
             if (held == null)
             {
                 using var remembering = new Timed("remembering places");
-                // every building's place, for the changes that come next
-                rootBounds.Clear();
-                rootIndex.Clear();
-                stamps.Clear();
-                objectStamps.Clear();
-                partBounds.Clear();
                 var roots = new HashSet<GameObject>();
                 foreach (var p in parts) if (p != null) roots.Add(RootOf(p.gameObject));
-                foreach (var r in roots) Remember(r);
+                // those gone forgotten; then remembered again only the roots never remembered, moved, or with a part rebuilt
+                // (one changed otherwise keeps its old change count: an undo then looks at it once more, nothing worse)
+                foreach (var r in rootBounds.Keys.Where(r => r == null || !roots.Contains(r)).ToList()) ForgetRoot(r);
+                foreach (var r in stamps.Keys.Where(r => r == null || !roots.Contains(r)).ToList()) ForgetRoot(r);
+                foreach (var kv in partBounds.Where(kv => kv.Value.root == null || !roots.Contains(kv.Value.root)).ToList()) partBounds.Remove(kv.Key);
+                foreach (var r in roots)
+                    if (force || rebuiltRoots.Contains(r) || !stamps.ContainsKey(r) || !rootMatrix.TryGetValue(r, out var m) || m != r.transform.localToWorldMatrix)
+                        Remember(r);
+                rebuiltRoots.Clear();
                 topMaybeChanged = false;
                 topKey = TopKey();
                 RememberCutters();
             }
+            // once the places are remembered: the keys for the next quick check
+            if (quick != null) using (new Timed("quick check")) QuickRemember(quick);
             if (any) SceneView.RepaintAll();
+        }
+
+        // the parts in the open scenes (or prefab), found once and again only when objects or components came or went, a
+        // scene opened or closed, the stage changed or an undo ran
+        static List<Component> stageParts;
+        static StageHandle partsStage;
+        static bool partsStale = true;
+        // a refresh the editor's update started (the change events of the frame are in): only it uses the kept list; one
+        // called straight after making a part (in the same frame) looks again
+        static bool fromUpdate;
+
+        /// <summary>The parts in the stage now (kept between refreshes; see above).</summary>
+        internal static List<Component> PartsInStage(StageHandle stage)
+        {
+            long shape = HierarchyKey(stage);
+            if (!fromUpdate || partsStale || stageParts == null || stage != partsStage || shape != partsShape)
+            {
+                partsShape = shape;
+                stageParts = new List<Component>();
+                foreach (var t in PartTypes)
+                    foreach (Component p in Resources.FindObjectsOfTypeAll(t))
+                        if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) stageParts.Add(p);
+                partsStage = stage;
+                partsStale = false;
+            }
+            else stageParts.RemoveAll(p => p == null);
+            return stageParts;
+        }
+
+        static void PartsMayHaveChanged() => partsStale = true;
+
+        static long partsShape;
+
+        /// <summary>
+        /// The open scenes' (or prefab's) top objects and how many objects each holds: an object made or deleted moves it at
+        /// once, before its change event comes (a part added to an object that was there already waits for the event).
+        /// </summary>
+        static long HierarchyKey(StageHandle stage)
+        {
+            unchecked
+            {
+                long k = 17;
+                void Add(UnityEngine.SceneManagement.Scene s)
+                {
+                    if (!s.isLoaded) return;
+                    k = k * 31 + s.GetHashCode();
+                    foreach (var r in s.GetRootGameObjects()) k = k * 31 + r.GetInstanceID() * 7L + r.transform.hierarchyCount;
+                }
+                var prefab = UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage();
+                if (prefab != null && stage == prefab.stageHandle) Add(prefab.scene);
+                else for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++) Add(UnityEngine.SceneManagement.SceneManager.GetSceneAt(i));
+                return k;
+            }
+        }
+
+        // ------------------------------------------------------------------ quick check
+
+        /// <summary>
+        /// Counts what may shape any building from outside it: the settings and the assets (materials, surfaces, models), and
+        /// unknown changes. Moving the camera, selecting, hiding or Performance Mode never count.
+        /// </summary>
+        internal static int OutsideRevision;
+        // each building's quick key when all its parts were last found up to date
+        static readonly Dictionary<Building, long> verified = new Dictionary<Building, long>();
+        internal static int QuickSkipped;
+
+        sealed class Quick
+        {
+            public List<Component> toLook;
+            public HashSet<Building> looked = new HashSet<Building>();
+            public Dictionary<Building, long> keys;
+            public List<Component> loose;
+        }
+
+        // what reached in from outside when the buildings were last found up to date (see OutsideNow)
+        static long verifiedOutside;
+
+        /// <summary>What may reach into any building from outside: the settings and assets, the cutters, the parts outside buildings.</summary>
+        static long OutsideNow(List<Component> loose)
+        {
+            unchecked
+            {
+                long outside = OutsideRevision;
+                foreach (var c in BuilderBooleanCutter.Enabled)
+                    if (c != null) outside = outside * 31 + c.GetInstanceID() * 7 + EditorUtility.GetDirtyCount(c) * 131 + c.transform.localToWorldMatrix.GetHashCode();
+                foreach (var p in loose)
+                    if (p != null) outside = outside * 31 + p.GetInstanceID() * 7 + EditorUtility.GetDirtyCount(p) * 131 + p.transform.localToWorldMatrix.GetHashCode();
+                return outside;
+            }
+        }
+
+        /// <summary>The parts of the buildings whose quick key moved (and every part outside a building); null to look at all.</summary>
+        static Quick QuickCheck(List<Component> parts)
+        {
+            using var _ = new Timed("quick check");
+            var keyOf = new Dictionary<Building, long>();
+            Building Of(Component p) => p.GetComponentInParent<Building>(true);
+            var byBuilding = new Dictionary<Building, List<Component>>();
+            var loose = new List<Component>();
+            foreach (var p in parts)
+            {
+                if (p == null) continue;
+                var b = Of(p);
+                if (b == null) { loose.Add(p); continue; }
+                if (!byBuilding.TryGetValue(b, out var l)) byBuilding[b] = l = new List<Component>();
+                l.Add(p);
+            }
+            bool outsideSame = OutsideNow(loose) == verifiedOutside;
+            long Own(Building b)
+            {
+                if (!keyOf.TryGetValue(b, out long k)) keyOf[b] = k = FloorEdges.KeyOf(b);
+                return k;
+            }
+            var keys = new Dictionary<Building, long>();
+            var looked = new HashSet<Building>();
+            var toLook = new List<Component>(loose);
+            foreach (var kv in byBuilding)
+            {
+                long k = QuickKey(kv.Key, Own);
+                keys[kv.Key] = k;
+                bool same = outsideSame && verified.TryGetValue(kv.Key, out long was) && was == k;
+                // a part that lost its mesh (a compact scene) is always looked at
+                if (same) foreach (var p in kv.Value) if (p.TryGetComponent<MeshFilter>(out var mf) && mf.sharedMesh == null) { same = false; break; }
+                if (same) { QuickSkipped += kv.Value.Count; continue; }
+                toLook.AddRange(kv.Value);
+                looked.Add(kv.Key);
+            }
+            return new Quick { toLook = toLook, keys = keys, looked = looked, loose = loose };
+        }
+
+        /// <summary>A building's own key with its neighbours' (those touching it).</summary>
+        static long QuickKey(Building b, System.Func<Building, long> own)
+        {
+            unchecked
+            {
+                long k = own(b);
+                if (rootBounds.TryGetValue(b.gameObject, out var bounds))
+                {
+                    bounds.Expand(NeighbourGap * 2f);
+                    long n = 0;
+                    foreach (var r in rootIndex.QueryBounds(bounds))
+                    {
+                        if (r == null || r == b.gameObject) continue;
+                        var nb = r.GetComponent<Building>();
+                        n += nb != null ? own(nb) * 31 + r.GetInstanceID() : r.GetInstanceID() * 17L + EditorUtility.GetDirtyCount(r.transform);
+                    }
+                    k = k * 31 + n;
+                }
+                else k = k * 31 + 7; // never placed: looked at until it is
+                return k;
+            }
+        }
+
+        /// <summary>After the refresh: each building's key as it is now (those looked at, and beside them, counted again), for the next quick check.</summary>
+        static void QuickRemember(Quick quick)
+        {
+            var before = quick.keys;
+            // as things are after the refresh: a part outside buildings that changed itself in it is not a change next time
+            verifiedOutside = OutsideNow(quick.loose);
+            var keyOf = new Dictionary<Building, long>();
+            long Own(Building b)
+            {
+                if (!keyOf.TryGetValue(b, out long k)) keyOf[b] = k = FloorEdges.KeyOf(b);
+                return k;
+            }
+            // those looked at may have had a change count moved without a rebuild: counted again, as those rebuilt
+            var redo = new HashSet<Building>(quick.looked);
+            foreach (var r in rebuiltSince)
+                if (r != null && r.TryGetComponent<Building>(out var rb)) redo.Add(rb);
+            rebuiltSince.Clear();
+            verified.Clear();
+            foreach (var kv in before)
+            {
+                if (kv.Key == null) continue;
+                // one rebuilt, or touching one rebuilt, has a new key; the others keep theirs
+                bool near = redo.Contains(kv.Key);
+                if (!near && rootBounds.TryGetValue(kv.Key.gameObject, out var bounds))
+                {
+                    bounds.Expand(NeighbourGap * 2f);
+                    foreach (var r in rootIndex.QueryBounds(bounds))
+                        if (r != null && r.TryGetComponent<Building>(out var nb) && redo.Contains(nb)) { near = true; break; }
+                }
+                verified[kv.Key] = near ? QuickKey(kv.Key, Own) : kv.Value;
+            }
+        }
+
+        // the roots with a part rebuilt since the quick check (see QuickRemember)
+        static readonly HashSet<GameObject> rebuiltSince = new HashSet<GameObject>();
+
+        /// <summary>Whether an asset may be used by buildings (unknown ones: yes); lighting, audio, scripts and the like are not.</summary>
+        static bool ShapesBuildings(int instanceId)
+        {
+            var o = EditorUtility.InstanceIDToObject(instanceId);
+            if (o == null) return true;
+            if (o is Material || o is Mesh || o is GameObject || o is Texture || o is Shader) return true;
+            var ns = o.GetType().Namespace;
+            if (ns != null && ns.StartsWith("BasicBuilder")) return true;
+            return !(o is ScriptableObject || o is MonoScript || o is AnimationClip || o is AudioClip || o is LightingSettings
+                     || o is TerrainData || o is UnityEditor.Animations.AnimatorController);
+        }
+
+        /// <summary>For the tests: whether the kept list (when it is not to be found again anyway) holds what a search finds.</summary>
+        internal static bool KeptPartsMatch(out int kept, out int found)
+        {
+            var stage = StageUtility.GetCurrentStageHandle();
+            var scan = new HashSet<Component>();
+            foreach (var t in PartTypes)
+                foreach (Component p in Resources.FindObjectsOfTypeAll(t))
+                    if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) scan.Add(p);
+            found = scan.Count;
+            if (partsStale || stageParts == null || stage != partsStage) { kept = found; return true; }
+            var k = new HashSet<Component>(stageParts.Where(p => p != null));
+            kept = k.Count;
+            return k.SetEquals(scan);
         }
 
         /// <summary>Rebuilds the parts under an object (a building) that changed, or all of them, once its rooms and arrays are laid out.</summary>

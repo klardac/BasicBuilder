@@ -55,7 +55,7 @@ namespace BasicBuilder.EditorTools
         /// What a floor's sides are worked out from: every part of the building (its change count, its object's place and
         /// whether it is on) and its theme's change count. Any edit, undo or move in the building changes it.
         /// </summary>
-        static long KeyOf(Building b)
+        internal static long KeyOf(Building b)
         {
             if (passKeys != null && passKeys.TryGetValue(b, out long k)) return k;
             unchecked
