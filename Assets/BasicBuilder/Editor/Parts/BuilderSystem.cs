@@ -742,6 +742,7 @@ namespace BasicBuilder.EditorTools
             using var _ = marker.Auto();
             using var __ = new Timed(Timing != null ? t.Name : null);
             bool built = RefreshPart(part, force);
+            SimpleColliders.FollowLayer(part);
             // a rebuilt part may now be inside or outside, or have new renderers
             if (built)
             {

@@ -1,4 +1,4 @@
-# Basic Builder 2.39.0
+# Basic Builder 2.40.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -351,11 +351,16 @@ How the UVs run:
   ones as proxies, boxes or merged regions. With 3000 houses and regions of 100 m: 82 FPS over the town, 117 over a district,
   47 walking a street (the Scene View with Forward: 10.7, 26.6, 17.3). It changes nothing in the scene; a click selects the
   building. Proxies are kept in Library/BasicBuilderCache (safe to delete).
-- **Mesh Cache In Library** and **Compact Building Storage** (Settings > Large Scenes, off by default) keep the parts'
-  meshes in the Library, and with Compact out of the scene file; they come back when the scene opens. With many equal
-  houses the meshes are a small part of the file (3000 houses: 1235 MB instead of 1280). **Box Colliders: Optimized** puts
-  a part's boxes on far fewer objects (324,000 objects down to 117,000).
-- Edits stay local: dragging a wall among 3000 houses took 16 ms a frame, undo under a second.
+- **Mesh Cache In Library** (Settings > Large Scenes, off by default) keeps the parts' meshes in the Library.
+- **Compact Building Storage** (off by default) reduces serialized mesh data by regenerating geometry from building
+  definitions and a local cache. Actual savings depend on scene composition. In our 3,000-house benchmark, scene size
+  decreased by 3.5%. Opening a project without an existing cache can take significantly longer.
+- **Box Colliders: Optimized** puts a part's boxes on one object per direction: with 3000 houses 384,000 objects instead
+  of 591,000 and a scene file of 1113 MB instead of 1280 (13 % smaller), saved in 22 s instead of 24.5 and opened in 21.7 s
+  instead of 25.4. The boxes stay under the part, on its layer, in its Rigidbody; a reference to one box object of a part
+  does not survive the switch. Switching rebuilds the parts once (156 s with 3000 houses).
+- Edits stay local: dragging a wall among 3000 houses took 16 ms a frame; undo and redo 70-90 ms; a refresh of everything
+  with nothing changed (after a setting or a deletion at the top) 1.1 s.
 
 ## Limits
 

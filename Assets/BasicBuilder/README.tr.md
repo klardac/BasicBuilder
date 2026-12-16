@@ -1,4 +1,4 @@
-# Basic Builder 2.39.0
+# Basic Builder 2.40.0
 
 *English: [README.md](README.md)*
 
@@ -195,11 +195,16 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   kutu ya da birleşik bölge olarak. 3000 ev, 100 m bölge: kasaba 82 FPS, semt 117, sokak 47 (Forward ile Scene View: 10.7,
   26.6, 17.3). Sahnede hiçbir şeyi değiştirmez; tıklayınca bina seçilir. Proxy'ler Library/BasicBuilderCache'te tutulur
   (silinebilir).
-- **Mesh Cache In Library** ve **Compact Building Storage** (Settings > Large Scenes, varsayılan kapalı) parça mesh'lerini
-  Library'de tutar, Compact ile sahne dosyasına da yazmaz; sahne açılınca geri gelirler. Çok sayıda eş evde mesh'ler dosyanın
-  küçük bir kısmıdır (3000 ev: 1280 yerine 1235 MB). **Box Colliders: Optimized** bir parçanın kutularını çok daha az nesneye
-  toplar (324.000 nesneden 117.000'e).
-- Düzenlemeler yerel kalır: 3000 ev arasında duvar sürüklemek kare başına 16 ms, undo bir saniyenin altında.
+- **Mesh Cache In Library** (Settings > Large Scenes, varsayılan kapalı) parça mesh'lerini Library'de tutar.
+- **Compact Building Storage** (varsayılan kapalı) geometriyi bina tanımlarından ve yerel önbellekten yeniden üreterek
+  sahneye yazılan mesh verisini azaltır. Gerçek kazanç sahnenin yapısına bağlıdır. 3.000 evlik ölçümümüzde sahne boyutu
+  %3,5 küçüldü. Önbelleği olmayan bir projeyi açmak belirgin şekilde uzun sürebilir.
+- **Box Colliders: Optimized** bir parçanın kutularını her yön için tek nesneye toplar: 3000 evde 591.000 yerine 384.000
+  nesne, 1280 yerine 1113 MB sahne dosyası (%13 küçük), kayıt 24,5 yerine 22 s, açılış 25,4 yerine 21,7 s. Kutular parçanın
+  altında, onun layer'ında ve Rigidbody'sinde kalır; bir parçanın tek bir kutu nesnesine verilen referans geçişten sonra
+  kalmaz. Geçiş parçaları bir kez yeniden kurar (3000 evde 156 s).
+- Düzenlemeler yerel kalır: 3000 ev arasında duvar sürüklemek kare başına 16 ms; undo ve redo 70-90 ms; hiçbir şey
+  değişmemişken her şeyin refresh'i (bir ayar ya da üst düzeyde bir silme sonrası) 1,1 s.
 
 ## 2.33 eklemeleri (büyük sahne)
 

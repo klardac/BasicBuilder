@@ -201,5 +201,33 @@ namespace BasicBuilder.Tests
             Assert.IsFalse(boxes.Any(c => c.bounds.Contains(doorMiddle)), "the door stays open (the wall runs along x: its boxes are their bounds)");
             Assert.IsFalse(boxes.Any(c => c.isTrigger));
         }
+
+        [Test]
+        public void OptimizedColliders_StayUnderTheBuildingsRigidbody_WithItsLayer()
+        {
+            var level = b.GetLevels()[0];
+            var wall = PartOps.CreateWall(new[] { new PlanPoint(new Vector2(20f, 0f)), new PlanPoint(new Vector2(26f, 0f)), new PlanPoint(new Vector2(26f, 4f)) }, false, level.transform, 0.2f, "Body Wall");
+            wall.colliderType = PartCollider.Simple;
+            wall.gameObject.layer = 4;
+            var body = b.gameObject.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            try
+            {
+                BuilderSettings.instance.colliderMerge = ColliderMerge.Optimized;
+                BuilderSystem.RefreshAll(true);
+                var boxes = wall.GetComponentsInChildren<BoxCollider>();
+                Assert.IsNotEmpty(boxes);
+                foreach (var c in boxes)
+                {
+                    Assert.AreSame(body, c.attachedRigidbody, "a compound collider of the building's body, as before");
+                    Assert.AreEqual(4, c.gameObject.layer, "the part's layer kept");
+                    Assert.IsTrue(c.transform.IsChildOf(wall.transform), "under the part: a script on it still finds them");
+                }
+                wall.gameObject.layer = 2;
+                BuilderSystem.RefreshAll();
+                Assert.IsTrue(wall.GetComponentsInChildren<BoxCollider>().All(c => c.gameObject.layer == 2), "and follow it to another layer");
+            }
+            finally { Object.DestroyImmediate(body); }
+        }
     }
 }

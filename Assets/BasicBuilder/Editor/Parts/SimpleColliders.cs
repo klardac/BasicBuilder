@@ -26,6 +26,14 @@ namespace BasicBuilder.EditorTools
             return choice;
         }
 
+        /// <summary>A part moved to another layer: its colliders follow (without a rebuild).</summary>
+        public static void FollowLayer(Component part)
+        {
+            var holder = part.transform.Find(Name);
+            if (holder == null || holder.gameObject.layer == part.gameObject.layer) return;
+            foreach (var t in holder.GetComponentsInChildren<Transform>(true)) t.gameObject.layer = part.gameObject.layer;
+        }
+
         /// <summary>The empty holder of the part's simple colliders, or null (and the holder removed) when off.</summary>
         public static Transform Holder(Component part, bool on)
         {
@@ -48,6 +56,8 @@ namespace BasicBuilder.EditorTools
                 holder = new GameObject(Name).transform;
                 holder.SetParent(part.transform, false);
             }
+            // the colliders are on the part's layer (its physics and queries go by it)
+            holder.gameObject.layer = part.gameObject.layer;
             for (int i = holder.childCount - 1; i >= 0; i--) Object.DestroyImmediate(holder.GetChild(i).gameObject);
             return holder;
         }
@@ -147,7 +157,7 @@ namespace BasicBuilder.EditorTools
 
         public static BoxCollider Box(Transform holder, Vector3 centre, Quaternion rotation, Vector3 size)
         {
-            var go = new GameObject("Box");
+            var go = new GameObject("Box") { layer = holder.gameObject.layer };
             go.transform.SetParent(holder, false);
             go.transform.localPosition = centre;
             go.transform.localRotation = rotation;
@@ -347,7 +357,7 @@ namespace BasicBuilder.EditorTools
             mesh.vertices = v;
             mesh.triangles = t.ToArray();
             mesh.RecalculateBounds();
-            var go = new GameObject("Piece");
+            var go = new GameObject("Piece") { layer = holder.gameObject.layer };
             go.transform.SetParent(holder, false);
             var mc = go.AddComponent<MeshCollider>();
             mc.convex = true;

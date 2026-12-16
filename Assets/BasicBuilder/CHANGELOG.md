@@ -2,6 +2,39 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.40.0] - 2026-12-16
+
+### Changed
+- Undo and redo look first at the buildings their undo step was seen changing (change events and recorded property
+  modifications, kept per undo step), then at every other building a few a frame, so a change the step made unseen is
+  still followed. A step never seen, or one whose object is gone, looks at every building as before.
+- The editor's refresh of everything (after a setting, a scene opened, a top object deleted, an undo it could not place)
+  keeps the list of parts between refreshes and passes over the buildings in which nothing that shapes them changed
+  since they were last found up to date: their own and their neighbours' change counts and transforms, and what reaches
+  in from outside (settings, materials, meshes and model assets, cutters, parts outside buildings). Their rooms and
+  arrays are not laid out again either. A refresh a script calls (BuilderSystem.RefreshAll) still looks at everything.
+- Changing a lighting, audio or other asset that buildings do not use no longer marks every building changed.
+- Building places are remembered again only for buildings that moved, were rebuilt or are new.
+- Box colliders (and their holder) are on their part's layer, and follow it when it changes. They used to be on
+  Default.
+
+### Added
+- BuilderSystem.Settle(): what an undo left to look at later, and a pending refresh, done at once. Called before a scene
+  is saved, a bake, an OBJ export and a player build.
+
+### Measured (3000 houses)
+- Undo 734 ms before, now 67-114 ms; redo 762 ms before, now 74-93 ms.
+- Refresh of everything from the editor with nothing changed: 10.0 s before, now 1.1 s (finding the parts 910 ms before,
+  now 7 ms; remembering places 1.2 s before, now 0.27 s; rooms 610 ms before, now 22 ms; arrays 114 ms before, now 1 ms).
+- Storage and colliders compared (save, open, first refresh after opening):
+  Standard + Standard boxes: 1280 MB, 591,000 objects, 24.5 s, 25.4 s, 17.9 s;
+  Standard + Optimized boxes: 1113 MB, 384,000 objects, 22.0 s, 21.7 s, 18.4 s;
+  Compact + Optimized boxes: 1067 MB, 384,000 objects, 24.9 s, 21.6 s, 18.3 s.
+  Unity's allocated memory after opening stayed at 2.5-2.6 GB in all three.
+
+### Known
+- An array of a part with box colliders gains boxes on its copies refresh after refresh (17, 65, 257...).
+
 ## [2.39.0] - 2026-12-16
 
 ### Added
