@@ -96,6 +96,9 @@ namespace BasicBuilder.EditorTools
         [Tooltip("In the editor, draw what is inside (inside walls and their doors, inside stairs, railings, rugs) only for the selected buildings: a scene of many buildings draws quicker. Colliders, saved scenes, play mode and builds are not affected, but in edit mode the Game view and camera previews leave the insides out too.")]
         public bool selectedInsidesOnly;
 
+        [Tooltip("Improves editor performance by hiding distant building interiors. Affects all editor cameras, including Game View. Automatically disabled when entering Play Mode. The insides (inside walls and their doors, inside stairs, railings, rugs) of the buildings no Scene View camera is near and that are not selected are not drawn; their colliders stay, and saved scenes and builds draw everything. Works only while the GPU Resident Drawer is off.")]
+        public bool performanceMode;
+
         [Tooltip("Automatic backups kept per building (Assets/Basic Builder Backups); checkpoints are never thrown away."), Min(1)]
         public int backupsToKeep = 10;
 
@@ -183,7 +186,6 @@ namespace BasicBuilder.EditorTools
                     Field("lightmapUvs", "Lightmap UVs");
                     Field("detailShadows", "Small Parts Cast Shadows");
                     Field("checkMeshes", "Check Meshes");
-                    Field("selectedInsidesOnly", "Insides Of Selected Buildings Only");
                     Field("backupsToKeep", "Backups To Keep");
                     Field("quickActions", "Quick Actions");
                     Field("dirtMasks", "Dirt Masks (vertex colours)");
@@ -195,6 +197,14 @@ namespace BasicBuilder.EditorTools
                         EditorGUI.indentLevel--;
                     }
                     Field("centimetres", "Lengths In Centimetres");
+
+                    EditorGUILayout.Space();
+                    EditorGUILayout.LabelField("Large Scenes", EditorStyles.boldLabel);
+                    Field("performanceMode", "Performance Mode");
+                    if (BuilderSettings.instance.performanceMode)
+                        EditorGUILayout.HelpBox("Improves editor performance by hiding distant building interiors. Affects all editor cameras, including Game View. Automatically disabled when entering Play Mode.", MessageType.None);
+                    Field("selectedInsidesOnly", "Insides Of Selected Buildings Only");
+                    PerformanceDiagnostics.OnGUI();
 
                     EditorGUILayout.Space();
                     EditorGUILayout.LabelField("Levels and Grid", EditorStyles.boldLabel);

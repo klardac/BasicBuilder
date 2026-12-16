@@ -1,4 +1,4 @@
-# Basic Builder 2.34.0
+# Basic Builder 2.35.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -341,6 +341,12 @@ How the UVs run:
   does not change these settings for you.
 - **Do not hide objects with the Scene View's visibility** (the eye in the Hierarchy) while the GPU Resident Drawer is on: one
   hidden object took the town from 60 to 26 FPS.
+- **Performance Mode** (Settings > Large Scenes, off by default, for when the GPU Resident Drawer cannot be used): the
+  insides of the buildings far from every Scene View camera, and not selected, are not drawn. Improves editor performance
+  by hiding distant building interiors. Affects all editor cameras, including Game View. Automatically disabled when
+  entering Play Mode. With 3000 houses and Forward: 16.6 FPS over the town instead of 10.7, 39.4 over a district instead
+  of 26.6, 26.3 walking a street instead of 17.3. Nothing is saved or undone; bakes and exports see everything.
+- **Performance Diagnostics** (under it) shows how the project draws and what to change.
 - Edits stay local: dragging a wall among 3000 houses took 16 ms a frame, undo under a second.
 
 ## Limits

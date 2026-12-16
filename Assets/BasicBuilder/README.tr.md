@@ -1,4 +1,4 @@
-# Basic Builder 2.34.0
+# Basic Builder 2.35.0
 
 *English: [README.md](README.md)*
 
@@ -186,6 +186,11 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   sizin yerinize değiştirmez.
 - **GPU Resident Drawer açıkken Scene View görünürlüğüyle (Hierarchy'deki göz) nesne gizlemeyin:** tek gizli nesne kasabayı
   60'tan 26 FPS'ye düşürdü.
+- **Performance Mode** (Settings > Large Scenes, varsayılan kapalı; GPU Resident Drawer kullanılamıyorsa): hiçbir Scene View
+  kamerasına yakın olmayan ve seçili olmayan binaların içi çizilmez. Tüm editör kameralarını, Game View dahil, etkiler;
+  Play Mode'a girerken kendiliğinden kapanır. 3000 ev, Forward: kasaba 10.7 yerine 16.6 FPS, semt 26.6 yerine 39.4, sokak
+  yürüyüşü 17.3 yerine 26.3. Hiçbir şey kaydedilmez, undo'ya girmez; bake ve export her şeyi görür.
+- **Performance Diagnostics** (altında) projenin nasıl çizdiğini ve neyin değişmesi gerektiğini gösterir.
 - Düzenlemeler yerel kalır: 3000 ev arasında duvar sürüklemek kare başına 16 ms, undo bir saniyenin altında.
 
 ## 2.33 eklemeleri (büyük sahne)

@@ -154,6 +154,8 @@ namespace BasicBuilder.EditorTools
         {
             using var _ = bakeMarker.Auto();
             var report = new BakeReport();
+            // what Performance Mode or Interior View switched off is baked as it really is (they switch off again after)
+            RenderingOff.DrawEverything();
             LightmapUvs.Finish();
             var parts = Collect(roots);
             if (parts.Count == 0) return report;

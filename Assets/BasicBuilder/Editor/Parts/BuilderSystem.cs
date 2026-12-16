@@ -115,12 +115,33 @@ namespace BasicBuilder.EditorTools
                         topMaybeChanged = true;
                         sceneChanged = true;
                         break;
+                    case ObjectChangeKind.ChangeAssetObjectProperties:
+                        // the Scene View's visibility (the eye in the Hierarchy) is kept in an asset of its own: hiding
+                        // something changes no mesh (it used to rebuild everything: 9 s with 3000 houses)
+                        stream.GetChangeAssetObjectPropertiesEvent(i, out var asset);
+                        if (IsVisibilityState(asset.instanceId)) break;
+                        topMaybeChanged = true;
+                        everything = true;
+                        Why = "event " + stream.GetEventType(i);
+                        break;
                     default:
                         topMaybeChanged = true;
                         everything = true;
                         Why = "event " + stream.GetEventType(i);
                         break;
                 }
+        }
+
+        static int visibilityStateId;
+
+        static bool IsVisibilityState(int id)
+        {
+            if (id == 0) return false;
+            if (id == visibilityStateId) return true;
+            var o = EditorUtility.InstanceIDToObject(id);
+            if (o == null || o.GetType().Name != "SceneVisibilityState") return false;
+            visibilityStateId = id;
+            return true;
         }
 
         /// <summary>Counts the meshes written: anything gathered from the parts' meshes for an older count is stale.</summary>
@@ -542,7 +563,7 @@ namespace BasicBuilder.EditorTools
             using var _ = marker.Auto();
             bool built = RefreshPart(part, force);
             // a rebuilt part may now be inside or outside, or have new renderers
-            if (built) InteriorView.Touched(part);
+            if (built) { InteriorView.Touched(part); InsideVisibility.Touched(part); }
             return built;
         }
 

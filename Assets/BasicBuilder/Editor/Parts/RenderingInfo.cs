@@ -35,5 +35,11 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>Whether Unity's own check of the drawer can be made at all in this version.</summary>
         internal static bool CanTellResidentDrawer => isEnabled != null;
+
+        /// <summary>The drawer as far as it can be told: drawing, asked for in the settings but not drawing, off, or unknown.</summary>
+        internal enum Drawer { Active, ConfiguredNotActive, Off, Unknown }
+
+        internal static Drawer ResidentDrawer(bool configured) =>
+            !CanTellResidentDrawer ? Drawer.Unknown : ResidentDrawerOn ? Drawer.Active : configured ? Drawer.ConfiguredNotActive : Drawer.Off;
     }
 }

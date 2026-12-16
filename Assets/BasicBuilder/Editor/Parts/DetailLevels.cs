@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
@@ -27,6 +28,8 @@ namespace BasicBuilder.EditorTools
     {
         public int evaluations, looked, transitions, maxPending;
         public double evaluateMs, maxEvaluateMs, applyMs, maxApplyMs;
+        /// <summary>Each change's time (ms), for the percentiles.</summary>
+        public List<float> applyTimes;
     }
 
     /// <summary>
@@ -235,6 +238,7 @@ namespace BasicBuilder.EditorTools
                     stats.transitions++;
                     stats.applyMs += ms;
                     stats.maxApplyMs = System.Math.Max(stats.maxApplyMs, ms);
+                    (stats.applyTimes ??= new List<float>()).Add((float)ms);
                 }
                 list.RemoveRange(0, taken);
                 if (done > 0 && sw.Elapsed.TotalMilliseconds >= budgetMs) return;
@@ -243,20 +247,24 @@ namespace BasicBuilder.EditorTools
     }
 
     /// <summary>
-    /// Every Scene View's <see cref="DetailView"/>, kept up to date while <see cref="On"/>. Off by default and changes nothing
-    /// on screen: it decides the levels with <see cref="SimulatedDetail"/> so the cost can be measured before any way of
-    /// actually drawing less is chosen. Never runs while the GPU Resident Drawer is on (the Scene View draws everything
-    /// quickly then, and there is nothing to decide).
+    /// Every Scene View's <see cref="DetailView"/>, kept up to date while the stress bench turns <see cref="On"/> (the levels
+    /// are only counted: nothing on screen changes) or while Performance Mode is on (the insides of the buildings no view
+    /// wants in full are left out of the Scene View, see <see cref="InsideVisibility"/>). Neither runs in play mode or while
+    /// the GPU Resident Drawer is on: the Scene View draws everything quickly then, and a hidden object slows the drawer.
     /// </summary>
     [InitializeOnLoad]
     internal static class DetailSimulation
     {
-        /// <summary>Not saved; turned on by the stress bench.</summary>
+        /// <summary>Not saved; turned on by the stress bench (levels counted only).</summary>
         internal static bool On;
         /// <summary>Time a frame for making changes (ms).</summary>
         internal static double BudgetMs = 2.0;
 
-        static readonly Dictionary<SceneView, DetailView> views = new Dictionary<SceneView, DetailView>();
+        enum Mode { Off, Simulated, Insides }
+
+        static readonly Dictionary<SceneView, (DetailView view, int id)> views = new Dictionary<SceneView, (DetailView, int)>();
+        static Mode running;
+        static int nextId;
 
         static DetailSimulation()
         {
@@ -265,38 +273,78 @@ namespace BasicBuilder.EditorTools
             BuilderSettings.Changed += AllDirty;
             EditorApplication.hierarchyChanged += DetailView.ForgetBuildings;
             EditorSceneManager.sceneOpened += (_, __) => Reset();
+            EditorSceneManager.sceneClosing += (_, __) => Reset();
             PrefabStage.prefabStageOpened += _ => Reset();
             PrefabStage.prefabStageClosing += _ => Reset();
+            // what is switched off here is not known after a domain reload, in play mode or after quitting: drawn again before
+            AssemblyReloadEvents.beforeAssemblyReload += Reset;
+            EditorApplication.quitting += Reset;
+            EditorApplication.playModeStateChanged += s => { if (s == PlayModeStateChange.ExitingEditMode) Reset(); };
         }
+
+        /// <summary>Everything drawn again; the mode starts again (and leaves out again) at the next editor update.</summary>
+        internal static void Restart() => Reset();
 
         static void Reset()
         {
             views.Clear();
+            running = Mode.Off;
             DetailView.ForgetBuildings();
+            InsideVisibility.ShowAll();
         }
 
-        internal static IReadOnlyDictionary<SceneView, DetailView> Views => views;
+        internal static IEnumerable<DetailView> Views => views.Values.Select(v => v.view);
+
+        /// <summary>Why Performance Mode is not leaving anything out now (null: it is, or it is off).</summary>
+        internal static string PausedBecause =>
+            !BuilderSettings.instance.performanceMode ? null
+            : EditorApplication.isPlayingOrWillChangePlaymode ? "play mode"
+            : RenderingInfo.ResidentDrawerOn ? "the GPU Resident Drawer is on"
+            : !RenderingInfo.CanTellResidentDrawer ? "whether the GPU Resident Drawer is on cannot be told in this Unity"
+            : StageUtility.GetCurrentStage() is PrefabStage ? "a prefab is open"
+            : SceneVisibilityManager.instance.IsCurrentStageIsolated() ? "objects are isolated in the Scene View"
+            : null;
 
         /// <summary>A building's bounds changed (it was rebuilt or moved).</summary>
         internal static void BoundsChanged()
         {
-            if (On) AllDirty();
+            if (running != Mode.Off) AllDirty();
         }
 
         static void AllDirty()
         {
-            foreach (var v in views.Values) v.MarkDirty();
+            foreach (var v in views.Values) v.view.MarkDirty();
         }
 
         static readonly List<SceneView> gone = new List<SceneView>();
         static readonly HashSet<Building> selected = new HashSet<Building>();
 
+        static Mode Wanted()
+        {
+            if (EditorApplication.isPlayingOrWillChangePlaymode || RenderingInfo.ResidentDrawerOn) return Mode.Off;
+            // nothing is switched off when the drawer cannot be told apart, in a prefab and while the user isolates
+            if (BuilderSettings.instance.performanceMode && PausedBecause != null) return On ? Mode.Simulated : Mode.Off;
+            if (BuilderSettings.instance.performanceMode) return Mode.Insides;
+            return On ? Mode.Simulated : Mode.Off;
+        }
+
         static void Tick()
         {
-            if (!On || RenderingInfo.ResidentDrawerOn) return;
+            var mode = Wanted();
+            if (mode != running)
+            {
+                Reset();
+                running = mode;
+                if (running == Mode.Insides) InsideVisibility.Prepare(StageUtility.GetMainStageHandle().FindComponentsOfType<Building>());
+            }
+            if (running == Mode.Off) return;
             gone.Clear();
             foreach (var v in views.Keys) if (v == null) gone.Add(v);
-            foreach (var v in gone) views.Remove(v);
+            foreach (var v in gone)
+            {
+                InsideVisibility.ForgetView(views[v].id);
+                views.Remove(v);
+            }
             selected.Clear();
             foreach (var go in Selection.gameObjects)
             {
@@ -307,9 +355,13 @@ namespace BasicBuilder.EditorTools
             foreach (SceneView sv in SceneView.sceneViews)
             {
                 if (sv == null || sv.camera == null) continue;
-                if (!views.TryGetValue(sv, out var view)) views[sv] = view = new DetailView(new SimulatedDetail());
-                if (view.NeedsLook(sv.camera, time)) view.Evaluate(sv.camera, BuilderSystem.RootIndex, selected, time);
-                view.Process(BudgetMs);
+                if (!views.TryGetValue(sv, out var v))
+                {
+                    int id = nextId++;
+                    views[sv] = v = (new DetailView(running == Mode.Insides ? new InsideVisibility(id) : new SimulatedDetail()), id);
+                }
+                if (v.view.NeedsLook(sv.camera, time)) v.view.Evaluate(sv.camera, BuilderSystem.RootIndex, selected, time);
+                v.view.Process(BudgetMs);
             }
         }
     }

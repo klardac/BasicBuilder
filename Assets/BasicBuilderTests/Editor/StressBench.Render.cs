@@ -321,7 +321,7 @@ namespace BasicBuilder.Tests
 
         static readonly string[] Columns =
         {
-            "FPS", "FPS spread %", "frame median ms", "frame P95 ms", "frame P99 ms", "Scene View draw (CPU) ms", "main thread ms",
+            "FPS", "FPS spread %", "frame median ms", "frame P95 ms", "frame P99 ms", "frame max ms", "Scene View draw (CPU) ms", "main thread ms",
             "render thread ms", "render thread ms (frame timing)", "GPU ms (frame timing)", "draw calls", "batches", "set pass calls",
             "triangles", "GC alloc KB", "renderers in view", "buildings in view", "GPU Resident Drawer", "switch on ms", "switch off ms",
             "picture vs A", "detail looks", "detail look ms (mean / max)", "buildings looked at (mean)", "detail changes",
@@ -425,6 +425,7 @@ namespace BasicBuilder.Tests
                 row.v["frame median ms"] = Percentile(frames, 0.5).ToString("0.0", CultureInfo.InvariantCulture);
                 row.v["frame P95 ms"] = Percentile(frames, 0.95).ToString("0.0", CultureInfo.InvariantCulture);
                 row.v["frame P99 ms"] = Percentile(frames, 0.99).ToString("0.0", CultureInfo.InvariantCulture);
+                row.v["frame max ms"] = (frames.Count > 0 ? frames[frames.Count - 1] : 0).ToString("0.0", CultureInfo.InvariantCulture);
                 foreach (var k in new[] { "main thread ms", "render thread ms", "render thread ms (frame timing)", "GPU ms (frame timing)", "GC alloc KB" })
                     row.v[k] = total.Mean(k, "0.0");
                 foreach (var k in new[] { "draw calls", "batches", "set pass calls", "triangles" })
@@ -515,13 +516,13 @@ namespace BasicBuilder.Tests
             {
                 var row = new Row { setup = lastSetup, camera = shot.name, variant = "detail levels decided (simulated)" };
                 DetailSimulation.On = true;
-                foreach (var v in DetailSimulation.Views.Values) v.ResetStats();
+                foreach (var v in DetailSimulation.Views) v.ResetStats();
                 var m = Measure(row, shot, $"{lastSetup}_{shot.name}_detail");
                 while (m.MoveNext()) yield return null;
                 DetailSimulation.On = false;
                 var st = new DetailStats();
                 int pending = 0;
-                foreach (var v in DetailSimulation.Views.Values)
+                foreach (var v in DetailSimulation.Views)
                 {
                     st.evaluations += v.stats.evaluations;
                     st.looked += v.stats.looked;
@@ -538,6 +539,36 @@ namespace BasicBuilder.Tests
                 row.v["buildings looked at (mean)"] = st.evaluations > 0 ? F((double)st.looked / st.evaluations) : "N/A";
                 row.v["detail changes"] = st.transitions.ToString("N0");
                 row.v["changes queued (max / at end)"] = $"{st.maxPending} / {pending}";
+            }
+
+            // Performance Mode (set-up A: it waits while the GPU Resident Drawer is on): the insides of the buildings far from
+            // the camera not drawn; counted once every change is made (the first switching on reported apart)
+            foreach (var shot in shots.Where(s => s.name != "editing").Where(s => cameras.Contains(s.name)))
+            {
+                bool was = BuilderSettings.instance.performanceMode;
+                BuilderSettings.instance.performanceMode = true;
+                shot.set();
+                var settle = Stopwatch.StartNew();
+                yield return null;
+                while (settle.Elapsed.TotalMinutes < 5 && (DetailSimulation.Views.Count() == 0 || DetailSimulation.Views.Any(v => v.Pending > 0)))
+                {
+                    SceneView.RepaintAll();
+                    yield return null;
+                }
+                var row = new Row { setup = lastSetup, camera = shot.name, variant = "Performance Mode" };
+                row.v["switch on ms"] = settle.Elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture);
+                row.v["detail changes"] = InsideVisibility.HiddenBuildings.ToString("N0") + " hidden";
+                foreach (var v in DetailSimulation.Views) v.ResetStats();
+                int changesBefore = InsideVisibility.Changes;
+                var m = Measure(row, shot, $"{lastSetup}_{shot.name}_performance");
+                while (m.MoveNext()) yield return null;
+                // what the changes cost while counting (the camera moving): each building's
+                var applied = DetailSimulation.Views.SelectMany(v => v.stats.applyTimes ?? new List<float>()).Select(x => (double)x).OrderBy(x => x).ToList();
+                row.v["detail look ms (mean / max)"] = $"building changes {applied.Count}, P95 {Percentile(applied, 0.95):0.00} ms, max {(applied.Count > 0 ? applied[applied.Count - 1] : 0):0.00} ms; renderers switched {InsideVisibility.Changes - changesBefore:N0}";
+                var off = Stopwatch.StartNew();
+                BuilderSettings.instance.performanceMode = was;
+                yield return null;
+                row.v["switch off ms"] = off.Elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture);
             }
             Selection.activeObject = null;
             PutBack();

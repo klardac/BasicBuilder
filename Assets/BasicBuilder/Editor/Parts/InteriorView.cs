@@ -12,7 +12,8 @@ namespace BasicBuilder.EditorTools
     /// scene of many buildings draws quicker. Only their drawing stops (Renderer.forceRenderingOff, which is not saved): their
     /// colliders stay, their meshes are built as before, and play mode and builds draw everything. forceRenderingOff is not
     /// per camera: in edit mode the Game view and camera previews leave them out too. A renderer already switched off this
-    /// way by someone else is left as it is.
+    /// way by someone else is left as it is; one Performance Mode switched off too stays off while either wants it
+    /// (<see cref="RenderingOff"/>).
     /// </summary>
     [InitializeOnLoad]
     internal static class InteriorView
@@ -64,18 +65,32 @@ namespace BasicBuilder.EditorTools
             EditorApplication.delayCall += Apply;
         }
 
-        static void Draw(Renderer[] renderers, bool on)
+        /// <summary>Switched on: its holds given back. Switched off: held, and only the ones held are kept (to give back).</summary>
+        static Renderer[] Draw(Renderer[] renderers, bool on)
         {
-            foreach (var r in renderers) if (r != null) r.forceRenderingOff = !on;
+            if (on)
+            {
+                foreach (var r in renderers) RenderingOff.Release(r);
+                return renderers;
+            }
+            return renderers.Where(RenderingOff.Hold).ToArray();
         }
 
         /// <summary>Every inside drawn again, and nothing kept (found again when it is next needed).</summary>
         static void DrawAll()
         {
-            foreach (var kv in insides) Draw(kv.Value.renderers, true);
+            foreach (var kv in insides) if (!kv.Value.drawn) Draw(kv.Value.renderers, true);
             insides.Clear();
             touched.Clear();
             everything = true;
+        }
+
+        /// <summary>Every inside drawn again now (before a bake or an export); left out again afterwards.</summary>
+        internal static void DrawAllNow()
+        {
+            if (insides.Count == 0) return;
+            DrawAll();
+            Queue();
         }
 
         static void Apply()
@@ -104,14 +119,14 @@ namespace BasicBuilder.EditorTools
             {
                 if (insides.TryGetValue(b, out var had))
                 {
-                    Draw(had.renderers, true);
+                    if (!had.drawn) Draw(had.renderers, true);
                     insides.Remove(b);
                 }
                 if (b == null) continue;
                 var parts = BuilderSystem.PartsUnder(new[] { b.gameObject });
                 // a renderer someone else switched off stays theirs
                 var renderers = InteriorOps.Interior(parts).Where(p => p != null).SelectMany(p => p.GetComponentsInChildren<Renderer>(true))
-                    .Where(r => !r.forceRenderingOff).Distinct().ToArray();
+                    .Where(r => !RenderingOff.Foreign(r)).Distinct().ToArray();
                 insides[b] = (renderers, true);
             }
             touched.Clear();
@@ -121,8 +136,7 @@ namespace BasicBuilder.EditorTools
                 var (renderers, drawn) = insides[b];
                 bool draw = open.Contains(b);
                 if (draw == drawn) continue;
-                Draw(renderers, draw);
-                insides[b] = (renderers, draw);
+                insides[b] = (Draw(renderers, draw), draw);
             }
         }
     }

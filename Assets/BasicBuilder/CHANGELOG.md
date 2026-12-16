@@ -2,6 +2,31 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.35.0] - 2026-12-16
+
+### Added
+- Settings > Large Scenes > Performance Mode (off by default): the insides (what an exterior-only bake leaves out) of the
+  buildings that no Scene View camera is near and that are not selected are not drawn. It switches their drawing off
+  (Renderer.forceRenderingOff): not saved, not undone, colliders stay. It is not per camera, so in edit mode the Game view
+  leaves them out too; play mode, builds, bakes and exports draw everything. It waits while the GPU Resident Drawer is on
+  (or cannot be told), while a prefab is open and while objects are isolated.
+- Settings > Large Scenes > Performance Diagnostics: the pipeline asset, rendering path, GPU Resident Drawer (asked for,
+  drawing now or not), BatchRendererGroup variants, GPU occlusion and SRP Batcher, with a recommendation, buttons to the
+  assets, and a count of the objects hidden in the Scene View.
+
+### Changed
+- Hiding or showing objects with the Scene View's visibility (the eye in the Hierarchy) no longer rebuilds every
+  building (it took 9 s with 3000 houses).
+- Insides Of Selected Buildings Only and Performance Mode share the renderers they switch off: one stays off while either
+  wants it, and one switched off by something else is never switched on.
+
+### Measured (3000 houses, Forward, GPU Resident Drawer off)
+- Performance Mode: 16.6 FPS over the town instead of 10.7, 39.4 over a district instead of 26.6, 26.3 walking a street
+  instead of 17.3 (longest frame 55 ms, P99 46 ms). Switching on took 1.2-3.0 s (finding every building's insides: 0.8 s);
+  while walking, 743 buildings changed (2885 renderers), each in at most 0.03 ms.
+- Hiding the insides with the Scene View's visibility instead was tried and dropped: a frame after a change took up to
+  2 s, and the street walk fell to 1 FPS.
+
 ## [2.34.0] - 2026-12-16
 
 ### Added
