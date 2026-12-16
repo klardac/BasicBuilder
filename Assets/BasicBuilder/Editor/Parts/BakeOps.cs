@@ -154,29 +154,37 @@ namespace BasicBuilder.EditorTools
         {
             using var _ = bakeMarker.Auto();
             var report = new BakeReport();
+            var step = new BuilderSystem.Timed("bake: settle, draw everything, lightmap UVs");
             BuilderSystem.Settle();
             // what Performance Mode or Interior View switched off is baked as it really is (they switch off again after)
             RenderingOff.DrawEverything();
             LightmapUvs.Finish();
-            var parts = Collect(roots);
+            step.Dispose();
+            List<Component> parts;
+            using (new BuilderSystem.Timed("bake: parts collected")) parts = Collect(roots);
             if (parts.Count == 0) return report;
 
             // the up-to-date meshes first (railings read their stairs, so nothing is removed yet)
-            BuilderSystem.Refresh(parts, false);
+            using (new BuilderSystem.Timed("bake: refresh")) BuilderSystem.Refresh(parts, false);
             // a backup of each building first, then everything below is one undo step
-            HistoryOps.Record("Bake", roots, true);
+            using (new BuilderSystem.Timed("bake: history backup")) HistoryOps.Record("Bake", roots, true);
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             var scenes = new HashSet<UnityEngine.SceneManagement.Scene>();
-            foreach (var r in roots.Where(r => r != null && !roots.Any(o => o != null && o != r && r.transform.IsChildOf(o.transform))))
-                Undo.RegisterFullObjectHierarchyUndo(r, "Bake");
+            using (new BuilderSystem.Timed("bake: undo of the whole hierarchy registered"))
+                foreach (var r in roots.Where(r => r != null && !roots.Any(o => o != null && o != r && r.transform.IsChildOf(o.transform))))
+                    Undo.RegisterFullObjectHierarchyUndo(r, "Bake");
+            // from here on everything is under those roots, whose whole state (objects and components too) the undo step
+            // above holds: what goes is destroyed without an undo record each (they grew slower with every one: a town's
+            // bake spent most of its time on them)
             foreach (var p in parts)
                 if (p.gameObject.scene.IsValid()) scenes.Add(p.gameObject.scene);
             // arrays are done: their copies stay as they are, and an opening left with nothing else on it can go
+            step = new BuilderSystem.Timed("bake: arrays, inside and outside");
             foreach (var r in roots.Where(r => r != null))
             {
-                foreach (var c in r.GetComponentsInChildren<BuilderArrayCopy>(true)) Undo.DestroyObjectImmediate(c);
-                foreach (var a in r.GetComponentsInChildren<BuilderArray>(true)) Undo.DestroyObjectImmediate(a);
+                foreach (var c in r.GetComponentsInChildren<BuilderArrayCopy>(true)) Object.DestroyImmediate(c);
+                foreach (var a in r.GetComponentsInChildren<BuilderArray>(true)) Object.DestroyImmediate(a);
             }
             // inside and outside, for an exterior-only bake and the LODs (worked out while the parts are still parts)
             var interior = opt.exteriorOnly || opt.generateLods ? InteriorOps.Interior(parts) : null;
@@ -198,8 +206,8 @@ namespace BasicBuilder.EditorTools
                 {
                     if (p == null) continue;
                     if (opt.keepInteriorColliders)
-                        foreach (var r in p.GetComponentsInChildren<Renderer>(true)) Undo.DestroyObjectImmediate(r);
-                    else Undo.DestroyObjectImmediate(p.gameObject);
+                        foreach (var r in p.GetComponentsInChildren<Renderer>(true)) Object.DestroyImmediate(r);
+                    else Object.DestroyImmediate(p.gameObject);
                 }
                 report.interiorParts = interior.Count;
                 parts.RemoveAll(p => p == null);
@@ -208,7 +216,7 @@ namespace BasicBuilder.EditorTools
                 // nothing inside to light or to look through
                 foreach (var r in roots.Where(r => r != null))
                     foreach (var c in r.GetComponentsInChildren<ReflectionProbe>(true).Cast<Component>().Concat(r.GetComponentsInChildren<OcclusionPortal>(true)).ToList())
-                        if (c != null) Undo.DestroyObjectImmediate(c.GetComponents<Component>().Length <= 2 ? (Object)c.gameObject : c);
+                        if (c != null) Object.DestroyImmediate(c.GetComponents<Component>().Length <= 2 ? (Object)c.gameObject : c);
             }
             // rooms are found from the walls, which the bake removes: find them first
             Dictionary<BuildingLevel, List<List<Vector2>>> rooms = null;
@@ -218,12 +226,15 @@ namespace BasicBuilder.EditorTools
                 rooms = parts.Select(p => p.GetComponentInParent<BuildingLevel>()).Where(l => l != null).Distinct().ToDictionary(l => l, RoomOps.FindRooms);
                 walls = new HashSet<GameObject>(parts.OfType<BuilderWall>().Select(w => w.gameObject));
             }
+            step.Dispose();
             var baked = new List<GameObject>();
             var thin = new HashSet<GameObject>();
             // opening models first: they depend on their openings, which go with their walls
             parts.Sort((a, b) => (b is BuilderOpeningModel ? 1 : 0).CompareTo(a is BuilderOpeningModel ? 1 : 0));
+            step = new BuilderSystem.Timed("bake: parts made plain");
             foreach (var p in parts)
             {
+                var opening = new BuilderSystem.Timed("bake: parts: openings and holes removed");
                 if (p is BuilderWall w)
                     foreach (var o in w.GetComponentsInChildren<BuilderOpening>(true))
                         if (o.Wall == w) RemoveAndTidy(o);
@@ -233,6 +244,8 @@ namespace BasicBuilder.EditorTools
                 if (p is BuilderFloor fl)
                     foreach (var fh in fl.GetComponentsInChildren<BuilderFloorHole>(true))
                         if (fh.Floor == fl) RemoveAndTidy(fh);
+                opening.Dispose();
+                var copying = new BuilderSystem.Timed("bake: parts: meshes copied");
                 var mf = p.GetComponent<MeshFilter>();
                 if (mf != null && mf.sharedMesh != null)
                 {
@@ -262,15 +275,20 @@ namespace BasicBuilder.EditorTools
                 // see-through or thin: never an occluder
                 if (p is BuilderRailing || p is BuilderOpeningModel || p is BuilderRoofWindow) thin.Add(p.gameObject);
                 baked.Add(p.gameObject);
-                Undo.DestroyObjectImmediate(p);
+                copying.Dispose();
+                using (new BuilderSystem.Timed("bake: parts: component removed")) Object.DestroyImmediate(p);
             }
+            step.Dispose();
             report.parts = parts.Count;
+            step = new BuilderSystem.Timed("bake: cutters");
             // the cutters under the baked roots have done their work (their cuts are in the baked meshes),
             // unless they still cut a part that was not baked
             foreach (var r in roots.Where(r => r != null))
                 foreach (var c in r.GetComponentsInChildren<BuilderBooleanCutter>(true))
-                    if (c != null && !CutsUnbaked(c)) Undo.DestroyObjectImmediate(c.gameObject);
+                    if (c != null && !CutsUnbaked(c)) Object.DestroyImmediate(c.gameObject);
 
+            step.Dispose();
+            step = new BuilderSystem.Timed("bake: interior faces stripped");
             if (stripWalls != null)
             {
                 // a mesh collider keeps the faces when asked to: it gets a mesh of its own first
@@ -280,10 +298,16 @@ namespace BasicBuilder.EditorTools
                             mc.sharedMesh = Object.Instantiate(f.sharedMesh);
                 report.interiorFaces = InteriorOps.StripFaces(stripWalls, indoors);
             }
-            if (opt.removeHiddenFaces) report.hiddenFaces = HiddenFaces.Remove(baked.Where(g => g != null && g.activeInHierarchy).ToList()); // what is switched off hides nothing
+            step.Dispose();
+            using (new BuilderSystem.Timed("bake: hidden faces removed"))
+                if (opt.removeHiddenFaces) report.hiddenFaces = HiddenFaces.Remove(baked.Where(g => g != null && g.activeInHierarchy).ToList()); // what is switched off hides nothing
             var results = new List<GameObject>(baked);
-            if (opt.combine != CombineMode.None) results = BakeCombine.Combine(baked.Where(g => g != null).ToList(), opt.combine, rooms, walls);
-            else if (opt.shareMeshes) report.sharedMeshes = ShareMeshes(baked);
+            using (new BuilderSystem.Timed("bake: combined or meshes shared"))
+            {
+                if (opt.combine != CombineMode.None) results = BakeCombine.Combine(baked.Where(g => g != null).ToList(), opt.combine, rooms, walls);
+                else if (opt.shareMeshes) report.sharedMeshes = ShareMeshes(baked);
+            }
+            step = new BuilderSystem.Timed("bake: LODs, static flags, scenes marked");
 
             if (dropAt != null)
                 foreach (var building in roots.Where(r => r != null).Select(r => r.GetComponent<Building>()).Where(x => x != null))
@@ -313,18 +337,26 @@ namespace BasicBuilder.EditorTools
                 }
             foreach (var sc in scenes) EditorSceneManager.MarkSceneDirty(sc);
 
-            if (opt.saveAssets) report.assets = SaveAssets(results.Where(g => g != null), opt.assetFolder);
-            Undo.SetCurrentGroupName("Bake");
-            Undo.CollapseUndoOperations(group);
+            step.Dispose();
+            using (new BuilderSystem.Timed("bake: assets saved"))
+                if (opt.saveAssets) report.assets = SaveAssets(results.Where(g => g != null), opt.assetFolder);
+            using (new BuilderSystem.Timed("bake: undo steps collapsed"))
+            {
+                Undo.SetCurrentGroupName("Bake");
+                Undo.CollapseUndoOperations(group);
+            }
             return report;
         }
 
-        /// <summary>Removes the component, and its object too if nothing else is left on it (an opening without a model).</summary>
+        /// <summary>
+        /// Removes the component, and its object too if nothing else is left on it (an opening without a model). Only within a
+        /// hierarchy whose whole state is already on the undo step (see the bake).
+        /// </summary>
         internal static void RemoveAndTidy(Component c)
         {
             var go = c.gameObject;
-            Undo.DestroyObjectImmediate(c);
-            if (go != null && go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Undo.DestroyObjectImmediate(go);
+            Object.DestroyImmediate(c);
+            if (go != null && go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Object.DestroyImmediate(go);
         }
 
 

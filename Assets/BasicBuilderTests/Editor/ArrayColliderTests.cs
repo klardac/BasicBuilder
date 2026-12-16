@@ -104,6 +104,15 @@ namespace BasicBuilder.Tests
             BuilderSystem.Refresh(wall, true);
             Assert.AreEqual(own + 1, Boxes(wall), "one holder left, and the user's collider");
             Assert.IsNotNull(mine.GetComponent<BoxCollider>());
+            // one of the user's own, named like ours but with something else in it: never deleted
+            var theirs = new GameObject(SimpleColliders.Name);
+            theirs.transform.SetParent(wall.transform, false);
+            var trigger = new GameObject("Door Trigger");
+            trigger.transform.SetParent(theirs.transform, false);
+            trigger.AddComponent<BoxCollider>().isTrigger = true;
+            trigger.AddComponent<AudioSource>();
+            BuilderSystem.Refresh(wall, true);
+            Assert.IsTrue(theirs != null && trigger != null, "a holder with something not ours in it stays");
         }
 
         [Test]
@@ -130,6 +139,27 @@ namespace BasicBuilder.Tests
                 h = null;
                 AssetDatabase.DeleteAsset(path);
             }
+        }
+
+        [Test]
+        public void ABakeUndone_BringsBackEveryPartOpeningArrayAndCopy()
+        {
+            var wall = ArrayOfAWall(out var array);
+            var door = new GameObject("Door");
+            door.transform.SetParent(wall.transform, false);
+            door.transform.localPosition = new Vector3(2f, 0f, 0f);
+            var o = door.AddComponent<BuilderOpening>();
+            o.kind = OpeningKind.Door; o.width = 0.9f; o.height = 2f;
+            BuilderSystem.RefreshAll();
+            BuilderSystem.RefreshAll();
+            string Count() => $"walls {h.GetComponentsInChildren<BuilderWall>(true).Length}, floors {h.GetComponentsInChildren<BuilderFloor>(true).Length}, openings {h.GetComponentsInChildren<BuilderOpening>(true).Length}, arrays {h.GetComponentsInChildren<BuilderArray>(true).Length}, copies {h.GetComponentsInChildren<BuilderArrayCopy>(true).Length}, boxes {AllBoxes()}";
+            string before = Count();
+            Undo.IncrementCurrentGroup();
+            BakeOps.Bake(new[] { h.gameObject }, new BakeOptions());
+            Assert.AreEqual(0, h.GetComponentsInChildren<BuilderWall>(true).Length, "baked");
+            Undo.IncrementCurrentGroup();
+            Undo.PerformUndo();
+            Assert.AreEqual(before, Count());
         }
 
         [Test]

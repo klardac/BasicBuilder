@@ -73,6 +73,22 @@ namespace BasicBuilder.EditorTools
             return u;
         }
 
+        /// <summary>
+        /// Whether a holder is as the builder makes them: nothing on it but its transform, and under it only boxes, merged
+        /// boxes, convex pieces and capsules with nothing but their colliders. One with anything else is left alone.
+        /// </summary>
+        static bool Generated(Transform holder)
+        {
+            if (holder.GetComponents<Component>().Length != 1) return false;
+            foreach (Transform c in holder)
+            {
+                if (c.childCount > 0 || !(c.name == "Box" || c.name == "Boxes" || c.name == "Piece" || c.name == "Capsule")) return false;
+                foreach (var k in c.GetComponents<Component>())
+                    if (!(k is Transform || k is BoxCollider || k is MeshCollider || k is CapsuleCollider)) return false;
+            }
+            return true;
+        }
+
         /// <summary>A part moved to another layer: its colliders follow (without a rebuild).</summary>
         public static void FollowLayer(Component part)
         {
@@ -92,7 +108,7 @@ namespace BasicBuilder.EditorTools
                 for (int i = part.transform.childCount - 1; i >= 0; i--)
                 {
                     var extra = part.transform.GetChild(i);
-                    if (extra != holder && extra.name == Name) Object.DestroyImmediate(extra.gameObject);
+                    if (extra != holder && extra.name == Name && Generated(extra)) Object.DestroyImmediate(extra.gameObject);
                 }
             if (holder != null) Done(holder);
             // the convex pieces' meshes are ours: they go with their colliders, unless a copy of the part still uses them

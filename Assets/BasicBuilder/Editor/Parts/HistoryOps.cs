@@ -49,47 +49,86 @@ namespace BasicBuilder.EditorTools
         /// <summary>Lists an operation about to happen on these objects, with a backup of each of their buildings if asked.</summary>
         public static void Record(string name, IEnumerable<GameObject> objects, bool backup)
         {
-            foreach (var root in objects.Where(o => o != null).Select(Whole).Distinct().ToList())
+            var roots = objects.Where(o => o != null).Select(Whole).Distinct().ToList();
+            // many backups (a bake of a town): written in one go, and the old ones thrown away once per building after
+            bool many = backup && roots.Count > 1;
+            var used = many ? new HashSet<string>() : null;
+            var folders = many ? new HashSet<string>() : null;
+            if (many) AssetDatabase.StartAssetEditing();
+            try
             {
-                var h = Of(root.scene, true);
-                if (h == null) continue;
-                h.entries.Add(new BuilderHistory.Entry
+                foreach (var root in roots)
                 {
-                    name = name,
-                    target = root.name,
-                    time = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                    backup = backup ? Backup(root, name, false) : "",
-                    undoGroup = Undo.GetCurrentGroup() - 1,
-                    session = Session,
-                });
-                EditorUtility.SetDirty(h);
-                EditorSceneManager.MarkSceneDirty(root.scene);
+                    var h = Of(root.scene, true);
+                    if (h == null) continue;
+                    h.entries.Add(new BuilderHistory.Entry
+                    {
+                        name = name,
+                        target = root.name,
+                        time = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                        backup = backup ? Backup(root, name, false, used, folders) : "",
+                        undoGroup = Undo.GetCurrentGroup() - 1,
+                        session = Session,
+                    });
+                    EditorUtility.SetDirty(h);
+                    EditorSceneManager.MarkSceneDirty(root.scene);
+                }
+            }
+            finally { if (many) AssetDatabase.StopAssetEditing(); }
+            if (many)
+            {
+                AssetDatabase.StartAssetEditing();
+                try { foreach (var f in folders) Prune(f); }
+                finally { AssetDatabase.StopAssetEditing(); }
             }
         }
 
         /// <summary>Saves a copy of the building as a prefab; keeps the newest backups of it (checkpoints are never thrown away).</summary>
-        public static string Backup(GameObject root, string label, bool checkpoint)
+        public static string Backup(GameObject root, string label, bool checkpoint) => Backup(root, label, checkpoint, null, null);
+
+        /// <summary>
+        /// As above; with <paramref name="used"/> (the paths written in this go, not yet known to the asset database) the
+        /// oldest backups are left for <see cref="Prune"/> of the <paramref name="folders"/> once all are written.
+        /// </summary>
+        static string Backup(GameObject root, string label, bool checkpoint, HashSet<string> used, HashSet<string> folders)
         {
             string scene = string.IsNullOrEmpty(root.scene.name) ? "Untitled" : root.scene.name;
             string folder = $"{Root}/{Safe(scene)}/{Safe(root.name)}";
             Directory.CreateDirectory(folder);
-            string path = AssetDatabase.GenerateUniqueAssetPath($"{folder}/{System.DateTime.Now:yyyy-MM-dd HH-mm-ss} {Safe(label)}{(checkpoint ? Checkpoint : "")}.prefab");
+            string stem = $"{folder}/{System.DateTime.Now:yyyy-MM-dd HH-mm-ss} {Safe(label)}{(checkpoint ? Checkpoint : "")}";
+            string path;
+            if (used == null) path = AssetDatabase.GenerateUniqueAssetPath(stem + ".prefab");
+            else
+            {
+                path = stem + ".prefab";
+                for (int k = 1; used.Contains(path) || File.Exists(path); k++) path = $"{stem} {k}.prefab";
+                used.Add(path);
+            }
             var copy = Object.Instantiate(root);
             copy.name = root.name;
             foreach (var c in copy.GetComponentsInChildren<BuilderHistory>(true)) Object.DestroyImmediate(c);
             PrefabUtility.SaveAsPrefabAsset(copy, path);
             Object.DestroyImmediate(copy);
-            // the oldest automatic backups go
+            if (folders != null) folders.Add(folder);
+            else Prune(folder);
+            return path;
+        }
+
+        /// <summary>The oldest automatic backups in a building's folder go (checkpoints never).</summary>
+        static void Prune(string folder)
+        {
             var old = Backups(folder).Where(p => !p.EndsWith(Checkpoint + ".prefab")).ToList();
             foreach (var p in old.Take(Mathf.Max(0, old.Count - Mathf.Max(1, BuilderSettings.instance.backupsToKeep)))) AssetDatabase.DeleteAsset(p);
-            return path;
         }
 
         static string Safe(string s) => string.Concat(s.Select(ch => Path.GetInvalidFileNameChars().Contains(ch) || ch == '/' ? '_' : ch));
 
         /// <summary>A folder's backups, oldest first.</summary>
         public static List<string> Backups(string folder) =>
-            AssetDatabase.IsValidFolder(folder) ? AssetDatabase.FindAssets("t:Prefab", new[] { folder }).Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p).ToList() : new List<string>();
+            // the files themselves (a search of the asset database grew with the project: slow for a town's bake)
+            Directory.Exists(folder)
+                ? Directory.GetFiles(folder, "*.prefab", SearchOption.TopDirectoryOnly).Select(p => p.Replace('\\', '/')).OrderBy(p => p, System.StringComparer.Ordinal).ToList()
+                : new List<string>();
 
         /// <summary>The backups of a building, oldest first.</summary>
         public static List<string> BackupsOf(GameObject root) =>

@@ -162,6 +162,46 @@ namespace BasicBuilder.Tests
             bool insidesWas = BuilderSettings.instance.selectedInsidesOnly;
             BuilderSettings.instance.selectedInsidesOnly = false;
 
+            // BB_STRESS_BAKE_ONLY=1: a bake of neighbourhoods of BB_STRESS_BAKE_SIZES houses (100,500,1000 by default), each
+            // step of it timed, to see how it grows
+            if (Environment.GetEnvironmentVariable("BB_STRESS_BAKE_ONLY") == "1")
+            {
+                var sizes = (Environment.GetEnvironmentVariable("BB_STRESS_BAKE_SIZES") ?? "100,500,1000").Split(',').Select(int.Parse).ToList();
+                notes.AppendLine("| Houses | Parts | Bake | Steps (ms) |");
+                notes.AppendLine("|---|---|---|---|");
+                foreach (int n in sizes)
+                {
+                    EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+                    Neighbourhood(n, new StringBuilder());
+                    BuilderSystem.RefreshAll();
+                    yield return null;
+                    var buildingRoots = Object.FindObjectsByType<Building>(FindObjectsSortMode.None).Select(b => b.gameObject).ToArray();
+                    int partCount = BuilderSystem.PartsUnder(buildingRoots).Count;
+                    BuilderSystem.Timing = new Dictionary<string, double>();
+                    var watch = Stopwatch.StartNew();
+                    BakeOps.Bake(buildingRoots, new BakeOptions());
+                    double ms = watch.Elapsed.TotalMilliseconds;
+                    string steps = string.Join(", ", BuilderSystem.Timing.Where(kv => kv.Key.StartsWith("bake") || kv.Value > 500).OrderByDescending(kv => kv.Value).Select(kv => $"{kv.Key} {kv.Value:N0}"));
+                    BuilderSystem.Timing = null;
+                    notes.AppendLine($"| {n:N0} | {partCount:N0} | {ms / 1000.0:N1} s | {steps} |");
+                    Debug.Log($"[Stress] bake {n} houses, {partCount} parts: {ms / 1000.0:N1} s ({steps})");
+                    File.WriteAllText("Logs/stress_bake.md", "# Basic Builder bake by size" + Environment.NewLine + Environment.NewLine + notes);
+                    Undo.ClearAll();
+                    yield return null;
+                }
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                AssetDatabase.DeleteAsset(Folder);
+                HouseOps.LibraryFolder = Library.Folder;
+                AssetDatabase.DeleteAsset(LibraryFolder);
+                if (!hadBackups) AssetDatabase.DeleteAsset(HistoryOps.Root);
+                else
+                    foreach (var p in AssetDatabase.FindAssets("", new[] { HistoryOps.Root }).Select(AssetDatabase.GUIDToAssetPath).Where(p => !backups.Contains(p)).ToList())
+                        AssetDatabase.DeleteAsset(p);
+                BuilderSettings.instance.selectedInsidesOnly = insidesWas;
+                if (!string.IsNullOrEmpty(opened) && File.Exists(opened)) EditorSceneManager.OpenScene(opened, OpenSceneMode.Single);
+                yield break;
+            }
+
             var scenes = new (string title, string name, Func<List<GameObject>> build)[]
             {
                 ("House", "house", () => new List<GameObject> { House(Vector3.zero, 0) }),
