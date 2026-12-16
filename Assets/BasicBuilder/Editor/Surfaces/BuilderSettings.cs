@@ -93,8 +93,8 @@ namespace BasicBuilder.EditorTools
         [Tooltip("Check every mesh as it is made: open or badly shared edges, faces turned inside out, degenerate triangles, broken UVs, missing materials. Problems show in the Scene view, the inspector and the Problems list.")]
         public bool checkMeshes = true;
 
-        [Tooltip("In the editor, draw what is inside (inside walls and their doors, inside stairs, railings, rugs) only for the selected buildings: a scene of many buildings draws quicker. Only the drawing stops: colliders, saved scenes, play mode and builds are not affected.")]
-        public bool selectedInsidesOnly = true;
+        [Tooltip("In the editor, draw what is inside (inside walls and their doors, inside stairs, railings, rugs) only for the selected buildings: a scene of many buildings draws quicker. Colliders, saved scenes, play mode and builds are not affected, but in edit mode the Game view and camera previews leave the insides out too.")]
+        public bool selectedInsidesOnly;
 
         [Tooltip("Automatic backups kept per building (Assets/Basic Builder Backups); checkpoints are never thrown away."), Min(1)]
         public int backupsToKeep = 10;

@@ -48,3 +48,7 @@ desktop.ini
 
 # exported .unitypackage files
 /[Bb]uilds/
+
+# stress bench reference scene (kept between runs)
+/[Aa]ssets/__BBStressRef/
+/[Aa]ssets/__BBStressRef.meta

@@ -2,6 +2,38 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.34.0] - 2026-12-16
+
+### Added
+- Large scenes: the README recommends Forward+ with the GPU Resident Drawer (and BatchRendererGroup Variants: Keep All).
+  Measured with 3000 houses (171,000 renderers) in the Scene View: 60 FPS over the whole town instead of 10 with Forward,
+  113 instead of 27 over a district, 89 instead of 18 walking a street, 185 instead of 123 editing one house. Forward+
+  alone gains nothing; GPU occlusion culling made it 10-15 % slower. Nothing in the project is changed for you.
+- A spatial index of the buildings (50 m cells): an edit finds the buildings near it without looking at every one.
+- Detail levels for each Scene View camera (Full, Exterior, Proxy, Distant by distance and size, with a margin against
+  flicker, the selected buildings always in full, a few changes a frame). Off, and it changes nothing on screen yet: the
+  stress bench uses it to measure its cost. It never runs while the GPU Resident Drawer is on.
+- Stress bench: a render suite (Forward, Forward+, GPU Resident Drawer, GPU occlusion; overview, district, street and
+  editing cameras; ways of leaving the insides out) on a neighbourhood kept between runs.
+
+### Changed
+- Boolean cutters keep their own list: a refresh no longer searches the scene for them. A cutter that moves, changes,
+  comes or goes rebuilds only the parts where it was and where it is, not the whole scene. (An undo of a cutter that
+  is a top object on its own still looks at everything.)
+- Arrays group their copies once per refresh.
+- The local refreshes find a changed building's neighbours through the index.
+- Insides Of Selected Buildings Only is off by default; its limits are written down, and a renderer switched off by
+  something else is left alone.
+
+### Measured (3000 houses, against 2.32.0)
+- Building the neighbourhood: 375 s instead of 1251-1356 s (each house 134-278 ms instead of 767-813 ms).
+- One wall dragged: 16 ms a frame instead of 74; one wall changed, near it only: 11 ms instead of 296; released: 5 ms
+  instead of 328; undo 861 ms instead of 1103; redo 775 ms instead of 1165.
+- Hiding even one object with the Scene View's visibility (the eye in the Hierarchy) made the GPU Resident Drawer much
+  slower: 60 to 26 FPS over the town, 113 to 31 over a district.
+- The detail levels, decided while walking a street (GPU Resident Drawer off): 17.4 FPS instead of 17.7 (1.7 %); a look
+  at the ~1950 buildings in view took 3.1 ms, at most 10 times a second.
+
 ## [2.33.0] - 2026-12-15
 
 ### Added

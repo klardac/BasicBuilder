@@ -64,10 +64,11 @@ namespace BasicBuilder.EditorTools
                 if (scene.IsValid()) EditorSceneManager.MarkSceneDirty(scene);
             }
             known.Clear();
+            var bySource = copies.Where(c => c != null && c.source != null).ToLookup(c => c.source);
             foreach (var a in stage.FindComponentsOfType<BuilderArray>())
             {
                 known.Add(a);
-                if (a.isActiveAndEnabled) Update(a, copies.Where(c => c != null && c.source == a).OrderBy(c => c.index).ToList());
+                if (a.isActiveAndEnabled) Update(a, bySource[a].OrderBy(c => c.index).ToList());
             }
         }
 
@@ -87,11 +88,12 @@ namespace BasicBuilder.EditorTools
             }
             if (arrays.Count == 0) return;
             using var _ = marker.Auto();
-            var copies = StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderArrayCopy>().ToList();
+            // each array's copies, grouped once (not filtered again for every array)
+            var copies = StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderArrayCopy>().Where(c => c != null && c.source != null).ToLookup(c => c.source);
             foreach (var a in arrays)
             {
                 known.Add(a);
-                if (a.isActiveAndEnabled) Update(a, copies.Where(c => c != null && c.source == a).OrderBy(c => c.index).ToList());
+                if (a.isActiveAndEnabled) Update(a, copies[a].OrderBy(c => c.index).ToList());
             }
         }
 

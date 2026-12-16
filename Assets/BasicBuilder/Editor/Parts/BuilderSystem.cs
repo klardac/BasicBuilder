@@ -175,6 +175,9 @@ namespace BasicBuilder.EditorTools
 
         // each building's (or other top object's) bounds at its last refresh: where its parts were, for its neighbours
         static readonly Dictionary<GameObject, Bounds> rootBounds = new Dictionary<GameObject, Bounds>();
+        // the same, filed by place (50 m cells): the roots near a place without looking at all of them
+        static readonly SpatialGrid<GameObject> rootIndex = new SpatialGrid<GameObject>(50f);
+        internal static SpatialGrid<GameObject> RootIndex => rootIndex;
         const float NeighbourGap = 0.5f; // a wall joins a wall this near (and more), a cutter cuts what it touches
 
         /// <summary>The object a part belongs to as a whole: its building, or its top object outside of one.</summary>
@@ -202,8 +205,9 @@ namespace BasicBuilder.EditorTools
         /// <summary>A root's bounds and change counts (and, with <paramref name="parts"/>, each of its parts' bounds).</summary>
         static void Remember(GameObject root, bool parts)
         {
-            if (BoundsOf(root, out var b)) rootBounds[root] = b;
-            else rootBounds.Remove(root);
+            if (BoundsOf(root, out var b)) { rootBounds[root] = b; rootIndex.Register(root, b); }
+            else { rootBounds.Remove(root); rootIndex.Unregister(root); }
+            DetailSimulation.BoundsChanged();
             stamps[root] = Stamp(root, out var each);
             objectStamps[root] = each;
             if (parts) foreach (var p in PartsUnder(new[] { root })) RememberPart(p, root);
@@ -315,8 +319,9 @@ namespace BasicBuilder.EditorTools
         /// Rebuilds what these objects' changes touch (<paramref name="goneIds"/>: objects deleted since, by instance id). In
         /// the building (or top object) a change is in: the parts it is, holds or sits in, then, wave by wave, the parts whose
         /// bounds come near a part that was rebuilt (where it was and where it is now), until a wave rebuilds nothing. Loose
-        /// walls join across top objects: those near a changed one's loose walls are rebuilt whole. Anything that cannot be
-        /// placed (a deleted top object, an asset, a boolean cutter, nothing remembered yet) looks at everything instead.
+        /// walls join across top objects: those near a changed one's loose walls are rebuilt whole. A boolean cutter that
+        /// changed, moved, came or went rebuilds the parts where it was and where it is. Anything that cannot be placed (a
+        /// deleted top object, an asset, nothing remembered yet) looks at everything instead.
         /// </summary>
         internal static void RefreshChanged(IEnumerable<Object> changed, IEnumerable<int> goneIds)
         {
@@ -328,13 +333,16 @@ namespace BasicBuilder.EditorTools
                 if (!seeds.TryGetValue(root, out var s)) { seeds[root] = s = new HashSet<Component>(); regions[root] = new List<Bounds>(); }
                 return s;
             }
+            var changedCutters = new HashSet<BuilderBooleanCutter>();
             foreach (var o in changed)
             {
                 var go = o as GameObject ?? (o as Component)?.gameObject;
                 if (go == null) { Why = "changed object gone"; RefreshAll(); return; }
                 if (!stage.Contains(go)) continue;
                 var root = RootOf(go);
-                if (root.GetComponentInChildren<BuilderBooleanCutter>(true) != null || go.GetComponentInParent<BuilderBooleanCutter>(true) != null) { Why = "cutter"; RefreshAll(); return; }
+                changedCutters.UnionWith(go.GetComponentsInChildren<BuilderBooleanCutter>(true));
+                var cutterUp = go.GetComponentInParent<BuilderBooleanCutter>(true);
+                if (cutterUp != null) changedCutters.Add(cutterUp);
                 var s = SeedsOf(root);
                 // the parts it is or holds, and those it sits in (a wall's opening changes the wall)
                 foreach (var t in PartTypes)
@@ -352,6 +360,20 @@ namespace BasicBuilder.EditorTools
                         regions[was.root].Add(was.bounds);
                     }
             if (rootBounds.Count == 0) { Why = "nothing remembered"; RefreshAll(); return; }
+            // where a cutter was and is: the parts there (in any building) are rebuilt, and the waves spread from them
+            foreach (var area in CutterAreas(changedCutters))
+            {
+                var grown = area;
+                grown.Expand(NeighbourGap * 2f);
+                foreach (var root in rootIndex.QueryBounds(grown))
+                {
+                    if (root == null || !stage.Contains(root)) continue;
+                    var s = SeedsOf(root);
+                    regions[root].Add(area);
+                    foreach (var p in PartsUnder(new[] { root }))
+                        if (!partBounds.TryGetValue(p.gameObject.GetInstanceID(), out var pb) || pb.bounds.Intersects(grown)) s.Add(p);
+                }
+            }
             using var _ = refreshMarker.Auto();
             RoomLayout.UpdateIn(seeds.Keys);
             ArrayOps.UpdateIn(seeds.Keys);
@@ -374,16 +396,20 @@ namespace BasicBuilder.EditorTools
                 var gone = new List<GameObject>();
                 bool loose = false;
                 foreach (var r in seeds.Keys) loose |= HasLooseWalls(r);
+                // the roots filed near where the changed ones were and are, not every root
                 if (loose)
-                    foreach (var kv in rootBounds)
+                    foreach (var a in around)
                     {
-                        if (kv.Key == null) { gone.Add(kv.Key); continue; }
-                        if (seeds.ContainsKey(kv.Key) || !stage.Contains(kv.Key)) continue;
-                        var b = kv.Value;
-                        b.Expand(NeighbourGap * 2f);
-                        foreach (var a in around) if (a.Intersects(b) && HasLooseWalls(kv.Key)) { near.Add(kv.Key); break; }
+                        var grown = a;
+                        grown.Expand(NeighbourGap * 2f);
+                        foreach (var r in rootIndex.QueryBounds(grown))
+                        {
+                            if (r == null) { gone.Add(r); continue; }
+                            if (seeds.ContainsKey(r) || near.Contains(r) || !stage.Contains(r)) continue;
+                            if (HasLooseWalls(r)) near.Add(r);
+                        }
                     }
-                foreach (var g in gone) rootBounds.Remove(g);
+                foreach (var g in gone) { rootBounds.Remove(g); rootIndex.Unregister(g); }
                 if (near.Count > 0)
                 {
                     any |= Refresh(PartsUnder(near), false);
@@ -398,7 +424,33 @@ namespace BasicBuilder.EditorTools
                 if (stairs) FloorHoles.EndPass();
             }
             RememberTop();
+            RememberCutters();
             if (any) SceneView.RepaintAll();
+        }
+
+        // each cutter's world bounds at the last refresh: one that changed, moved, came or went since touches the parts where
+        // it was and where it is
+        static readonly Dictionary<BuilderBooleanCutter, Bounds> cutterWas = new Dictionary<BuilderBooleanCutter, Bounds>();
+
+        static void RememberCutters()
+        {
+            cutterWas.Clear();
+            foreach (var (c, b) in BooleanOps.Current()) cutterWas[c] = b;
+        }
+
+        /// <summary>Where the cutters that changed (these, or any whose bounds moved, that came or that went) were and are.</summary>
+        static List<Bounds> CutterAreas(HashSet<BuilderBooleanCutter> changed)
+        {
+            var areas = new List<Bounds>();
+            var seen = new HashSet<BuilderBooleanCutter>();
+            foreach (var (c, b) in BooleanOps.Current())
+            {
+                seen.Add(c);
+                if (!cutterWas.TryGetValue(c, out var was)) areas.Add(b);
+                else if (was != b || changed.Contains(c)) { areas.Add(was); areas.Add(b); }
+            }
+            foreach (var kv in cutterWas) if (!seen.Contains(kv.Key)) areas.Add(kv.Value);
+            return areas;
         }
 
         /// <summary>
@@ -550,6 +602,7 @@ namespace BasicBuilder.EditorTools
             {
                 // every building's place, for the changes that come next
                 rootBounds.Clear();
+                rootIndex.Clear();
                 stamps.Clear();
                 objectStamps.Clear();
                 partBounds.Clear();
@@ -558,6 +611,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var r in roots) Remember(r);
                 topMaybeChanged = false;
                 topKey = TopKey();
+                RememberCutters();
             }
             if (any) SceneView.RepaintAll();
         }
@@ -573,6 +627,7 @@ namespace BasicBuilder.EditorTools
             if (Refresh(parts, force)) SceneView.RepaintAll();
             Remember(RootOf(root));
             RememberTop();
+            // the cutters are not remembered here: one moved meanwhile is still to be followed by the next local refresh
         }
 
         /// <summary>Rebuilds these parts (those that changed, or all), finding the walls by place and the cutters once for all of them.</summary>

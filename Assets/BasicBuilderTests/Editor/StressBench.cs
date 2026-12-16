@@ -27,7 +27,7 @@ namespace BasicBuilder.Tests
     /// View and the inspector, records the Profiler (Logs/stress_profile.data) and quits Unity when done.
     /// Writes Logs/stress_{batch|window}_{houses}.md.
     /// </summary>
-    public static class StressBench
+    public static partial class StressBench
     {
         const string Folder = "Assets/__BBStress";
         // the library in a folder of its own (the project may have none): the houses get their themes' materials
@@ -88,6 +88,7 @@ namespace BasicBuilder.Tests
             if (ProfilerDriver.enabled) ProfilerDriver.SaveProfile(Name + "_profile.data");
             ProfilerDriver.enabled = false;
             if (residentDrawer) ResidentDrawer(false);
+            PutBack();
             EditorApplication.Exit(0);
         }
 
@@ -127,6 +128,34 @@ namespace BasicBuilder.Tests
             bool hadBackups = AssetDatabase.IsValidFolder(HistoryOps.Root);
             var backups = hadBackups ? new HashSet<string>(AssetDatabase.FindAssets("", new[] { HistoryOps.Root }).Select(AssetDatabase.GUIDToAssetPath)) : new HashSet<string>();
             if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "__BBStress");
+            if (renderOnly)
+            {
+                // the kept neighbourhood needs its library kept too (its materials)
+                string library = reuseScene ? RefFolder + "/Library" : LibraryFolder;
+                if (reuseScene && !AssetDatabase.IsValidFolder(RefFolder)) AssetDatabase.CreateFolder("Assets", "__BBStressRef");
+                if (!(reuseScene && File.Exists($"{RefFolder}/houses_{houses}.unity"))) Library.Install(library, false);
+                HouseOps.LibraryFolder = library;
+                bool drewInsides = BuilderSettings.instance.selectedInsidesOnly;
+                BuilderSettings.instance.selectedInsidesOnly = false;
+                var suite = RenderSuite(notes);
+                while (true)
+                {
+                    bool more;
+                    try { more = suite.MoveNext(); }
+                    catch (Exception e) { Debug.LogError("[Stress] render suite stopped: " + e); break; }
+                    if (!more) break;
+                    yield return null;
+                }
+                PutBack();
+                BuilderSettings.instance.selectedInsidesOnly = drewInsides;
+                Selection.activeObject = null;
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                AssetDatabase.DeleteAsset(Folder);
+                HouseOps.LibraryFolder = Library.Folder;
+                if (!reuseScene) AssetDatabase.DeleteAsset(LibraryFolder);
+                if (!string.IsNullOrEmpty(opened) && File.Exists(opened)) EditorSceneManager.OpenScene(opened, OpenSceneMode.Single);
+                yield break;
+            }
             Library.Install(LibraryFolder, false);
             HouseOps.LibraryFolder = LibraryFolder;
             // every inside drawn, as before the setting (its gain is counted on its own below); put back at the end

@@ -1,4 +1,4 @@
-# Basic Builder 2.33.0
+# Basic Builder 2.34.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -309,10 +309,11 @@ Each wall, floor, column and railing has its own **Collider**:
 - **Export:** `Export Selection As OBJ...` (with its `.mtl` and a folder of textures, quads kept as quads) and `As FBX...` (with Unity's FBX
   Exporter package).
 - **Small Parts Cast Shadows** in the settings: off makes the shadow pass cheaper.
-- **Insides Of Selected Buildings Only** in the settings (on by default): in the editor, what an exterior-only bake would
+- **Insides Of Selected Buildings Only** in the settings (off by default): in the editor, what an exterior-only bake would
   leave out (inside walls and their doors, inside stairs, railings, rugs) is drawn only for the selected buildings. With
-  3000 houses a Scene View frame takes about 104 ms instead of 178 ms. Only the drawing stops: colliders, saved scenes,
-  play mode and builds draw everything.
+  3000 houses a Scene View frame took about 104 ms instead of 178 ms. Colliders, saved scenes, play mode and builds are not
+  affected. Limits: it uses `Renderer.forceRenderingOff`, which is not per camera, so in edit mode the Game view and camera
+  previews leave the insides out too; a renderer switched off this way by something else is left alone.
 
 ## Texel density and UVs
 
@@ -330,6 +331,17 @@ How the UVs run:
 - No face is ever mirrored.
 
 **Texel Density Checker:** `Tools > Basic Builder > Texel Density Checker` shows a checker of 64 px squares and the density of the selected object.
+
+## Large scenes
+
+- **Use Forward+ with the GPU Resident Drawer.** In the URP asset: *GPU Resident Drawer: Instanced Drawing*; in its renderer:
+  *Rendering Path: Forward+*; in Project Settings > Graphics: *BatchRendererGroup Variants: Keep All*. With 3000 houses (171,000
+  renderers) the Scene View drew the whole town at 60 FPS instead of 10, a district at 113 instead of 27, a street walk at 89
+  instead of 18. Forward+ alone gains nothing. Leave *GPU Occlusion Culling* off: it was 10-15 % slower here. Basic Builder
+  does not change these settings for you.
+- **Do not hide objects with the Scene View's visibility** (the eye in the Hierarchy) while the GPU Resident Drawer is on: one
+  hidden object took the town from 60 to 26 FPS.
+- Edits stay local: dragging a wall among 3000 houses took 16 ms a frame, undo under a second.
 
 ## Limits
 

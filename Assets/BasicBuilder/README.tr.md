@@ -1,4 +1,4 @@
-# Basic Builder 2.33.0
+# Basic Builder 2.34.0
 
 *English: [README.md](README.md)*
 
@@ -177,11 +177,24 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 - **Generate LODs** (Bake penceresi, Separate, bütün bina): binaya yeni mesh üretmeden LOD Group: LOD0 hepsi, LOD1 silme ve
   halısız, LOD2 ayrıca içeridekiler ve korkuluklar olmadan. Collider'lara dokunmaz.
 
+## Büyük sahneler
+
+- **Forward+ ile GPU Resident Drawer kullanın.** URP asset'inde *GPU Resident Drawer: Instanced Drawing*, renderer'ında
+  *Rendering Path: Forward+*, Project Settings > Graphics'te *BatchRendererGroup Variants: Keep All*. 3000 evde (171.000
+  renderer) Scene View bütün kasabayı 10 yerine 60 FPS, bir semti 27 yerine 113, sokak yürüyüşünü 18 yerine 89 FPS çizdi.
+  Forward+ tek başına kazandırmaz. *GPU Occlusion Culling* kapalı kalsın: burada %10-15 yavaştı. Basic Builder bu ayarları
+  sizin yerinize değiştirmez.
+- **GPU Resident Drawer açıkken Scene View görünürlüğüyle (Hierarchy'deki göz) nesne gizlemeyin:** tek gizli nesne kasabayı
+  60'tan 26 FPS'ye düşürdü.
+- Düzenlemeler yerel kalır: 3000 ev arasında duvar sürüklemek kare başına 16 ms, undo bir saniyenin altında.
+
 ## 2.33 eklemeleri (büyük sahne)
 
-- **Insides Of Selected Buildings Only** (Settings, varsayılan açık): editörde exterior-only bake'in bırakacağı parçalar
+- **Insides Of Selected Buildings Only** (Settings, varsayılan kapalı): editörde exterior-only bake'in bırakacağı parçalar
   (iç duvarlar ve kapıları, iç merdivenler, korkuluklar, halılar) yalnızca seçili binalarda çizilir. 3000 evde Scene View
-  karesi 178 ms yerine yaklaşık 104 ms. Yalnız çizim durur: collider'lar, kaydedilen sahne, Play mode ve build hepsini çizer.
+  karesi 178 ms yerine yaklaşık 104 ms sürdü. Collider'lar, kaydedilen sahne, Play mode ve build etkilenmez. Sınırlar:
+  `Renderer.forceRenderingOff` kameraya özel değildir; edit modda Game view ve kamera önizlemeleri de içleri göstermez.
+  Başka bir şeyin böyle kapattığı renderer'a dokunulmaz.
 
 ## 2.11 eklemeleri (optimizasyon)
 

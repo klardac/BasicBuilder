@@ -14,32 +14,67 @@ namespace BasicBuilder.EditorTools
     {
         // ------------------------------------------------------------------ finding cutters
 
-        // the scene's cutters while a refresh runs: found once, not once a part
-        static BuilderBooleanCutter[] passCutters;
+        // the cutters while a refresh runs, with their world bounds (they do not move meanwhile): found once, not once a part;
+        // filed by place when there are many
+        static List<(BuilderBooleanCutter cutter, Bounds bounds)> passCutters;
+        static SpatialGrid<BuilderBooleanCutter> passGrid;
+        const int GridFrom = 32;
+        static readonly Unity.Profiling.ProfilerMarker passMarker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Cutters.BeginPass");
 
         /// <summary>Starts a refresh's list of the cutters; false when one is already running (that one ends it).</summary>
         internal static bool BeginPass()
         {
             if (passCutters != null) return false;
-            passCutters = StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderBooleanCutter>();
+            using var _ = passMarker.Auto();
+            passCutters = Current();
+            if (passCutters.Count >= GridFrom)
+            {
+                passGrid = new SpatialGrid<BuilderBooleanCutter>(10f);
+                foreach (var (c, b) in passCutters) passGrid.Register(c, b);
+            }
             return true;
         }
 
-        internal static void EndPass() => passCutters = null;
+        internal static void EndPass()
+        {
+            passCutters = null;
+            passGrid = null;
+        }
+
+        /// <summary>
+        /// The cutters on in the current stage (or prefab) that have a mesh, with their world bounds: from the cutters' own
+        /// list, not a search of the scene.
+        /// </summary>
+        internal static List<(BuilderBooleanCutter cutter, Bounds bounds)> Current()
+        {
+            var stage = StageUtility.GetCurrentStageHandle();
+            var l = new List<(BuilderBooleanCutter, Bounds)>();
+            foreach (var c in BuilderBooleanCutter.Enabled)
+            {
+                if (c == null || !stage.Contains(c.gameObject)) continue;
+                var mesh = Mesh(c);
+                if (mesh != null) l.Add((c, WorldBounds(c, mesh)));
+            }
+            return l;
+        }
 
         /// <summary>The active cutters for this kind of part whose bounds touch the world bounds.</summary>
         public static List<BuilderBooleanCutter> Touching(Bounds world, CutterTargets kind)
         {
             var r = new List<BuilderBooleanCutter>();
             world.Expand(0.02f);
-            foreach (var c in passCutters ?? StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderBooleanCutter>())
+            if (passGrid != null)
             {
-                if (c == null) continue;
-                if (!c.isActiveAndEnabled || (c.targets & kind) == 0) continue;
-                var mesh = Mesh(c);
-                if (mesh == null) continue;
-                if (WorldBounds(c, mesh).Intersects(world)) r.Add(c);
+                foreach (var c in passGrid.QueryBounds(world))
+                    if (c != null && c.isActiveAndEnabled && (c.targets & kind) != 0) r.Add(c);
             }
+            else
+                foreach (var (c, b) in passCutters ?? Current())
+                {
+                    if (c == null) continue;
+                    if (!c.isActiveAndEnabled || (c.targets & kind) == 0) continue;
+                    if (b.Intersects(world)) r.Add(c);
+                }
             r.Sort((a, b) => Ids.Of(a).CompareTo(Ids.Of(b)));
             return r;
         }

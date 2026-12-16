@@ -36,6 +36,7 @@ namespace BasicBuilder
     [DisallowMultipleComponent]
     [RequireComponent(typeof(MeshFilter))]
     [AddComponentMenu("Basic Builder/Boolean Cutter")]
+    [ExecuteAlways]
     public sealed class BuilderBooleanCutter : MonoBehaviour
     {
         [SerializeField, Tooltip("Auto: woven into the quad grid where the cutter goes square through a wall or floor, a boolean elsewhere. Woven: always woven. Boolean: always a true boolean of the shape.")] internal CutterMode mode = CutterMode.Auto;
@@ -49,7 +50,23 @@ namespace BasicBuilder
 
         // a cutter is a tool, not a part of the building: its own renderer (a primitive's, say) stays off
         void Reset() => HideRenderer();
-        void OnEnable() => HideRenderer();
+
+        void OnEnable()
+        {
+#if UNITY_EDITOR
+            Enabled.Add(this);
+            // in edit mode only Reset hides it, as before (nothing changes a scene as it opens)
+            if (!Application.isPlaying) return;
+#endif
+            HideRenderer();
+        }
+
+#if UNITY_EDITOR
+        void OnDisable() => Enabled.Remove(this);
+
+        /// <summary>The cutters on in loaded scenes and prefabs (editor only): the editor finds them here, not by a search of the scene.</summary>
+        internal static readonly System.Collections.Generic.HashSet<BuilderBooleanCutter> Enabled = new System.Collections.Generic.HashSet<BuilderBooleanCutter>();
+#endif
 
         void HideRenderer()
         {
