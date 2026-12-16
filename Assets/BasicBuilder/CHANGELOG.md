@@ -2,6 +2,36 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.37.0] - 2026-12-16
+
+### Added
+- City Preview: Far Buildings > Regions merges the buildings of a region (50, 100 or 200 m squares; 100 by default) into
+  one mesh, a sub-mesh a material: from their proxies, or from their boxes when all of them are far. A building belongs to
+  the one region its middle is in, so it is never drawn twice. A region with a selected or near building is drawn building
+  by building. A region whose building changed or moved is made again, a few a frame. Clicking still selects the building.
+
+### Measured (3000 houses, City Preview with its frame drawn by the GPU, against the Scene View with Forward)
+- Regions of 100 m: 82 FPS over the town (Scene View 10.7), 117 over a district (26.6), 47 walking a street (17.3).
+  Regions of 200 m: 87, 119 and 54 (longest street frame 66 ms, P99 42 ms); of 50 m: 80, 71 and 31.
+- A region made again after one building moved: 0.1-8 ms; the frame 11-24 ms. Regions and proxies in memory: 8-21 MB.
+
+## [2.36.0] - 2026-12-16
+
+### Added
+- Tools > Basic Builder > City Preview: the open scene's buildings in a window of their own, each as much as its distance
+  needs (whole, from outside only, a proxy, a box). It has its own camera and preview scene: the Scene View, the Game view
+  and the scene are not touched, and Performance Mode and Insides Of Selected Buildings Only do not change it. A click
+  selects the building in the scene; Show In Scene View takes the Scene View there.
+- Proxies: a building's outer walls, roofs, floors and columns merged into one mesh. Kept in memory (never saved) and in
+  Library/BasicBuilderCache/Proxies by what they are made of, so equal houses share one and a broken or older file is made
+  again. A few are made each frame; the window says while it is still making them.
+- Far buildings as boxes, one at a time or instanced.
+
+### Measured (3000 houses)
+- Over the town, as instanced boxes: 91 FPS (the Scene View with Forward: 10.7). Over a district or a street, building by
+  building, it gains nothing (26.9 and 17.6 FPS): use Regions (2.37.0).
+- The window's first frame: 2.1 s; proxies for a district (174 near enough to need one, 162 shared): 1.0 s.
+
 ## [2.35.0] - 2026-12-16
 
 ### Added

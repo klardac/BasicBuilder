@@ -1,4 +1,4 @@
-# Basic Builder 2.35.0
+# Basic Builder 2.37.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -347,6 +347,10 @@ How the UVs run:
   entering Play Mode. With 3000 houses and Forward: 16.6 FPS over the town instead of 10.7, 39.4 over a district instead
   of 26.6, 26.3 walking a street instead of 17.3. Nothing is saved or undone; bakes and exports see everything.
 - **Performance Diagnostics** (under it) shows how the project draws and what to change.
+- **City Preview** (Tools > Basic Builder > City Preview) draws the town in a window of its own, near buildings whole and far
+  ones as proxies, boxes or merged regions. With 3000 houses and regions of 100 m: 82 FPS over the town, 117 over a district,
+  47 walking a street (the Scene View with Forward: 10.7, 26.6, 17.3). It changes nothing in the scene; a click selects the
+  building. Proxies are kept in Library/BasicBuilderCache (safe to delete).
 - Edits stay local: dragging a wall among 3000 houses took 16 ms a frame, undo under a second.
 
 ## Limits

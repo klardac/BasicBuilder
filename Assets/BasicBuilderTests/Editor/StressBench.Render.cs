@@ -325,7 +325,9 @@ namespace BasicBuilder.Tests
             "render thread ms", "render thread ms (frame timing)", "GPU ms (frame timing)", "draw calls", "batches", "set pass calls",
             "triangles", "GC alloc KB", "renderers in view", "buildings in view", "GPU Resident Drawer", "switch on ms", "switch off ms",
             "picture vs A", "detail looks", "detail look ms (mean / max)", "buildings looked at (mean)", "detail changes",
-            "changes queued (max / at end)",
+            "changes queued (max / at end)", "preview CPU ms (mean / P95 / max)", "preview frame with GPU ms (mean / P99 / max)",
+            "preview draws", "proxies made / loaded / shared", "regions", "preview memory MB", "from the Library ms",
+            "preview split ms (levels / lists / render)", "region made again ms",
         };
 
         static IEnumerator RenderSuite(StringBuilder notes)
@@ -437,7 +439,9 @@ namespace BasicBuilder.Tests
 
             // Phase 1.3: the set-ups from each camera, everything drawn
             bool thrownAway = false;
-            foreach (var setup in copies ? setups : new[] { "project" })
+            // BB_STRESS_PREVIEW_ONLY=1: the City Preview rows only
+            bool previewOnly = Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW_ONLY") == "1";
+            foreach (var setup in previewOnly ? new string[0] : copies ? setups : new[] { "project" })
             {
                 if (copies) { var use = UseSetup(setup, waited); while (use.MoveNext()) yield return null; }
                 notes.AppendLine($"- Set-up {setup}: waited {(waited.Count > 0 ? waited[waited.Count - 1] : 0):N0} s for shaders; GPU Resident Drawer {DrawerState()}.");
@@ -512,7 +516,7 @@ namespace BasicBuilder.Tests
             // (it does not run while the GPU Resident Drawer is on); what that costs a frame
             string lastSetup = copies ? "A" : "project";
             if (copies) { var useA = UseSetup("A", waited); while (useA.MoveNext()) yield return null; }
-            foreach (var shot in shots.Where(s => s.name == "overview" || s.name == "street").Where(s => cameras.Contains(s.name)))
+            foreach (var shot in shots.Where(s => !previewOnly && (s.name == "overview" || s.name == "street")).Where(s => cameras.Contains(s.name)))
             {
                 var row = new Row { setup = lastSetup, camera = shot.name, variant = "detail levels decided (simulated)" };
                 DetailSimulation.On = true;
@@ -543,7 +547,7 @@ namespace BasicBuilder.Tests
 
             // Performance Mode (set-up A: it waits while the GPU Resident Drawer is on): the insides of the buildings far from
             // the camera not drawn; counted once every change is made (the first switching on reported apart)
-            foreach (var shot in shots.Where(s => s.name != "editing").Where(s => cameras.Contains(s.name)))
+            foreach (var shot in shots.Where(s => !previewOnly && s.name != "editing").Where(s => cameras.Contains(s.name)))
             {
                 bool was = BuilderSettings.instance.performanceMode;
                 BuilderSettings.instance.performanceMode = true;
@@ -569,6 +573,95 @@ namespace BasicBuilder.Tests
                 BuilderSettings.instance.performanceMode = was;
                 yield return null;
                 row.v["switch off ms"] = off.Elapsed.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture);
+            }
+            // City Preview (a window of its own, set-up A): the same cameras drawn with detail levels, far buildings as boxes,
+            // instanced boxes or merged regions; first with nothing made yet (switch on ms), then each frame, then with the
+            // proxies read back from the Library
+            if (Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW") != "0")
+            {
+                if (copies) { var useP = UseSetup("A", waited); while (useP.MoveNext()) yield return null; }
+                var open = Stopwatch.StartNew();
+                var preview = ScriptableObject.CreateInstance<CityPreviewWindow>();
+                var rect = new Rect(0, 0, view.camera.pixelWidth, view.camera.pixelHeight);
+                preview.Draw(rect, false);
+                notes.AppendLine($"- City Preview: the window's first frame took {open.Elapsed.TotalMilliseconds:N0} ms (its own preview scene and camera).");
+                foreach (var shot in shots.Where(s => s.name != "editing").Where(s => cameras.Contains(s.name)))
+                {
+                    ProxyCache.ClearAll();
+                    CityRegions.Clear();
+                    foreach (var (far, size) in new[] { (CityPreviewWindow.Far.Instanced, 100f), (CityPreviewWindow.Far.Boxes, 100f), (CityPreviewWindow.Far.Regions, 50f), (CityPreviewWindow.Far.Regions, 100f), (CityPreviewWindow.Far.Regions, 200f) })
+                    {
+                        CityRegions.Size = size;
+                        shot.set();
+                        yield return null;
+                        preview.far = far;
+                        preview.LookLike(view);
+                        var row = new Row { setup = "A", camera = shot.name, variant = "City Preview, far as " + far.ToString().ToLowerInvariant() + (far == CityPreviewWindow.Far.Regions ? $" {size:0} m" : "") };
+                        var on = Stopwatch.StartNew();
+                        int settleFrames = 0;
+                        do { preview.Draw(rect, false); settleFrames++; } while (preview.StillMaking && settleFrames < 5000);
+                        row.v["switch on ms"] = $"{on.Elapsed.TotalMilliseconds:0} ({settleFrames} frames)";
+                        var times = new List<double>();
+                        var whole = new List<double>();
+                        preview.split = Vector3.zero;
+                        var t0 = Stopwatch.StartNew();
+                        for (int i = 0; i < 120; i++)
+                        {
+                            if (shot.move != null) { shot.move((float)t0.Elapsed.TotalSeconds); preview.LookLike(view); }
+                            var fw = Stopwatch.StartNew();
+                            times.Add(preview.Draw(rect, false));
+                            // the frame until the GPU has drawn it
+                            if (preview.LastTexture != null) UnityEngine.Rendering.AsyncGPUReadback.Request(preview.LastTexture).WaitForCompletion();
+                            whole.Add(fw.Elapsed.TotalMilliseconds);
+                            if (i % 10 == 0) yield return null;
+                        }
+                        times.Sort();
+                        whole.Sort();
+                        row.v["preview split ms (levels / lists / render)"] = $"{preview.split.x / 120:0.0} / {preview.split.y / 120:0.0} / {preview.split.z / 120:0.0}";
+                        row.v["preview CPU ms (mean / P95 / max)"] = $"{times.Average():0.0} / {Percentile(times, 0.95):0.0} / {times[times.Count - 1]:0.0}";
+                        row.v["preview frame with GPU ms (mean / P99 / max)"] = $"{whole.Average():0.0} / {Percentile(whole, 0.99):0.0} / {whole[whole.Count - 1]:0.0}";
+                        row.v["FPS"] = (1000.0 / whole.Average()).ToString("0.0", CultureInfo.InvariantCulture);
+                        row.v["preview memory MB"] = ((ProxyCache.MemoryBytes + CityRegions.MemoryBytes) / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture);
+                        var f = preview.last;
+                        row.v["preview draws"] = f.draws.ToString("N0");
+                        row.v["detail changes"] = $"full {f.full}, outside {f.exterior}, proxy {f.proxy}, box {f.box}";
+                        row.v["regions"] = f.regions.ToString("N0");
+                        row.v["proxies made / loaded / shared"] = $"{ProxyCache.Made:N0} / {ProxyCache.Loaded:N0} / {ProxyCache.Shared:N0}";
+                        if (far == CityPreviewWindow.Far.Regions && f.regions > 0)
+                        {
+                            // one building in view moved a little: its region is made again
+                            var moved = buildings.FirstOrDefault(x => preview.last.regions > 0 && x != null && GeometryUtility.TestPlanesAABB(GeometryUtility.CalculateFrustumPlanes(view.camera), BoundsOf(x.gameObject)));
+                            if (moved != null)
+                            {
+                                double before = CityRegions.MakeMs;
+                                moved.transform.position += new Vector3(0.01f, 0f, 0f);
+                                CityRegions.MembersChanged();
+                                var again = Stopwatch.StartNew();
+                                preview.Draw(rect, false);
+                                row.v["region made again ms"] = $"{again.Elapsed.TotalMilliseconds:0.0} frame, {CityRegions.MakeMs - before:0.0} making";
+                                moved.transform.position -= new Vector3(0.01f, 0f, 0f);
+                                CityRegions.MembersChanged();
+                            }
+                        }
+                        if (far == CityPreviewWindow.Far.Regions)
+                        {
+                            ProxyCache.ClearMemory();
+                            CityRegions.Clear();
+                            if (shot.move != null) { shot.set(); preview.LookLike(view); }
+                            var warm = Stopwatch.StartNew();
+                            int warmFrames = 0;
+                            do { preview.Draw(rect, false); warmFrames++; } while (preview.StillMaking && warmFrames < 5000);
+                            row.v["from the Library ms"] = $"{warm.Elapsed.TotalMilliseconds:0} ({warmFrames} frames, {ProxyCache.Loaded:N0} loaded)";
+                        }
+                        rows.Add(row);
+                        Debug.Log($"[Stress] A {shot.name} {row.variant}: {row.v["preview CPU ms (mean / P95 / max)"]} ms, switch on {row.v["switch on ms"]}");
+                        yield return null;
+                    }
+                }
+                Object.DestroyImmediate(preview);
+                CityRegions.Size = 100f;
+                ProxyCache.ClearMemory();
+                CityRegions.Clear();
             }
             Selection.activeObject = null;
             PutBack();

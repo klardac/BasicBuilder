@@ -1,4 +1,4 @@
-# Basic Builder 2.35.0
+# Basic Builder 2.37.0
 
 *English: [README.md](README.md)*
 
@@ -191,6 +191,10 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   Play Mode'a girerken kendiliğinden kapanır. 3000 ev, Forward: kasaba 10.7 yerine 16.6 FPS, semt 26.6 yerine 39.4, sokak
   yürüyüşü 17.3 yerine 26.3. Hiçbir şey kaydedilmez, undo'ya girmez; bake ve export her şeyi görür.
 - **Performance Diagnostics** (altında) projenin nasıl çizdiğini ve neyin değişmesi gerektiğini gösterir.
+- **City Preview** (Tools > Basic Builder > City Preview) kasabayı kendi penceresinde çizer: yakın binalar tam, uzaklar proxy,
+  kutu ya da birleşik bölge olarak. 3000 ev, 100 m bölge: kasaba 82 FPS, semt 117, sokak 47 (Forward ile Scene View: 10.7,
+  26.6, 17.3). Sahnede hiçbir şeyi değiştirmez; tıklayınca bina seçilir. Proxy'ler Library/BasicBuilderCache'te tutulur
+  (silinebilir).
 - Düzenlemeler yerel kalır: 3000 ev arasında duvar sürüklemek kare başına 16 ms, undo bir saniyenin altında.
 
 ## 2.33 eklemeleri (büyük sahne)

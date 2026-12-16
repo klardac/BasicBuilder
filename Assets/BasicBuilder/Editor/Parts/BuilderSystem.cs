@@ -229,6 +229,7 @@ namespace BasicBuilder.EditorTools
             if (BoundsOf(root, out var b)) { rootBounds[root] = b; rootIndex.Register(root, b); }
             else { rootBounds.Remove(root); rootIndex.Unregister(root); }
             DetailSimulation.BoundsChanged();
+            CityRegions.MembersChanged();
             stamps[root] = Stamp(root, out var each);
             objectStamps[root] = each;
             if (parts) foreach (var p in PartsUnder(new[] { root })) RememberPart(p, root);
@@ -563,7 +564,7 @@ namespace BasicBuilder.EditorTools
             using var _ = marker.Auto();
             bool built = RefreshPart(part, force);
             // a rebuilt part may now be inside or outside, or have new renderers
-            if (built) { InteriorView.Touched(part); InsideVisibility.Touched(part); }
+            if (built) { InteriorView.Touched(part); InsideVisibility.Touched(part); BuildingLook.Touched(part); }
             return built;
         }
 
