@@ -26,7 +26,7 @@ namespace BasicBuilder.EditorTools
         PreviewRenderUtility preview;
         internal Vector3 pivot;
         internal float yaw = 30f, pitch = 35f, distance = 300f;
-        internal Far far = Far.Instanced;
+        internal Far far = Far.Regions;
         bool framed;
         readonly DetailView levels = new DetailView(new SimulatedDetail());
         SpatialGrid<GameObject> ownIndex;

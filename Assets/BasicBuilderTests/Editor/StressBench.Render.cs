@@ -138,6 +138,103 @@ namespace BasicBuilder.Tests
             c.seconds += sw.Elapsed.TotalSeconds;
         }
 
+        // ------------------------------------------------------------------ mesh cache, compact storage, colliders
+
+        static List<MeshFilter> BuilderFilters() => Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None)
+            .Where(f => f.sharedMesh != null && f.sharedMesh.name.StartsWith("Builder ")).ToList();
+
+        static void LeaveOut(List<MeshFilter> filters)
+        {
+            foreach (var f in filters)
+            {
+                var mc = f.GetComponent<MeshCollider>();
+                if (mc != null && mc.sharedMesh == f.sharedMesh) mc.sharedMesh = null;
+                f.sharedMesh = null;
+            }
+        }
+
+        static (int boxes, int objects) Colliders()
+        {
+            var holders = Object.FindObjectsByType<Transform>(FindObjectsSortMode.None).Where(t => t.name == SimpleColliders.Name).ToList();
+            return (holders.Sum(h => h.GetComponentsInChildren<BoxCollider>(true).Length), holders.Sum(h => h.childCount));
+        }
+
+        /// <summary>
+        /// The Library mesh cache and Compact Building Storage on the neighbourhood: writing the cache, the scene saved
+        /// standard and compact, then each copy opened and its meshes found (standard: in the file; compact: from memory,
+        /// from disk, or built again); and what tidying the box colliders saves.
+        /// </summary>
+        static IEnumerator CacheSuite(string refPath, StringBuilder notes)
+        {
+            var s = BuilderSettings.instance;
+            bool cacheWas = s.meshCache, compactWas = s.compactStorage;
+            var mergeWas = s.colliderMerge;
+            string std = $"{RefFolder}/cache_standard.unity", compact = $"{RefFolder}/cache_compact.unity";
+            var scene = EditorSceneManager.GetActiveScene();
+            s.meshCache = true;
+            MeshCache.ClearAll();
+            var sw = Stopwatch.StartNew();
+            BuilderSystem.RefreshAll();
+            notes.AppendLine($"- Refresh with nothing changed (Standard): {sw.Elapsed.TotalSeconds:N1} s.");
+            yield return null;
+            sw.Restart();
+            int files = MeshCache.WriteScene(scene);
+            var (n, bytes) = MeshCache.Size();
+            notes.AppendLine($"- Mesh cache written whole: {sw.Elapsed.TotalSeconds:N1} s, {files:N0} files, {bytes / 1048576.0:N0} MB, {MeshCache.InMemory:N0} different meshes.");
+            sw.Restart();
+            MeshCache.WriteScene(scene);
+            notes.AppendLine($"- Written again with nothing changed: {sw.Elapsed.TotalMilliseconds:N0} ms.");
+            yield return null;
+
+            sw.Restart();
+            EditorSceneManager.SaveScene(scene, std, true);
+            notes.AppendLine($"- Saved standard: {sw.Elapsed.TotalSeconds:N1} s, {new FileInfo(std).Length / 1048576.0:N0} MB.");
+            s.compactStorage = true;
+            sw.Restart();
+            EditorSceneManager.SaveScene(scene, compact, true);
+            notes.AppendLine($"- Saved compact: {sw.Elapsed.TotalSeconds:N1} s, {new FileInfo(compact).Length / 1048576.0:N0} MB ({CompactStorage.LeftOut:N0} meshes left out).");
+            s.compactStorage = compactWas;
+            yield return null;
+
+            var (boxes, objects) = Colliders();
+            s.colliderMerge = ColliderMerge.Optimized;
+            sw.Restart();
+            foreach (var p in BuilderSystem.PartsUnder(scene.GetRootGameObjects())) SimpleColliders.Tidy(p);
+            var (boxes2, objects2) = Colliders();
+            notes.AppendLine($"- Box colliders: {boxes:N0} on {objects:N0} objects; Optimized: {boxes2:N0} on {objects2:N0} objects (tidied in {sw.Elapsed.TotalSeconds:N1} s).");
+            s.colliderMerge = mergeWas;
+            yield return null;
+
+            // each copy opened, and its first refresh (which takes the meshes from where they are)
+            foreach (var (name, path, prepare) in new (string, string, Action)[]
+            {
+                ("Standard", std, () => { }),
+                ("Compact, warm memory cache", compact, () => { }),
+                ("Compact, warm disk cache", compact, MeshCache.ForgetSession),
+                ("Compact, cold cache (built again)", compact, MeshCache.ClearAll),
+            })
+            {
+                prepare();
+                double read = MeshCache.ReadMs, find = MeshCache.FindMs;
+                int restored = MeshCache.Restored;
+                sw.Restart();
+                EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+                double open = sw.Elapsed.TotalSeconds;
+                sw.Restart();
+                BuilderSystem.RefreshAll();
+                double refresh = sw.Elapsed.TotalSeconds;
+                int missing = BuilderSystem.PartsUnder(EditorSceneManager.GetActiveScene().GetRootGameObjects()).Count(p => p != null && p.GetComponent<MeshFilter>() is MeshFilter f && f.sharedMesh == null);
+                Debug.Log($"[Stress] {name}: restored {MeshCache.Restored - restored}, find {MeshCache.FindMs - find:N0} ms, read {MeshCache.ReadMs - read:N0} ms");
+                notes.AppendLine($"- {name}: opened in {open:N1} s, first refresh {refresh:N1} s ({MeshCache.Restored - restored:N0} meshes from the cache: finding {MeshCache.FindMs - find:N0} ms, of it reading files {MeshCache.ReadMs - read:N0} ms; {missing:N0} parts left without a mesh).");
+                Debug.Log("[Stress] " + name + $": open {open:N1} s, refresh {refresh:N1} s");
+                yield return null;
+            }
+            s.meshCache = cacheWas;
+            AssetDatabase.DeleteAsset(std);
+            AssetDatabase.DeleteAsset(compact);
+            EditorSceneManager.OpenScene(refPath, OpenSceneMode.Single);
+        }
+
         static double Percentile(List<double> sorted, double q) => sorted.Count == 0 ? 0 : sorted[Mathf.Clamp((int)Math.Ceiling(q * sorted.Count) - 1, 0, sorted.Count - 1)];
 
         // ------------------------------------------------------------------ cameras
@@ -439,8 +536,19 @@ namespace BasicBuilder.Tests
 
             // Phase 1.3: the set-ups from each camera, everything drawn
             bool thrownAway = false;
-            // BB_STRESS_PREVIEW_ONLY=1: the City Preview rows only
-            bool previewOnly = Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW_ONLY") == "1";
+            // BB_STRESS_PREVIEW_ONLY=1: the City Preview rows only; BB_STRESS_CACHE_ONLY=1: the mesh cache, compact storage
+            // and collider counts only
+            bool cacheOnly = Environment.GetEnvironmentVariable("BB_STRESS_CACHE_ONLY") == "1";
+            bool previewOnly = cacheOnly || Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW_ONLY") == "1";
+            if (cacheOnly)
+            {
+                var it = CacheSuite(refPath, notes);
+                while (it.MoveNext()) yield return null;
+                File.WriteAllText($"Logs/stress_cache_{houses}.md", $"# Basic Builder mesh cache and compact storage, {houses} houses{Environment.NewLine}{Environment.NewLine}" + notes);
+                Debug.Log("[Stress] cache suite written: Logs/stress_cache_" + houses + ".md");
+                PutBack();
+                yield break;
+            }
             foreach (var setup in previewOnly ? new string[0] : copies ? setups : new[] { "project" })
             {
                 if (copies) { var use = UseSetup(setup, waited); while (use.MoveNext()) yield return null; }
@@ -577,7 +685,7 @@ namespace BasicBuilder.Tests
             // City Preview (a window of its own, set-up A): the same cameras drawn with detail levels, far buildings as boxes,
             // instanced boxes or merged regions; first with nothing made yet (switch on ms), then each frame, then with the
             // proxies read back from the Library
-            if (Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW") != "0")
+            if (!cacheOnly && Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW") != "0")
             {
                 if (copies) { var useP = UseSetup("A", waited); while (useP.MoveNext()) yield return null; }
                 var open = Stopwatch.StartNew();
@@ -659,7 +767,7 @@ namespace BasicBuilder.Tests
                     }
                 }
                 Object.DestroyImmediate(preview);
-                CityRegions.Size = 100f;
+                CityRegions.Size = 200f;
                 ProxyCache.ClearMemory();
                 CityRegions.Clear();
             }

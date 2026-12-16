@@ -2,6 +2,40 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.39.0] - 2026-12-16
+
+### Added
+- Settings > Large Scenes > Compact Building Storage (off by default): the parts' meshes are kept in the Library (the mesh
+  cache), not in the scene file. While the scene is saved they are left out (only those the cache holds), and put back at
+  once, so the open scene keeps them. When it is opened, the first refresh takes them from the cache, or builds them again.
+  A player build builds or takes them for its copy of each scene; play mode, bakes and prefab exports work on the open
+  scene. A scene saved for the first time keeps its meshes.
+
+### Measured (3000 houses)
+- The scene file: 1235 MB instead of 1280 (3.5 % smaller): the 147,000 parts share only 723 different meshes (22 MB), so
+  the file is mostly objects and components. Opening took 33.5 s either way.
+- The first refresh after opening: 18.3 s standard; compact with the cache in memory 18.8 s, read from disk 19.8 s (reading
+  0.24 s), with no cache (everything built again) 137 s.
+
+## [2.38.0] - 2026-12-16
+
+### Added
+- Settings > Large Scenes > Mesh Cache In Library (off by default): every part's mesh is kept in
+  Library/BasicBuilderCache/Meshes once by the signature it was built from (256 files), written when a scene is saved. A
+  part that has lost its mesh gets it back from there, only when the signature worked out from what it is now matches. A
+  broken, older or half-written file is ignored and written again; Rebuild All never reads it. Performance Diagnostics
+  shows its size, with Clear Mesh Cache and Clear Proxy Cache.
+- Settings > Large Scenes > Box Colliders: Standard (as built, the default), Deduplicate (a box exactly like another of the
+  same part is left out) or Optimized (boxes of a part with the same section that meet are merged, and a part's boxes of
+  one direction share one object). Openings stay open: only boxes with the same section along their whole face merge.
+  Trigger colliders are never touched.
+- City Preview draws far buildings as regions of 200 m by default (50 and 100 m remain).
+
+### Measured (3000 houses)
+- Writing the whole cache: 2.6 s (723 meshes, 22 MB); again with nothing changed: 2 ms.
+- Box colliders, Optimized: 324,000 boxes on 117,000 objects instead of 324,000 (tidied in 19 s); the builder's own
+  layout already left no two boxes to merge.
+
 ## [2.37.0] - 2026-12-16
 
 ### Added

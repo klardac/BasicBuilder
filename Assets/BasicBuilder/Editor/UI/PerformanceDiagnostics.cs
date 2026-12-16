@@ -80,7 +80,25 @@ namespace BasicBuilder.EditorTools
             if (hiddenReport != null) EditorGUILayout.HelpBox(hiddenReport, MessageType.None);
             else if (AnyHidden() && RenderingInfo.ResidentDrawerOn)
                 EditorGUILayout.HelpBox("Objects are hidden in the Scene View (the eye in the Hierarchy): with the GPU Resident Drawer on this makes the Scene View draw much slower.", MessageType.Warning);
+
+            // what Basic Builder keeps in the Library (safe to delete: made again when needed)
+            var (meshFiles, meshBytes) = MeshCache.Size();
+            var (proxyFiles, proxyBytes) = FolderSize(ProxyCache.Folder);
+            EditorGUILayout.LabelField("Library cache", $"meshes {meshFiles:N0} files, {meshBytes / 1048576.0:N1} MB; proxies {proxyFiles:N0} files, {proxyBytes / 1048576.0:N1} MB");
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Space(EditorGUI.indentLevel * 15f);
+                if (GUILayout.Button("Clear Mesh Cache")) MeshCache.ClearAll();
+                if (GUILayout.Button("Clear Proxy Cache")) ProxyCache.ClearAll();
+            }
             EditorGUI.indentLevel--;
+        }
+
+        static (int, long) FolderSize(string folder)
+        {
+            if (!System.IO.Directory.Exists(folder)) return (0, 0);
+            var fs = new System.IO.DirectoryInfo(folder).GetFiles();
+            return (fs.Length, System.Linq.Enumerable.Sum(fs, f => f.Length));
         }
 
         /// <summary>Whether anything is hidden in the Scene View in the open scenes (Unity's own quick answer).</summary>

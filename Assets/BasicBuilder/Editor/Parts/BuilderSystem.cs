@@ -877,6 +877,7 @@ namespace BasicBuilder.EditorTools
             collider = WithCuts(collider, booleans);
             Apply(w, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Wall", wallFields.ToArray(), booleans, WallMesher.SlotJamb, sig);
             WallBoxes(w, info, res.built, collider == PartCollider.Simple);
+            SimpleColliders.Tidy(w);
             w.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
@@ -899,6 +900,10 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>Bumped when the meshes change for the same settings (a UV fix): parts made before rebuild once.</summary>
         const string GeometryVersion = "g7";
+        internal static string GeometryVersionId => GeometryVersion;
+
+        /// <summary>The signature a builder mesh was built from this session (null for one not known).</summary>
+        internal static string SignatureOf(Mesh mesh) => mesh != null && built.TryGetValue(mesh, out var s) ? s : null;
 
         /// <summary>Boxes know nothing of a free-form cut: a part with one gets its mesh as the collider instead.</summary>
         static PartCollider WithCuts(PartCollider collider, List<BuilderBooleanCutter> booleans) =>
@@ -1128,6 +1133,7 @@ namespace BasicBuilder.EditorTools
             var cut = new List<List<Vector2>>();
             for (int i = 0; i < holes.Count; i++) if (!refused.Contains(i)) cut.Add(holes[i].outline.ConvertAll(n => n.p));
             FloorBoxes(f, outline.ConvertAll(n => n.p), cut, f.topOffset - thick, f.topOffset, collider == PartCollider.Simple);
+            SimpleColliders.Tidy(f);
             f.signature = sig;
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(f);
@@ -1353,6 +1359,7 @@ namespace BasicBuilder.EditorTools
             RailingMesher.Build(mb, spec);
             collider = WithCuts(collider, booleans);
             RailingBoxes(rl, spec, collider == PartCollider.Simple);
+            SimpleColliders.Tidy(rl);
             Apply(rl, mb, mats, RailingMesher.SlotCount, collider == PartCollider.Mesh, "Railing", Fields(rl, "railMaterial", "postMaterial", "infillMaterial"), booleans, 0, sig);
             rl.signature = sig;
             built[mf.sharedMesh] = sig;
@@ -2012,6 +2019,8 @@ namespace BasicBuilder.EditorTools
             }
             // GeometryVersion: meshes made by an older version are rebuilt once
             sb.Append(s.lightmapUvs ? "L" : "-").Append(s.detailShadows ? "S" : "-").Append(GeometryVersion);
+            // the box colliders are tidied as asked (Standard leaves every signature as it was)
+            if (s.colliderMerge != ColliderMerge.Standard) sb.Append('C').Append((int)s.colliderMerge);
             if (s.dirtMasks && VertexDirt.For(part)) sb.Append("D").Append(s.dirtHeight).Append('/').Append(s.cornerWidth);
         }
 
@@ -2022,6 +2031,17 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static bool UpToDate(Mesh mesh, Object part, string sig, string saved)
         {
+            // no mesh (a scene saved without them): the one kept in the Library for this very signature, if there is one
+            if (mesh == null && part is Component pc && MeshCache.Find(pc, sig) is Mesh kept)
+            {
+                pc.GetComponent<MeshFilter>().sharedMesh = kept;
+                var mc = pc.GetComponent<MeshCollider>();
+                if (mc != null && mc.sharedMesh == null) mc.sharedMesh = kept;
+                built[kept] = sig;
+                Use(kept, pc);
+                Revision++;
+                return true;
+            }
             if (mesh == null || EditorUtility.IsPersistent(mesh) || !mesh.name.StartsWith(MeshPrefix)) return false;
             // what the mesh holds now: right for every part using it whose signature is the same
             if (built.TryGetValue(mesh, out var b)) { if (b != sig) return false; }

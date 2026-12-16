@@ -16,6 +16,9 @@ namespace BasicBuilder.EditorTools
         None = 2,
     }
 
+    /// <summary>How the box colliders built for a part are tidied (see Settings).</summary>
+    internal enum ColliderMerge { Standard = 0, Deduplicate = 1, Optimized = 2 }
+
     /// <summary>How a surface rule decides the size of one texture tile in the world.</summary>
     internal enum TileSizeMode
     {
@@ -98,6 +101,15 @@ namespace BasicBuilder.EditorTools
 
         [Tooltip("Improves editor performance by hiding distant building interiors. Affects all editor cameras, including Game View. Automatically disabled when entering Play Mode. The insides (inside walls and their doors, inside stairs, railings, rugs) of the buildings no Scene View camera is near and that are not selected are not drawn; their colliders stay, and saved scenes and builds draw everything. Works only while the GPU Resident Drawer is off.")]
         public bool performanceMode;
+
+        [Tooltip("Keep every part's mesh in the Library too (one file a building, written when the scene is saved): a part that has lost its mesh gets it back from there instead of being built again, when what it is made of has not changed.")]
+        public bool meshCache;
+
+        [Tooltip("Store the parts' meshes in the Library only, not in the scene (much smaller scene files). They come back from the Library when the scene opens, or are built again. Play mode, builds, bakes and prefab exports get them as always.")]
+        public bool compactStorage;
+
+        [Tooltip("Standard: the box colliders as built. Deduplicate: a box exactly like another of the same part is left out. Optimized: also boxes of a part that meet face to face with the same section are merged into one, and a part's boxes share one object a direction. Trigger colliders are never touched.")]
+        public ColliderMerge colliderMerge = ColliderMerge.Standard;
 
         [Tooltip("Automatic backups kept per building (Assets/Basic Builder Backups); checkpoints are never thrown away."), Min(1)]
         public int backupsToKeep = 10;
@@ -204,6 +216,9 @@ namespace BasicBuilder.EditorTools
                     if (BuilderSettings.instance.performanceMode)
                         EditorGUILayout.HelpBox("Improves editor performance by hiding distant building interiors. Affects all editor cameras, including Game View. Automatically disabled when entering Play Mode.", MessageType.None);
                     Field("selectedInsidesOnly", "Insides Of Selected Buildings Only");
+                    Field("meshCache", "Mesh Cache In Library");
+                    Field("compactStorage", "Compact Building Storage");
+                    Field("colliderMerge", "Box Colliders");
                     PerformanceDiagnostics.OnGUI();
 
                     EditorGUILayout.Space();

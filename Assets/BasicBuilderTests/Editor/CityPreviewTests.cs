@@ -128,7 +128,7 @@ namespace BasicBuilder.Tests
                 for (int i = 0; i < 4; i++) w.Draw(rect, false);
                 var f = w.last;
                 Assert.AreEqual(2, f.merged + f.full + f.exterior + f.proxy + f.box, "each building drawn once");
-                Assert.AreEqual(1, f.regions, $"both houses in one 100 m region, from their proxies: full {f.full}, outside {f.exterior}, proxy {f.proxy}, box {f.box}, merged {f.merged}, left {CityRegions.LeftToMake}, proxies {ProxyCache.InMemory}");
+                Assert.AreEqual(1, f.regions, $"both houses in one 200 m region, from their proxies: full {f.full}, outside {f.exterior}, proxy {f.proxy}, box {f.box}, merged {f.merged}, left {CityRegions.LeftToMake}, proxies {ProxyCache.InMemory}");
                 Assert.AreEqual(2, f.merged);
                 CityRegions.Size = 10f;
                 for (int i = 0; i < 4; i++) w.Draw(rect, false);

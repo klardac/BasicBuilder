@@ -53,6 +53,98 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A box of <paramref name="size"/> centred at <paramref name="centre"/> (in the part's space).</summary>
+        /// <summary>
+        /// The part's box colliders tidied as Settings > Box Colliders asks: Deduplicate leaves out a box exactly like
+        /// another; Optimized also merges boxes of one direction that have the same section and meet or overlap along the
+        /// third axis (their union is exactly a box: no new volume), and puts a direction's boxes on one object. Only the
+        /// boxes built here are touched (each alone on its own object); trigger colliders never.
+        /// </summary>
+        public static void Tidy(Component part)
+        {
+            var mode = BuilderSettings.instance.colliderMerge;
+            if (mode == ColliderMerge.Standard || part == null) return;
+            var holder = part.transform.Find(Name);
+            if (holder == null) return;
+            const float eps = 1e-4f;
+            // (direction, layer, physics material) -> boxes in that direction's frame (min, max)
+            var groups = new List<(Quaternion rot, int layer, PhysicsMaterial mat, List<(Vector3 min, Vector3 max)> boxes)>();
+            var gone = new List<GameObject>();
+            foreach (Transform t in holder)
+            {
+                var go = t.gameObject;
+                if (go.name != "Box") continue;
+                var comps = go.GetComponents<Component>();
+                if (comps.Length != 2 || !(comps[1] is BoxCollider bc) || bc.isTrigger || t.localScale != Vector3.one) continue;
+                var r = t.localRotation;
+                int gi = groups.FindIndex(g => Quaternion.Angle(g.rot, r) < 0.01f && g.layer == go.layer && g.mat == bc.sharedMaterial);
+                if (gi < 0) { groups.Add((r, go.layer, bc.sharedMaterial, new List<(Vector3, Vector3)>())); gi = groups.Count - 1; }
+                // the box in its direction's frame
+                var c = Quaternion.Inverse(groups[gi].rot) * t.localPosition + bc.center;
+                var half = bc.size * 0.5f;
+                var box = (c - half, c + half);
+                bool same = groups[gi].boxes.Exists(b => (b.min - box.Item1).sqrMagnitude < eps * eps && (b.max - box.Item2).sqrMagnitude < eps * eps);
+                if (!same) groups[gi].boxes.Add(box);
+                gone.Add(go);
+            }
+            if (mode == ColliderMerge.Deduplicate)
+            {
+                // only the copies go; every other box stays on its own object as built
+                var keep = new HashSet<GameObject>();
+                foreach (var go in gone)
+                {
+                    var t = go.transform;
+                    var bc = go.GetComponent<BoxCollider>();
+                    var c = t.localPosition; var s = bc.size;
+                    bool dup = keep.Any(k => (k.transform.localPosition - c).sqrMagnitude < eps * eps && Quaternion.Angle(k.transform.localRotation, t.localRotation) < 0.01f
+                        && (k.GetComponent<BoxCollider>().size - s).sqrMagnitude < eps * eps && (k.GetComponent<BoxCollider>().center - bc.center).sqrMagnitude < eps * eps
+                        && k.layer == go.layer && k.GetComponent<BoxCollider>().sharedMaterial == bc.sharedMaterial);
+                    if (dup) Object.DestroyImmediate(go);
+                    else keep.Add(go);
+                }
+                return;
+            }
+            foreach (var go in gone) Object.DestroyImmediate(go);
+            foreach (var g in groups)
+            {
+                var boxes = Merge(g.boxes, eps);
+                var go = new GameObject("Boxes") { layer = g.layer };
+                go.transform.SetParent(holder, false);
+                go.transform.localRotation = g.rot;
+                foreach (var (min, max) in boxes)
+                {
+                    var bc = go.AddComponent<BoxCollider>();
+                    bc.center = (min + max) * 0.5f;
+                    bc.size = max - min;
+                    bc.sharedMaterial = g.mat;
+                }
+            }
+        }
+
+        /// <summary>Boxes (min, max) merged while two have the same extent on two axes and meet or overlap on the third.</summary>
+        internal static List<(Vector3 min, Vector3 max)> Merge(List<(Vector3 min, Vector3 max)> boxes, float eps)
+        {
+            var l = new List<(Vector3 min, Vector3 max)>(boxes);
+            bool any = true;
+            while (any)
+            {
+                any = false;
+                for (int i = 0; i < l.Count && !any; i++)
+                    for (int j = i + 1; j < l.Count && !any; j++)
+                        for (int axis = 0; axis < 3 && !any; axis++)
+                        {
+                            var (a, b) = (l[i], l[j]);
+                            bool sameSection = true;
+                            for (int k = 0; k < 3; k++)
+                                if (k != axis && (Mathf.Abs(a.min[k] - b.min[k]) > eps || Mathf.Abs(a.max[k] - b.max[k]) > eps)) sameSection = false;
+                            if (!sameSection || a.max[axis] < b.min[axis] - eps || b.max[axis] < a.min[axis] - eps) continue;
+                            l[i] = (Vector3.Min(a.min, b.min), Vector3.Max(a.max, b.max));
+                            l.RemoveAt(j);
+                            any = true;
+                        }
+            }
+            return l;
+        }
+
         public static BoxCollider Box(Transform holder, Vector3 centre, Quaternion rotation, Vector3 size)
         {
             var go = new GameObject("Box");

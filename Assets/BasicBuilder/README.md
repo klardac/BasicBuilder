@@ -1,4 +1,4 @@
-# Basic Builder 2.37.0
+# Basic Builder 2.39.0
 
 *Türkçe: [README.tr.md](README.tr.md)*
 
@@ -351,6 +351,10 @@ How the UVs run:
   ones as proxies, boxes or merged regions. With 3000 houses and regions of 100 m: 82 FPS over the town, 117 over a district,
   47 walking a street (the Scene View with Forward: 10.7, 26.6, 17.3). It changes nothing in the scene; a click selects the
   building. Proxies are kept in Library/BasicBuilderCache (safe to delete).
+- **Mesh Cache In Library** and **Compact Building Storage** (Settings > Large Scenes, off by default) keep the parts'
+  meshes in the Library, and with Compact out of the scene file; they come back when the scene opens. With many equal
+  houses the meshes are a small part of the file (3000 houses: 1235 MB instead of 1280). **Box Colliders: Optimized** puts
+  a part's boxes on far fewer objects (324,000 objects down to 117,000).
 - Edits stay local: dragging a wall among 3000 houses took 16 ms a frame, undo under a second.
 
 ## Limits

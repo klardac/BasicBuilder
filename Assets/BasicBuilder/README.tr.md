@@ -1,4 +1,4 @@
-# Basic Builder 2.37.0
+# Basic Builder 2.39.0
 
 *English: [README.md](README.md)*
 
@@ -195,6 +195,10 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   kutu ya da birleşik bölge olarak. 3000 ev, 100 m bölge: kasaba 82 FPS, semt 117, sokak 47 (Forward ile Scene View: 10.7,
   26.6, 17.3). Sahnede hiçbir şeyi değiştirmez; tıklayınca bina seçilir. Proxy'ler Library/BasicBuilderCache'te tutulur
   (silinebilir).
+- **Mesh Cache In Library** ve **Compact Building Storage** (Settings > Large Scenes, varsayılan kapalı) parça mesh'lerini
+  Library'de tutar, Compact ile sahne dosyasına da yazmaz; sahne açılınca geri gelirler. Çok sayıda eş evde mesh'ler dosyanın
+  küçük bir kısmıdır (3000 ev: 1280 yerine 1235 MB). **Box Colliders: Optimized** bir parçanın kutularını çok daha az nesneye
+  toplar (324.000 nesneden 117.000'e).
 - Düzenlemeler yerel kalır: 3000 ev arasında duvar sürüklemek kare başına 16 ms, undo bir saniyenin altında.
 
 ## 2.33 eklemeleri (büyük sahne)

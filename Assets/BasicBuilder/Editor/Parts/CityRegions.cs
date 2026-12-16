@@ -9,7 +9,7 @@ using Object = UnityEngine.Object;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// Regional HLOD for the City Preview: the buildings of a region (100 m squares by default; a building belongs to the
+    /// Regional HLOD for the City Preview: the buildings of a region (200 m squares by default; a building belongs to the
     /// one square its middle is in, so it is never drawn twice) merged into one mesh, a sub-mesh a material. A region all of
     /// whose buildings are far (Distant) is merged from their boxes; one whose buildings are all at least that far
     /// (Proxy or Distant) from their proxies. A region with a selected building, or one nearer, is not merged: its
@@ -19,7 +19,7 @@ namespace BasicBuilder.EditorTools
     internal static class CityRegions
     {
         /// <summary>The side of a region (m).</summary>
-        internal static float Size = 100f;
+        internal static float Size = 200f;
         /// <summary>How many regions are made a frame.</summary>
         internal static int MakePerFrame = 4;
 
