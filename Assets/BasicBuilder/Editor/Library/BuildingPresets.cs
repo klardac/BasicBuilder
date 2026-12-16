@@ -23,6 +23,8 @@ namespace BasicBuilder.EditorTools
             var copy = Object.Instantiate(b.gameObject);
             copy.name = name;
             copy.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+            // each building placed from it keeps backups of its own
+            foreach (var x in copy.GetComponentsInChildren<Building>(true)) x.backupKey = "";
             return Save(copy, Buildings, name);
         }
 

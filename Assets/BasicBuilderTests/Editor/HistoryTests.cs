@@ -88,26 +88,85 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void BakeUndoRedoUndo_EndsAsItWas()
+        public void ACopyWithTheSameKey_GetsOneOfItsOwn_AndLeavesTheOthersBackups()
         {
+            HistoryOps.Backup(b.gameObject, "Before the copy", false);
+            var mine = HistoryOps.BackupsOf(b.gameObject);
+            var copy = Object.Instantiate(b.gameObject); // as Ctrl+D: the key comes with it
+            copy.name = "History Test Copy";
+            try
+            {
+                Assert.AreEqual(b.backupKey, copy.GetComponent<Building>().backupKey);
+                HistoryOps.Record("Step", new[] { copy }, true);
+                Assert.AreNotEqual(b.backupKey, copy.GetComponent<Building>().backupKey, "a key of its own");
+                CollectionAssert.AreEqual(mine, HistoryOps.BackupsOf(b.gameObject), "the first keeps its backups");
+                Assert.AreEqual(1, HistoryOps.BackupsOf(copy).Count);
+                HistoryOps.Record("Step", new[] { b.gameObject }, true);
+                Assert.AreEqual(mine.Count + 1, HistoryOps.BackupsOf(b.gameObject).Count, "and its key");
+            }
+            finally { Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
+        public void TheLatestBackup_IsTheNewest_EvenWithinOneSecond()
+        {
+            int keep = BuilderSettings.instance.backupsToKeep;
+            BuilderSettings.instance.backupsToKeep = 1;
+            try
+            {
+                HistoryOps.Backup(b.gameObject, "Zeta", false);
+                string newer = HistoryOps.Backup(b.gameObject, "Alpha", false);
+                Assert.AreEqual(newer, HistoryOps.Latest(b.gameObject));
+                CollectionAssert.AreEqual(new[] { newer }, HistoryOps.BackupsOf(b.gameObject), "the older one is thrown away");
+            }
+            finally { BuilderSettings.instance.backupsToKeep = keep; }
+        }
+
+        [Test]
+        public void ABackup_GoesBackInPlaceOfItsOwnBuilding_OfTwoWithOneName()
+        {
+            var other = LevelOps.CreateBuilding(b.name, new Vector3(60f, 0f, 0f));
+            try
+            {
+                string path = HistoryOps.Backup(other.gameObject, "Mine", true);
+                Assert.AreEqual(other.gameObject, HistoryOps.TargetOf(path, other.name, other.gameObject.scene));
+            }
+            finally { Object.DestroyImmediate(other.gameObject); }
+        }
+
+        [TestCase("None")]
+        [TestCase("ByLevel")]
+        [TestCase("ByMaterial")]
+        [TestCase("ByRoom")]
+        public void BakeUndoRedoUndo_EndsAsItWas(string mode)
+        {
+            var combine = (CombineMode)System.Enum.Parse(typeof(CombineMode), mode);
             RoomLayout.Create(b.GetLevels()[0].transform, new Vector3(2f, 0f, 2f), Quaternion.identity, 4f, 4f, 0.2f, true);
             BuilderSystem.RefreshAll();
             Assert.IsNotNull(b.GetComponentInChildren<BuilderWall>(), "a building with parts");
             int parts = b.GetComponentsInChildren<BuilderWall>(true).Length + b.GetComponentsInChildren<BuilderFloor>(true).Length;
             Undo.IncrementCurrentGroup();
-            BakeOps.Bake(new[] { b.gameObject }, new BakeOptions());
+            BakeOps.Bake(new[] { b.gameObject }, new BakeOptions { combine = combine });
             Undo.IncrementCurrentGroup();
             Assert.AreEqual(0, b.GetComponentsInChildren<BuilderWall>(true).Length);
+            int merged = Merged();
+            if (combine != CombineMode.None) Assert.Greater(merged, 0, "merged objects");
             Undo.PerformUndo();
             Assert.AreEqual(parts, b.GetComponentsInChildren<BuilderWall>(true).Length + b.GetComponentsInChildren<BuilderFloor>(true).Length, "undone");
+            Assert.AreEqual(0, Merged(), "no merged object left");
             Undo.PerformRedo();
             Assert.AreEqual(0, b.GetComponentsInChildren<BuilderWall>(true).Length, "redone: baked again");
+            Assert.AreEqual(merged, Merged(), "the merged objects back");
             Assert.IsTrue(b.GetComponentsInChildren<MeshFilter>(true).All(m => m.sharedMesh != null), "with its meshes");
             Undo.PerformUndo();
             Assert.AreEqual(parts, b.GetComponentsInChildren<BuilderWall>(true).Length + b.GetComponentsInChildren<BuilderFloor>(true).Length, "and undone again");
             BuilderSystem.RefreshAll(true);
             Assert.IsTrue(b.GetComponentsInChildren<BuilderWall>(true).All(w => w.GetComponent<MeshFilter>().sharedMesh != null), "and builds");
+            Assert.AreEqual(0, Merged(), "no merged object left");
         }
+
+        /// <summary>The objects a combine made (each with a mesh of its own name).</summary>
+        int Merged() => b.GetComponentsInChildren<MeshFilter>(true).Count(m => m.sharedMesh != null && m.sharedMesh.name == "Baked " + m.name);
     }
 
     /// <summary>Removes the backups the tests' bakes leave.</summary>

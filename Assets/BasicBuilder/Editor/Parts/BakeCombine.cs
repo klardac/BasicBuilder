@@ -37,14 +37,16 @@ namespace BasicBuilder.EditorTools
                 if (!shadows) made.GetComponent<MeshRenderer>().shadowCastingMode = ShadowCastingMode.Off;
                 result.Add(made);
             }
-            // the merged parts: no renderer, no mesh; gone if nothing else (a collider, a child) is on them
+            // the merged parts: no renderer, no mesh; gone if nothing else (a collider, a child) is on them. They are under
+            // the roots whose whole hierarchy the bake's undo step holds, so no undo record each (a town's combine spent
+            // most of its time on them)
             foreach (var r in groups.Values.SelectMany(l => l).Distinct().ToList())
             {
                 if (r == null) continue;
                 var go = r.gameObject;
                 foreach (var c in new Component[] { r, go.GetComponent<MeshFilter>() })
-                    if (c != null) Undo.DestroyObjectImmediate(c);
-                if (go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Undo.DestroyObjectImmediate(go);
+                    if (c != null) Object.DestroyImmediate(c);
+                if (go.transform.childCount == 0 && go.GetComponents<Component>().Length == 1) Object.DestroyImmediate(go);
                 else result.Add(go);
             }
             return result;

@@ -128,7 +128,6 @@ namespace BasicBuilder.EditorTools
             return parts.Distinct().ToList();
         }
 
-        /// <summary>Bakes every Basic Builder part under the roots. Returns how many were baked.</summary>
         /// <summary>How many objects a bake would leave, merging this way (worked out without merging).</summary>
         internal static int EstimateObjects(List<Component> parts, CombineMode mode, int objects)
         {

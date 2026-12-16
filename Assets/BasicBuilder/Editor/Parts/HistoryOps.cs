@@ -50,11 +50,7 @@ namespace BasicBuilder.EditorTools
         public static void Record(string name, IEnumerable<GameObject> objects, bool backup)
         {
             var roots = objects.Where(o => o != null).Select(Whole).Distinct().ToList();
-            // a building copied (with its key) gets a key of its own: it must not throw away the other's backups
-            var keys = new HashSet<string>();
-            foreach (var r in roots)
-                if (r.TryGetComponent<Building>(out var rb) && !string.IsNullOrEmpty(rb.backupKey) && !keys.Add(rb.backupKey))
-                    rb.backupKey = "";
+            if (backup) OwnKeys(roots);
             // many backups (a bake of a town): written in one go, and the old ones thrown away once per building after
             bool many = backup && roots.Count > 1;
             var used = many ? new HashSet<string>() : null;
@@ -98,7 +94,32 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Saves a copy of the building as a prefab; keeps the newest backups of it (checkpoints are never thrown away).</summary>
-        public static string Backup(GameObject root, string label, bool checkpoint) => Backup(root, label, checkpoint, null, null);
+        public static string Backup(GameObject root, string label, bool checkpoint)
+        {
+            OwnKeys(new List<GameObject> { root });
+            return Backup(root, label, checkpoint, null, null);
+        }
+
+        /// <summary>
+        /// A building copied with its key (Ctrl+D, copy and paste, an array) would share the other's folder, and the
+        /// oldest backups thrown away there could be the other's: each of these roots that shares its key with another
+        /// building in the open scenes gets a key of its own, unless its folder (name and key) is the one there.
+        /// </summary>
+        static void OwnKeys(List<GameObject> roots)
+        {
+            var shared = Object.FindObjectsByType<Building>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .Where(x => !string.IsNullOrEmpty(x.backupKey)).GroupBy(x => x.backupKey).Where(g => g.Count() > 1)
+                .ToDictionary(g => g.Key, g => g.ToList());
+            if (shared.Count == 0) return;
+            foreach (var r in roots)
+            {
+                if (!r.TryGetComponent<Building>(out var b) || !shared.TryGetValue(b.backupKey, out var same) || same.Count < 2) continue;
+                if (same.FirstOrDefault(x => Directory.Exists(FolderOf(x.gameObject))) == b) continue;
+                same.Remove(b);
+                b.backupKey = "";
+                EditorUtility.SetDirty(b);
+            }
+        }
 
         /// <summary>
         /// As above; with <paramref name="used"/> (the paths written in this go, not yet known to the asset database) the
@@ -150,13 +171,36 @@ namespace BasicBuilder.EditorTools
         public static List<string> Backups(string folder) =>
             // the files themselves (a search of the asset database grew with the project: slow for a town's bake)
             Directory.Exists(folder)
-                ? Directory.GetFiles(folder, "*.prefab", SearchOption.TopDirectoryOnly).Select(p => p.Replace('\\', '/')).OrderBy(p => p, System.StringComparer.Ordinal).ToList()
+                ? Oldest(Directory.GetFiles(folder, "*.prefab", SearchOption.TopDirectoryOnly).Select(p => p.Replace('\\', '/')))
                 : new List<string>();
 
         /// <summary>The backups of a building, oldest first.</summary>
-        public static List<string> BackupsOf(GameObject root) =>
-            Backups(FolderOf(root)).Concat(Backups(LegacyFolderOf(root)))
-                .OrderBy(p => Path.GetFileName(p), System.StringComparer.Ordinal).ToList();
+        public static List<string> BackupsOf(GameObject root) => Oldest(Backups(FolderOf(root)).Concat(Backups(LegacyFolderOf(root))));
+
+        /// <summary>The newest backup of a building (null if none).</summary>
+        public static string Latest(GameObject root) => BackupsOf(root).LastOrDefault();
+
+        /// <summary>
+        /// Oldest first: by the time in the name (to the second), then by when the file was written. The name alone put
+        /// two backups of one second by their labels, and "stem 1" (the later) before "stem".
+        /// </summary>
+        static List<string> Oldest(IEnumerable<string> paths) =>
+            paths.OrderBy(p => { var f = Path.GetFileName(p); return f.Length >= 19 ? f.Substring(0, 19) : f; }, System.StringComparer.Ordinal)
+                .ThenBy(File.GetLastWriteTimeUtc).ThenBy(p => p, System.StringComparer.Ordinal).ToList();
+
+        /// <summary>
+        /// The building in the scene a backup goes back in place of: the one with the backup's key (several buildings
+        /// may have one name), else, for a backup from before 2.43, the first of its name. Null if it is gone.
+        /// </summary>
+        public static GameObject TargetOf(string backup, string name, UnityEngine.SceneManagement.Scene scene)
+        {
+            var asset = AssetDatabase.LoadAssetAtPath<GameObject>(backup);
+            string key = asset != null && asset.TryGetComponent<Building>(out var kept) ? kept.backupKey : "";
+            var all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Building>(true)).ToList();
+            if (string.IsNullOrEmpty(key)) return all.FirstOrDefault(b => b.name == name)?.gameObject;
+            var same = all.Where(b => b.backupKey == key).ToList();
+            return (same.FirstOrDefault(b => b.name == name) ?? same.FirstOrDefault())?.gameObject;
+        }
 
         static string SceneFolder(GameObject root) => $"{Root}/{Safe(string.IsNullOrEmpty(root.scene.name) ? "Untitled" : root.scene.name)}";
 
@@ -256,7 +300,7 @@ namespace BasicBuilder.EditorTools
                         bool has = !string.IsNullOrEmpty(e.backup) && AssetDatabase.LoadAssetAtPath<GameObject>(e.backup) != null;
                         using (new EditorGUI.DisabledScope(!has))
                             if (GUILayout.Button(new GUIContent("Restore", "Puts the building as it was before this in its place (the building now is backed up first)."), GUILayout.Width(65f)))
-                                Restore(e.backup, e.target);
+                                Restore(e.backup, e.target, HistoryOps.TargetOf(e.backup, e.target, scene));
                     }
                 }
             if (building != null)
@@ -267,16 +311,14 @@ namespace BasicBuilder.EditorTools
                     using (new EditorGUILayout.HorizontalScope())
                     {
                         GUILayout.Label(Path.GetFileNameWithoutExtension(p), GUILayout.MinWidth(200f));
-                        if (GUILayout.Button("Restore", GUILayout.Width(65f))) Restore(p, building.name);
+                        if (GUILayout.Button("Restore", GUILayout.Width(65f))) Restore(p, building.name, building.gameObject);
                     }
             }
             EditorGUILayout.EndScrollView();
         }
 
-        static void Restore(string backup, string target)
+        static void Restore(string backup, string target, GameObject current)
         {
-            var current = UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects()
-                .SelectMany(r => r.GetComponentsInChildren<Building>(true)).Select(b => b.gameObject).FirstOrDefault(g => g.name == target);
             if (!EditorUtility.DisplayDialog("Restore Backup", $"Put the backup in place of '{target}'? The building as it is now is backed up first, and Ctrl+Z undoes this.", "Restore", "Cancel")) return;
             var go = HistoryOps.Restore(backup, current);
             if (go != null) Selection.activeGameObject = go;

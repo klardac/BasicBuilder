@@ -2,6 +2,25 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.43.1] - 2026-12-16
+
+### Fixed
+- A building copied with its backup key (Ctrl+D, copy and paste, an array, a mirror) shared the other's backup folder,
+  and keeping only the newest backups could throw away the other's. Before each backup, a building that shares its key
+  with another in the open scenes gets one of its own, unless its folder is the one there. Buildings Duplicate and
+  Save As Preset no longer copy the key.
+- History: Restore of an operation put the backup in place of the first building of that name, which could be another
+  building of the same name. It now goes in place of the building with the backup's key (by name only for backups
+  from before 2.43). Restore in the list of a building's backups goes in place of that building.
+- Buildings > Restore put back the oldest backup, not the latest.
+- Backups were ordered by name: two of one second were put in the order of their labels, and "name 1" (the later)
+  before "name". They are now ordered by the time in the name, then by when the file was written, so keeping only
+  the newest and the latest backup are right.
+
+### Faster
+- Bake with Combine removes the merged parts without an undo record each (they are on the bake's undo step already,
+  as in 2.42 without Combine). Bake, undo, redo, undo tested for every Combine mode.
+
 ## [2.43.0] - 2026-12-16
 
 ### Fixed

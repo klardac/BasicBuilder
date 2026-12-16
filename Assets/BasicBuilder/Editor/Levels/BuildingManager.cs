@@ -232,7 +232,7 @@ namespace BasicBuilder.EditorTools
                         EditorUtility.DisplayDialog("Restore", $"Put back the latest backup of {sel.Count} building(s)? Each is backed up first.", "Restore", "Cancel"))
                         Batch("Restore", sel, b =>
                         {
-                            var latest = HistoryOps.BackupsOf(b.gameObject).FirstOrDefault();
+                            var latest = HistoryOps.Latest(b.gameObject);
                             if (latest == null) throw new Exception("no backup");
                             HistoryOps.Restore(latest, b.gameObject);
                         });
@@ -276,6 +276,7 @@ namespace BasicBuilder.EditorTools
             {
                 var go = Object.Instantiate(b.gameObject, b.transform.parent);
                 go.name = GameObjectUtility.GetUniqueNameForSibling(b.transform.parent, b.name);
+                go.GetComponent<Building>().backupKey = ""; // backups of its own
                 Undo.RegisterCreatedObjectUndo(go, "Duplicate Buildings");
                 made.Add(go);
             }
