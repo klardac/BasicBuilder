@@ -24,6 +24,7 @@ namespace BasicBuilder.EditorTools
             if (roots.Length == 0) { EditorUtility.DisplayDialog("Export OBJ", "Select the objects to export (a building, a level, parts).", "OK"); return; }
             string path = EditorUtility.SaveFilePanel("Export OBJ", "", roots[0].name + ".obj", "obj");
             if (string.IsNullOrEmpty(path)) return;
+            BuilderSystem.Settle();
             RenderingOff.DrawEverything();
             int n = WriteObj(path, roots);
             EditorUtility.RevealInFinder(path);

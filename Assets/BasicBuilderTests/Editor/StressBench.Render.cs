@@ -235,6 +235,98 @@ namespace BasicBuilder.Tests
             EditorSceneManager.OpenScene(refPath, OpenSceneMode.Single);
         }
 
+        // ------------------------------------------------------------------ storage and colliders compared
+
+        static double RamMb()
+        {
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            return UnityEngine.Profiling.Profiler.GetTotalAllocatedMemoryLong() / 1048576.0;
+        }
+
+        /// <summary>
+        /// A: Standard storage, Standard box colliders; B: Standard storage, Optimized colliders; C: Compact storage, Optimized
+        /// colliders. Each saved, opened, refreshed, edited and undone.
+        /// </summary>
+        static IEnumerator StorageSuite(string refPath, StringBuilder notes)
+        {
+            var s = BuilderSettings.instance;
+            bool cacheWas = s.meshCache, compactWas = s.compactStorage;
+            var mergeWas = s.colliderMerge;
+            var sw = Stopwatch.StartNew();
+            notes.AppendLine("| Set-up | Scene file | GameObjects | Box colliders | RAM after open | Save | Open | First refresh | Edit | Undo | Redo |");
+            notes.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|");
+            foreach (var (name, compact, merge) in new[] { ("A Standard + Standard", false, ColliderMerge.Standard), ("B Standard + Optimized", false, ColliderMerge.Optimized), ("C Compact + Optimized", true, ColliderMerge.Optimized) })
+            {
+                var scene = EditorSceneManager.GetActiveScene();
+                if (s.colliderMerge != merge)
+                {
+                    // as a user switching the setting: the parts built again where their colliders change
+                    s.colliderMerge = merge;
+                    sw.Restart();
+                    BuilderSystem.RefreshAll();
+                    notes.AppendLine($"- {name}: switched to {merge} box colliders, refreshed in {sw.Elapsed.TotalSeconds:N1} s.");
+                }
+                s.compactStorage = compact;
+                if (compact) MeshCache.WriteScene(scene);
+                string path = $"{RefFolder}/storage_{name[0]}.unity";
+                sw.Restart();
+                EditorSceneManager.SaveScene(scene, path, true);
+                double save = sw.Elapsed.TotalSeconds;
+                double mb = new FileInfo(path).Length / 1048576.0;
+                yield return null;
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                RamMb();
+                yield return null;
+                sw.Restart();
+                EditorSceneManager.OpenScene(path, OpenSceneMode.Single);
+                double open = sw.Elapsed.TotalSeconds;
+                sw.Restart();
+                BuilderSystem.MarkDirty();
+                BuilderSystem.RefreshPending();
+                double first = sw.Elapsed.TotalSeconds;
+                double ram = RamMb();
+                int objects = Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
+                var (boxes, _) = Colliders();
+                yield return null;
+                var b = Object.FindObjectsByType<Building>(FindObjectsSortMode.InstanceID)[1500];
+                var wall = b.GetComponentsInChildren<BuilderWall>().First(w => w.points.Count >= 2);
+                Undo.IncrementCurrentGroup();
+                Undo.RecordObject(wall, "Move Wall");
+                var pt = wall.points[1];
+                pt.position += new Vector2(0.2f, 0f);
+                wall.points[1] = pt;
+                Undo.FlushUndoRecordObjects();
+                sw.Restart();
+                BuilderSystem.MarkDirty(wall);
+                BuilderSystem.RefreshPending();
+                double edit = sw.Elapsed.TotalMilliseconds;
+                Undo.IncrementCurrentGroup();
+                yield return null;
+                sw.Restart();
+                Undo.PerformUndo();
+                BuilderSystem.RefreshPending();
+                double undo = sw.Elapsed.TotalMilliseconds;
+                string undoPath = BuilderSystem.UndoPath + " / " + BuilderSystem.Why;
+                yield return null;
+                sw.Restart();
+                Undo.PerformRedo();
+                BuilderSystem.RefreshPending();
+                double redo = sw.Elapsed.TotalMilliseconds;
+                yield return null;
+                notes.AppendLine($"| {name} | {mb:N0} MB | {objects:N0} | {boxes:N0} | {ram:N0} MB | {save:N1} s | {open:N1} s | {first:N1} s | {edit:N0} ms | {undo:N0} ms | {redo:N0} ms |");
+                Debug.Log($"[Stress] {name}: file {mb:N0} MB, objects {objects:N0}, boxes {boxes:N0}, RAM {ram:N0} MB, save {save:N1} s, open {open:N1} s, first refresh {first:N1} s, edit {edit:N0} ms, undo {undo:N0} ms, redo {redo:N0} ms (undo: {undoPath})");
+                Undo.ClearAll();
+                yield return null;
+            }
+            notes.AppendLine("- RAM: Unity's allocated memory after a garbage collection, the scene open and refreshed. The set-ups run one after another in one editor: B and C start from the scene A left (its colliders then tidied).");
+            s.meshCache = cacheWas;
+            s.compactStorage = compactWas;
+            s.colliderMerge = mergeWas;
+            foreach (var c in "ABC") AssetDatabase.DeleteAsset($"{RefFolder}/storage_{c}.unity");
+            EditorSceneManager.OpenScene(refPath, OpenSceneMode.Single);
+        }
+
         // ------------------------------------------------------------------ refresh profile
 
         static string Breakdown()
@@ -277,9 +369,11 @@ namespace BasicBuilder.Tests
             p.position += new Vector2(0.2f, 0f);
             wall.points[1] = p;
             Undo.FlushUndoRecordObjects();
-            Step("A wall moved, refreshed", () => BuilderSystem.RefreshPending());
+            // as its change event would say (it comes only at the end of the frame)
+            Step("A wall moved, refreshed", () => { BuilderSystem.MarkDirty(wall); BuilderSystem.RefreshPending(); });
             yield return null;
             Step("Undo", () => { Undo.PerformUndo(); BuilderSystem.RefreshPending(); });
+            notes.AppendLine($"  - the undo found what it changed: {BuilderSystem.UndoPath}.");
             yield return null;
             Step("Redo", () => { Undo.PerformRedo(); BuilderSystem.RefreshPending(); });
             yield return null;
@@ -597,6 +691,15 @@ namespace BasicBuilder.Tests
                 while (it.MoveNext()) yield return null;
                 File.WriteAllText($"Logs/stress_refresh_{houses}.md", $"# Basic Builder refresh profile, {houses} houses{Environment.NewLine}{Environment.NewLine}" + notes);
                 Debug.Log("[Stress] refresh suite written: Logs/stress_refresh_" + houses + ".md");
+                PutBack();
+                yield break;
+            }
+            if (Environment.GetEnvironmentVariable("BB_STRESS_STORAGE_ONLY") == "1")
+            {
+                var it = StorageSuite(refPath, notes);
+                while (it.MoveNext()) yield return null;
+                File.WriteAllText($"Logs/stress_storage_{houses}.md", $"# Basic Builder storage and colliders compared, {houses} houses{Environment.NewLine}{Environment.NewLine}" + notes);
+                Debug.Log("[Stress] storage suite written: Logs/stress_storage_" + houses + ".md");
                 PutBack();
                 yield break;
             }

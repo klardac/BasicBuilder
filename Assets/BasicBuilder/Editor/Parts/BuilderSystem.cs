@@ -46,6 +46,7 @@ namespace BasicBuilder.EditorTools
             };
             EditorApplication.update += Update;
             EditorSceneManager.sceneOpened += (s, m) => { PartsMayHaveChanged(); MarkDirty(); };
+            EditorSceneManager.sceneSaving += (s, p) => Settle();
             EditorSceneManager.sceneClosed += _ => PartsMayHaveChanged();
             EditorSceneManager.newSceneCreated += (s, a, b) => PartsMayHaveChanged();
             UnityEditor.SceneManagement.PrefabStage.prefabStageOpened += _ => PartsMayHaveChanged();
@@ -88,6 +89,8 @@ namespace BasicBuilder.EditorTools
         // first, not at every root
         static readonly Dictionary<int, HashSet<int>> groupIds = new Dictionary<int, HashSet<int>>();
         static int undoneGroup = -1;
+        /// <summary>How the last undo found what it changed (for the stress bench).</summary>
+        internal static string UndoPath = "";
         const int GroupsKept = 100;
 
         static HashSet<int> IdsOf(int group)
@@ -119,17 +122,29 @@ namespace BasicBuilder.EditorTools
         internal static double VerifyBudgetMs = 4.0;
         internal static int VerifyLeft => toVerify.Count;
 
+        /// <summary>
+        /// Everything waiting done now: the roots an undo left to look at later, and the refresh not yet run. Before a save, a
+        /// bake, an export or a build, so they never take a building as it was before an undo.
+        /// </summary>
+        public static void Settle()
+        {
+            Verify(double.MaxValue);
+            if (dirty && GUIUtility.hotControl == 0) Update();
+        }
+
         /// <summary>For the tests: an object's changes as if never seen in any undo step.</summary>
         internal static void Unsee(Object o)
         {
             foreach (var ids in groupIds.Values) ids.Remove(o.GetInstanceID());
         }
 
-        static void Verify()
+        static void Verify() => Verify(VerifyBudgetMs);
+
+        static void Verify(double budgetMs)
         {
             if (toVerify.Count == 0) return;
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            while (toVerify.Count > 0 && sw.Elapsed.TotalMilliseconds < VerifyBudgetMs)
+            while (toVerify.Count > 0 && sw.Elapsed.TotalMilliseconds < budgetMs)
             {
                 var root = toVerify.Dequeue();
                 if (root == null || !stamps.TryGetValue(root, out long was) || Stamp(root) == was) continue;
@@ -144,15 +159,16 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static HashSet<GameObject> RootsOfGroup(int group)
         {
-            if (group < 0 || !groupIds.ContainsKey(group)) return null;
+            if (group < 0 || !groupIds.ContainsKey(group)) { UndoPath = "step not seen"; return null; }
             var roots = new HashSet<GameObject>();
             for (int g = group - 1; g <= group + 1; g++)
                 if (groupIds.TryGetValue(g, out var ids))
                     foreach (int id in ids)
                     {
                         var o = EditorUtility.InstanceIDToObject(id);
+                        if (o == null) { UndoPath = "an object the step changed is gone"; return null; } // its root unknown: every root
                         var go = o is Component c ? c.gameObject : o as GameObject;
-                        if (go == null) return null; // gone, or not an object in the scene: every root then
+                        if (go == null || EditorUtility.IsPersistent(go)) continue; // an asset, a mesh: in no root
                         roots.Add(RootOf(go));
                     }
             return roots;
@@ -431,6 +447,7 @@ namespace BasicBuilder.EditorTools
             if (first != null)
             {
                 Scan(stamps.Where(kv => first.Contains(kv.Key)).ToList(), moved, gone);
+                UndoPath = "roots of the step";
                 if (moved.Count > 0 || gone.Count > 0)
                 {
                     Forget(gone);
@@ -439,6 +456,7 @@ namespace BasicBuilder.EditorTools
                     return moved.Count > 0 ? moved : null;
                 }
             }
+            if (first != null) UndoPath = "nothing moved in the step's roots: every root";
             Scan(stamps.ToList(), moved, gone);
             Forget(gone);
             if (moved.Count == 0) Why = "undo, nothing moved";
@@ -763,15 +781,21 @@ namespace BasicBuilder.EditorTools
             // the mouse, found from the selection without going through the scene; the rest (the walls joined to it, the
             // floors, the railings) is rebuilt once it is let go
             var held = !force && GUIUtility.hotControl != 0 ? Selection.transforms : null;
-            // rooms set their walls', floors' and roofs' shapes first (while held, only when a room is part of it)
-            using (new Timed("rooms"))
+            // only from the editor's update: a script setting a field (without marking it changed) and refreshing itself is
+            // looked at in full
+            bool quickly = !force && held == null && fromUpdate;
+            if (!quickly)
             {
-                if (held == null) RoomLayout.UpdateAll();
-                else RoomLayout.UpdateIn(System.Array.ConvertAll(held, s => s != null ? s.gameObject : null));
+                // rooms set their walls', floors' and roofs' shapes first (while held, only when a room is part of it)
+                using (new Timed("rooms"))
+                {
+                    if (held == null) RoomLayout.UpdateAll();
+                    else RoomLayout.UpdateIn(System.Array.ConvertAll(held, s => s != null ? s.gameObject : null));
+                }
+                // and arrays lay out their copies (while held, only when an array is part of it)
+                if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderArray>(true) != null || s.GetComponentInParent<BuilderArray>(true) != null))
+                    using (new Timed("arrays")) ArrayOps.UpdateAll();
             }
-            // and arrays lay out their copies (while held, only when an array is part of it)
-            if (held == null || System.Array.Exists(held, s => s.GetComponentInChildren<BuilderArray>(true) != null || s.GetComponentInParent<BuilderArray>(true) != null))
-                using (new Timed("arrays")) ArrayOps.UpdateAll();
             var finding = new Timed("finding parts");
             var parts = new List<Component>();
             if (held != null)
@@ -789,9 +813,28 @@ namespace BasicBuilder.EditorTools
             else parts.AddRange(PartsInStage(stage));
             finding.Dispose();
             // the buildings nothing that shapes them changed in since they were last found up to date are passed over
-            // only from the editor's update: a script setting a field (without marking it changed) and refreshing itself is
-            // looked at in full
-            var quick = !force && held == null && fromUpdate ? QuickCheck(parts) : null;
+            // the buildings nothing that shapes them changed in: their rooms and arrays are not laid out again either (those
+            // looked at are, and the parts found again if that made or took away objects)
+            Quick quick = null;
+            if (quickly)
+            {
+                bool rescanned = partsRescanned;
+                quick = QuickCheck(parts);
+                long shape = HierarchyKey(stage);
+                using (new Timed("rooms"))
+                    RoomLayout.UpdateThese(stageRooms.Where(r => r != null && (r.GetComponentInParent<Building>(true) is var b && (b == null || quick.looked.Contains(b)))));
+                using (new Timed("arrays"))
+                {
+                    if (rescanned) ArrayOps.UpdateAll();
+                    else ArrayOps.UpdateIn(quick.looked.Where(b => b != null).Select(b => b.gameObject).Concat(quick.loose.Where(p => p != null).Select(p => RootOf(p.gameObject))));
+                }
+                if (HierarchyKey(stage) != shape)
+                {
+                    parts.Clear();
+                    parts.AddRange(PartsInStage(stage));
+                    quick = QuickCheck(parts);
+                }
+            }
             bool any = Refresh(quick != null ? quick.toLook : parts, force);
             if (held == null)
             {
@@ -836,16 +879,23 @@ namespace BasicBuilder.EditorTools
                 foreach (var t in PartTypes)
                     foreach (Component p in Resources.FindObjectsOfTypeAll(t))
                         if (p != null && !EditorUtility.IsPersistent(p) && stage.Contains(p.gameObject)) stageParts.Add(p);
+                stageRooms = new List<BuilderRoom>();
+                foreach (BuilderRoom r in Resources.FindObjectsOfTypeAll(typeof(BuilderRoom)))
+                    if (r != null && !EditorUtility.IsPersistent(r) && stage.Contains(r.gameObject)) stageRooms.Add(r);
                 partsStage = stage;
                 partsStale = false;
+                partsRescanned = true;
             }
-            else stageParts.RemoveAll(p => p == null);
+            else { stageParts.RemoveAll(p => p == null); partsRescanned = false; }
             return stageParts;
         }
 
         static void PartsMayHaveChanged() => partsStale = true;
 
         static long partsShape;
+        // the rooms in the stage, found with the parts; and whether the parts were found again at the last look
+        static List<BuilderRoom> stageRooms = new List<BuilderRoom>();
+        static bool partsRescanned;
 
         /// <summary>
         /// The open scenes' (or prefab's) top objects and how many objects each holds: an object made or deleted moves it at

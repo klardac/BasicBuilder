@@ -34,6 +34,8 @@ namespace BasicBuilder.EditorTools
         static void Saving(Scene scene, string path)
         {
             if (!BuilderSettings.instance.compactStorage) return;
+            // whichever saving hook comes first: nothing an undo left waiting is saved as it was
+            BuilderSystem.Settle();
             PutBack();
             // every part's mesh in the Library first; then only what it holds is left out
             MeshCache.WriteScene(scene);

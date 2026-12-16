@@ -244,6 +244,9 @@ namespace BasicBuilder.EditorTools
             if (rooms.Count > 0) UpdateRooms(rooms);
         }
 
+        /// <summary>These rooms (and the others under their parents), and nothing else; none: only an undo seen is let go.</summary>
+        internal static void UpdateThese(IEnumerable<BuilderRoom> rooms) => UpdateRooms(rooms);
+
         static void UpdateRooms(IEnumerable<BuilderRoom> rooms)
         {
             using var _ = marker.Auto();
