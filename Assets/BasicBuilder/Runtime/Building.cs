@@ -11,6 +11,8 @@ namespace BasicBuilder
     [AddComponentMenu("Basic Builder/Building")]
     public sealed class Building : MonoBehaviour
     {
+        // what tells its backups apart from those of another building of the same name (set at its first backup)
+        [SerializeField, HideInInspector] internal string backupKey = "";
         [SerializeField, Min(0.5f), Tooltip("Floor-to-floor height of new levels (m).")]
         internal float defaultLevelHeight = 3f;
 

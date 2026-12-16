@@ -2,6 +2,36 @@
 
 All notable changes to Basic Builder. Dates are when the version was prepared.
 
+## [2.43.0] - 2026-12-16
+
+### Fixed
+- Backups of buildings of the same name were kept in one folder, and keeping only the newest could throw away another
+  building's backups (with 3000 houses of one name, a bake threw away 2999 of them, in 177 s). Each building now has a
+  folder of its own (its name and a key kept on it, which a restored backup brings back); the folder by name alone is
+  still listed and never thrown away from. A copied building gets a key of its own at its next backup.
+
+### Checked before release
+- Every EditMode test (452), and: bake, undo, redo, undo again; backups kept apart and restored in place; Rebuild All
+  and the refresh of everything give the same meshes and colliders; Compact Building Storage gets the meshes back after
+  opening with the cache in memory, on disk, or lost.
+- Undo inside a bake: the baked buildings' whole hierarchies are put on the bake's undo step first
+  (RegisterFullObjectHierarchyUndo); what the bake removes is then destroyed without an undo record each. Undoing brings
+  back every part, opening, array, copy and collider (tested), as before.
+
+### Measured (3000 houses)
+- Bake: 197 s (2640 s before 2.42, 357 s in 2.42).
+- Since 2.39.0: refresh of everything with nothing changed 10.0 s, now 1.1 s; undo 734 ms, now 89 ms; redo 762 ms, now
+  86 ms; Rebuild All 125 s, now 48 s; bake 44 min, now 3.3 min. With Box Colliders: Optimized the scene file is 1113 MB
+  instead of 1280 and has 384,000 objects instead of 591,000.
+
+### Next (not in this release)
+- Performance Mode's first switch on (1-3 s), City Preview's first frame (2.1 s), finding the renderers and bounds again
+  instead of keeping them (about 1 s), City Preview's P99 walking a street (42 ms; aim under 33).
+- The first refresh after opening a scene (about 18 s; aim under 10).
+- Rebuild All under 30 s: floors (10.7 s), opening models (10.5 s) and railings (9.0 s) could share what is worked out
+  as walls now do; floor edges (6.9 s).
+- Hidden faces in a bake (60 s, 20 ms a building): buildings built the same way could share the work.
+
 ## [2.42.0] - 2026-12-16
 
 ### Changed

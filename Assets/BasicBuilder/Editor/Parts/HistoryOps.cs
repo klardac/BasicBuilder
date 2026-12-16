@@ -50,6 +50,11 @@ namespace BasicBuilder.EditorTools
         public static void Record(string name, IEnumerable<GameObject> objects, bool backup)
         {
             var roots = objects.Where(o => o != null).Select(Whole).Distinct().ToList();
+            // a building copied (with its key) gets a key of its own: it must not throw away the other's backups
+            var keys = new HashSet<string>();
+            foreach (var r in roots)
+                if (r.TryGetComponent<Building>(out var rb) && !string.IsNullOrEmpty(rb.backupKey) && !keys.Add(rb.backupKey))
+                    rb.backupKey = "";
             // many backups (a bake of a town): written in one go, and the old ones thrown away once per building after
             bool many = backup && roots.Count > 1;
             var used = many ? new HashSet<string>() : null;
@@ -63,25 +68,32 @@ namespace BasicBuilder.EditorTools
                 {
                     if (!histories.TryGetValue(root.scene, out var h)) histories[root.scene] = h = Of(root.scene, true);
                     if (h == null) continue;
-                    h.entries.Add(new BuilderHistory.Entry
+                    string saved = backup ? Backup(root, name, false, used, folders) : "";
+                    using (new BuilderSystem.Timed("backup: history entry"))
                     {
-                        name = name,
-                        target = root.name,
-                        time = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
-                        backup = backup ? Backup(root, name, false, used, folders) : "",
-                        undoGroup = Undo.GetCurrentGroup() - 1,
-                        session = Session,
-                    });
-                    EditorUtility.SetDirty(h);
-                    EditorSceneManager.MarkSceneDirty(root.scene);
+                        h.entries.Add(new BuilderHistory.Entry
+                        {
+                            name = name,
+                            target = root.name,
+                            time = System.DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+                            backup = saved,
+                            undoGroup = Undo.GetCurrentGroup() - 1,
+                            session = Session,
+                        });
+                        EditorUtility.SetDirty(h);
+                        EditorSceneManager.MarkSceneDirty(root.scene);
+                    }
                 }
             }
             finally { if (many) using (new BuilderSystem.Timed("backup: asset editing stopped")) AssetDatabase.StopAssetEditing(); }
             if (many)
             {
-                AssetDatabase.StartAssetEditing();
-                try { foreach (var f in folders) Prune(f); }
-                finally { AssetDatabase.StopAssetEditing(); }
+                using (new BuilderSystem.Timed("backup: old ones thrown away"))
+                {
+                    AssetDatabase.StartAssetEditing();
+                    try { using (new BuilderSystem.Timed("backup: prune listed")) foreach (var f in folders) Prune(f); }
+                    finally { using (new BuilderSystem.Timed("backup: prune editing stopped")) AssetDatabase.StopAssetEditing(); }
+                }
             }
         }
 
@@ -94,8 +106,8 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static string Backup(GameObject root, string label, bool checkpoint, HashSet<string> used, HashSet<string> folders)
         {
-            string scene = string.IsNullOrEmpty(root.scene.name) ? "Untitled" : root.scene.name;
-            string folder = $"{Root}/{Safe(scene)}/{Safe(root.name)}";
+            var placing = new BuilderSystem.Timed("backup: folder and name");
+            string folder = FolderOf(root);
             Directory.CreateDirectory(folder);
             string stem = $"{folder}/{System.DateTime.Now:yyyy-MM-dd HH-mm-ss} {Safe(label)}{(checkpoint ? Checkpoint : "")}";
             string path;
@@ -106,6 +118,7 @@ namespace BasicBuilder.EditorTools
                 for (int k = 1; used.Contains(path) || File.Exists(path); k++) path = $"{stem} {k}.prefab";
                 used.Add(path);
             }
+            placing.Dispose();
             // a plain building is saved as it is (the scene's object is left as it was); a prefab instance, or one holding
             // a history, through a plain copy without it
             if (!PrefabUtility.IsPartOfPrefabInstance(root) && root.GetComponentInChildren<BuilderHistory>(true) == null)
@@ -142,7 +155,29 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>The backups of a building, oldest first.</summary>
         public static List<string> BackupsOf(GameObject root) =>
-            Backups($"{Root}/{Safe(string.IsNullOrEmpty(root.scene.name) ? "Untitled" : root.scene.name)}/{Safe(root.name)}");
+            Backups(FolderOf(root)).Concat(Backups(LegacyFolderOf(root)))
+                .OrderBy(p => Path.GetFileName(p), System.StringComparer.Ordinal).ToList();
+
+        static string SceneFolder(GameObject root) => $"{Root}/{Safe(string.IsNullOrEmpty(root.scene.name) ? "Untitled" : root.scene.name)}";
+
+        /// <summary>
+        /// A building's own backup folder: its name and a key kept on it (a restored backup brings the key back with it).
+        /// Buildings of the same name kept one folder before 2.43, and the oldest backups thrown away there could be
+        /// another building's.
+        /// </summary>
+        static string FolderOf(GameObject root)
+        {
+            if (!root.TryGetComponent<Building>(out var b)) return LegacyFolderOf(root);
+            if (string.IsNullOrEmpty(b.backupKey))
+            {
+                b.backupKey = System.Guid.NewGuid().ToString("N").Substring(0, 8);
+                EditorUtility.SetDirty(b);
+            }
+            return $"{SceneFolder(root)}/{Safe(root.name)} {b.backupKey}";
+        }
+
+        /// <summary>The folder by name alone, as before 2.43 (still listed; never thrown away from).</summary>
+        static string LegacyFolderOf(GameObject root) => $"{SceneFolder(root)}/{Safe(root.name)}";
 
         /// <summary>Whether the undo steps before an operation are still there (this editor session).</summary>
         public static bool CanUndoTo(BuilderHistory.Entry e) => e.session == Session && e.undoGroup >= 0 && e.undoGroup < Undo.GetCurrentGroup();
