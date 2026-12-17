@@ -50,9 +50,13 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(Pick(new Vector3(4.9f, 1.5f, -10), new Vector3(4.9f, 1.5f, 0), out _, out t));
             Assert.AreEqual(DragKind.Corner, t.kind); Assert.AreEqual(1, t.corner, "near the south-east corner");
 
-            // through the middle of a window: on to the partition behind it (or a wall further in), not the window's edge
+            // in the middle of a window's hole (no triangle there): the window itself, to slide it, not the wall seen through it
             Assert.IsTrue(Pick(new Vector3(-2.5f, 1.6f, -10), new Vector3(-2.5f, 1.6f, 0), out _, out t));
-            Assert.IsFalse(t.wall == 0 && t.edge == 0, "the hole lets the ray through");
+            Assert.AreEqual(DragKind.Opening, t.kind); Assert.AreEqual(0, t.opening); Assert.IsTrue(t.hole);
+            Assert.AreEqual(-3f, t.local.z, 1e-3f, "on the wall's line");
+            // looking out through the same window from inside: the window again, not nothing
+            Assert.IsTrue(Pick(new Vector3(-2.5f, 1.6f, 0), new Vector3(-2.5f, 1.6f, -10), out _, out t));
+            Assert.AreEqual(0, t.opening); Assert.IsTrue(t.hole);
 
             // on the window's reveal, near its side: sizing it
             Assert.IsTrue(Pick(new Vector3(-2.5f, 1.6f, -3.5f), new Vector3(-3.2f, 1.6f, -2.9f), out _, out t)); // slanting in onto its west reveal
@@ -178,7 +182,7 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void ACorner_IsAddedAndRemovedByDoubleClick_UnlessAnOpeningWouldNotFit()
+        public void ACorner_IsAddedByDoubleClick_AndRemoved_UnlessAnOpeningWouldNotFit()
         {
             var d = House();
             int corners = d.Plan.walls[0].corners.Count;
@@ -201,6 +205,66 @@ namespace BasicBuilder.Tests
             UnityEngine.TestTools.LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("refused"));
             Assert.IsFalse(DirectEdit.RemoveCorner(l, new PlanTarget { kind = DragKind.Corner, wall = l.Plan.walls.Count - 1, corner = 1 }));
             Assert.AreEqual(before, Json(l));
+        }
+
+        [Test]
+        public void AClick_SelectsThePart_WithNoUndo_AndDeleteRemovesOnlyASelectedCorner()
+        {
+            var d = House();
+            int corners = d.Plan.walls[0].corners.Count;
+            int undo = Undo.GetCurrentGroup();
+            string before = Json(d);
+
+            // a press with no move on the south wall: it is selected, nothing written, no Undo step
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 0, corner = -1, opening = -1, local = new Vector3(0, 1, -3) });
+            Assert.IsFalse(drag.Commit());
+            DirectEdit.Select(d, drag.target);
+            Assert.IsTrue(DirectEdit.Selected(out var sd, out var st));
+            Assert.AreSame(d, sd); Assert.AreEqual(DragKind.Edge, st.kind); Assert.AreEqual(0, st.edge);
+            Assert.AreEqual(before, Json(d)); Assert.AreEqual(undo, Undo.GetCurrentGroup(), "selecting is not an Undo step");
+            Assert.IsFalse(DirectEdit.DeleteSelectedCorner(), "Delete with a wall selected does nothing");
+            Assert.AreEqual(before, Json(d));
+
+            // an opening, by id: still found after a corner before it is added
+            DirectEdit.Select(d, new PlanTarget { kind = DragKind.Opening, wall = 0, edge = 0, opening = 1 });
+            var opening = d.Plan.openings[1].id;
+            Assert.IsTrue(DirectEdit.InsertCorner(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 0, local = new Vector3(0f, 1f, -3f) }));
+            Assert.IsTrue(DirectEdit.Selected(out _, out st)); Assert.AreEqual(opening, d.Plan.openings[st.opening].id);
+
+            // a corner: Delete removes it, as one Undo step, and the selection goes
+            DirectEdit.Select(d, new PlanTarget { kind = DragKind.Corner, wall = 0, corner = 1 });
+            Assert.IsTrue(DirectEdit.DeleteSelectedCorner());
+            Assert.AreEqual(corners, d.Plan.walls[0].corners.Count);
+            Assert.IsFalse(DirectEdit.Selected(out _, out _));
+            Undo.PerformUndo();
+            Assert.AreEqual(corners + 1, d.Plan.walls[0].corners.Count, "one Undo step brings it back");
+            DirectEdit.ClearSelection();
+        }
+
+        [Test]
+        public void AHundredDrags_LeaveNoMeshOrHeapBehind()
+        {
+            var d = House();
+            var twin = House();
+            twin.transform.position = new Vector3(30, 0, 0);
+            PlanMeshes.Build(twin);
+            int unshared = Resources.FindObjectsOfTypeAll<Mesh>().Length - PlanMeshes.SharedMeshes;
+            int shared = PlanMeshes.SharedMeshes;
+            System.GC.Collect(); System.GC.WaitForPendingFinalizers(); System.GC.Collect();
+            long heap = System.GC.GetTotalMemory(true);
+            var target = new PlanTarget { kind = DragKind.Edge, wall = 1, edge = 0, corner = -1, opening = -1, local = new Vector3(0.8f, 1f, 0f) };
+            for (int g = 0; g < 100; g++)
+            {
+                var drag = new PlanDrag(d, target);
+                for (int i = 1; i <= 10; i++) if (drag.Move(new Vector2((g % 2 == 0 ? 0.1f : -0.1f) * i * 0.3f, 0f), true)) drag.Show();
+                if (g % 3 == 0) drag.Cancel(); else drag.Commit();
+            }
+            Assert.AreEqual(unshared, Resources.FindObjectsOfTypeAll<Mesh>().Length - PlanMeshes.SharedMeshes, "no editing mesh left over");
+            Assert.That(PlanMeshes.SharedMeshes, Is.LessThanOrEqualTo(shared + 1), "only the plans in use have a mesh");
+            Undo.ClearAll();
+            System.GC.Collect(); System.GC.WaitForPendingFinalizers(); System.GC.Collect();
+            long grew = System.GC.GetTotalMemory(true) - heap;
+            Assert.That(grew, Is.LessThan(1 << 20), $"managed heap after 100 drags and a collection: {grew} B more");
         }
 
         [TestCase("Corner", TestName = "DraggingACorner_PartialMeshEqualsAFullRebuild")]

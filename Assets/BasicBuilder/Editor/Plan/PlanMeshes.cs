@@ -54,6 +54,7 @@ namespace BasicBuilder.EditorTools
         static readonly MeshBuilder all = new MeshBuilder { keepPrimitives = false };
         static readonly List<Material> distinct = new List<Material>();
         static readonly List<SurfaceUv> surfaces = new List<SurfaceUv>();
+        static readonly Dictionary<Material, SurfaceUv> uvOf = new Dictionary<Material, SurfaceUv>();
 
         /// <summary>Walls run through the mesher so far (the others came from what was kept), for tests and benches.</summary>
         internal static int WallsMeshed { get; private set; }
@@ -144,7 +145,7 @@ namespace BasicBuilder.EditorTools
                 {
                     if (!l.dragged.TryGetValue(w.id, out piece)) l.dragged[w.id] = piece = new Piece { mb = new MeshBuilder { keepPrimitives = false } };
                     piece.mb.Clear();
-                    piece.mats = PlanGeometry.Materials(w);
+                    if (piece.mats == null) piece.mats = PlanGeometry.Materials(w); // a drag moves walls, never changes their materials
                     WallMesher.Build(piece.mb, PlanGeometry.Spec(preview, i));
                     WallsMeshed++;
                 }
@@ -157,7 +158,7 @@ namespace BasicBuilder.EditorTools
                 l.order.Add(piece);
             }
             if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
-            var mats = Combine(l.order, l.own);
+            var mats = Combine(l.order, l.own, dragging: true);
             Release(l, keepOwn: true);
             Show(d.GetComponent<MeshFilter>(), d.GetComponent<MeshRenderer>(), l.own, mats);
         }
@@ -168,6 +169,7 @@ namespace BasicBuilder.EditorTools
             var l = Track(d);
             if (l.own != null) { Object.DestroyImmediate(l.own); l.own = null; }
             l.dragged.Clear();
+            uvOf.Clear();
             l.revision = int.MinValue;
             Build(d);
         }
@@ -230,7 +232,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The pieces in one mesh, one submesh per distinct material; returns the materials in submesh order (a list kept for the next call).</summary>
-        static List<Material> Combine(List<Piece> pieces, Mesh into)
+        static List<Material> Combine(List<Piece> pieces, Mesh into, bool dragging = false)
         {
             distinct.Clear();
             all.Clear();
@@ -247,8 +249,14 @@ namespace BasicBuilder.EditorTools
                 all.Append(piece.mb, piece.slotOf);
             }
             surfaces.Clear();
-            foreach (var m in distinct) surfaces.Add(SurfaceUv.For(m));
-            all.ToMesh(into.name, surfaces, false, into);
+            foreach (var m in distinct)
+            {
+                // the texture sizes are looked up once a drag (the settings and materials do not change during one)
+                if (!dragging || m == null) { surfaces.Add(SurfaceUv.For(m)); continue; }
+                if (!uvOf.TryGetValue(m, out var uv)) uvOf[m] = uv = SurfaceUv.For(m);
+                surfaces.Add(uv);
+            }
+            all.ToMesh(null, surfaces, false, into); // null: keeps the mesh's name (reading it makes a string)
             return distinct;
         }
 

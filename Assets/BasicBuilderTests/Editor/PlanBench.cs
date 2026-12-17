@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -9,6 +10,8 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.Profiling;
+using UnityEngine.TestTools;
+using Unity.Profiling;
 using Debug = UnityEngine.Debug;
 
 namespace BasicBuilder.Tests
@@ -152,6 +155,65 @@ namespace BasicBuilder.Tests
         {
             sb.Append($"| {what} | {v.Count} | {Ms(Pct(v, 0.5))} | {Ms(Pct(v, 0.95))} | {Ms(v.Max())} | {unit} |\n");
             return v;
+        }
+
+        // Real GC allocation per call, by stage of a warm partition drag: Unity's own "GC Allocated In Frame" counter, read over
+        // frames that each make the stage `Per` times, less frames that make nothing. A calibration stage of known size first.
+        const int Per = 50, Frames = 24;
+
+        [UnityTest]
+        public IEnumerator MeasureGc()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var d = DirectEdit.CreateSample();
+            PlanMeshes.Build(d);
+            var target = new PlanTarget { kind = DragKind.Edge, wall = 1, edge = 0, corner = -1, opening = -1, local = new Vector3(0.8f, 1f, -1f) };
+            var drag = new PlanDrag(d, target);
+            drag.Move(new Vector2(0.3f, 0f), false); drag.Show();
+            var spec = PlanGeometry.Spec(drag.preview, 1);
+            var mb = new MeshBuilder { keepPrimitives = false };
+            int step = 0;
+            Vector2 Next() => new Vector2(0.3f + Mathf.Sin(++step * 0.37f) * 1.2f, 0f);
+            byte[] keep = null;
+            var stages = new (string name, System.Action run)[]
+            {
+                ("nothing (frames of the test runner alone)", () => { }),
+                ("calibration: new byte[10000]", () => keep = new byte[10000]),
+                ("PlanDrag.Move (fit checks, no mesh)", () => drag.Move(Next(), false)),
+                ("PlanGeometry.Spec (dragged wall)", () => PlanGeometry.Spec(drag.preview, 1)),
+                ("PlanGeometry.Materials (dragged wall)", () => PlanGeometry.Materials(drag.preview.walls[1])),
+                ("WallMesher.Build (dragged wall)", () => { mb.Clear(); WallMesher.Build(mb, spec); }),
+                ("PlanDrag.Show (walls reached, combine, upload)", () => drag.Show()),
+                ("warm move: Move + Show", () => { if (drag.Move(Next(), false)) drag.Show(); }),
+            };
+            var sb = new StringBuilder("# 3.0 alpha A3.0.1: GC allocation per call, by stage\n\n");
+            sb.Append($"Unity {Application.unityVersion}, editor batch mode. Unity's \"GC Allocated In Frame\" counter over {Frames} frames per stage, " +
+                $"{Per} calls per frame, median frame less the median frame that makes nothing.\n\n| stage | B per call | allocations per call |\n|---|---|---|\n");
+            double baseBytes = 0, baseCount = 0;
+            using (var bytes = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocated In Frame"))
+            using (var count = ProfilerRecorder.StartNew(ProfilerCategory.Memory, "GC Allocation In Frame Count"))
+            {
+                foreach (var (name, run) in stages)
+                {
+                    var b = new List<double>(); var c = new List<double>();
+                    for (int f = 0; f < Frames + 4; f++)
+                    {
+                        for (int k = 0; k < Per; k++) run();
+                        yield return null;
+                        if (f >= 4) { b.Add(bytes.LastValue); c.Add(count.LastValue); }
+                    }
+                    b.Sort(); c.Sort();
+                    double mb0 = b[b.Count / 2], mc0 = c[c.Count / 2];
+                    if (name.StartsWith("nothing")) { baseBytes = mb0; baseCount = mc0; sb.Append($"| {name} | frame: {mb0:0} B | frame: {mc0:0} |\n"); continue; }
+                    sb.Append($"| {name} | {(mb0 - baseBytes) / Per:0.#} | {(mc0 - baseCount) / Per:0.##} |\n");
+                }
+            }
+            drag.Cancel();
+            Object.DestroyImmediate(d.gameObject);
+            Undo.ClearAll();
+            sb.Append($"\n(kept {keep?.Length})\n");
+            File.AppendAllText(Out, sb.ToString());
+            Debug.Log(sb.ToString());
         }
 
         [Test]

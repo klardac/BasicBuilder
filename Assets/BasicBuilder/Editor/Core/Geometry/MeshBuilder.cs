@@ -189,7 +189,7 @@ namespace BasicBuilder.EditorTools
 
             var mesh = reuse != null ? reuse : new Mesh();
             mesh.Clear(false); // its channels too: a mesh rebuilt without colours (or lightmap UVs) has none left over
-            mesh.name = name;
+            if (name != null) mesh.name = name;
             mesh.indexFormat = outPos.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
             mesh.SetVertices(outPos);
             mesh.SetNormals(outNrm);

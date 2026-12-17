@@ -14,6 +14,8 @@ namespace BasicBuilder.EditorTools
         public int wall, edge, corner, opening;
         /// <summary>The point hit, in the building's space.</summary>
         public Vector3 local;
+        /// <summary>Hit in an opening's hole (no geometry there), not on the wall or the opening's sides.</summary>
+        public bool hole;
     }
 
     /// <summary>
@@ -68,12 +70,48 @@ namespace BasicBuilder.EditorTools
                 if (camera != null && (camera.cullingMask & (1 << d.gameObject.layer)) == 0) continue;
                 if (vis.IsHidden(d.gameObject, false) || vis.IsPickingDisabled(d.gameObject, false)) continue;
                 if (!d.TryGetComponent(out MeshRenderer r) || !r.enabled || r.forceRenderingOff || !r.bounds.IntersectRay(ray)) continue;
-                if (!Raycast(d, ray, out float t, out int wall, out var local) || t >= distance) continue;
+                bool solid = Raycast(d, ray, out float t, out int wall, out var local);
+                bool hole = Hole(d, ray, out float th, out int hw, out var hl) && th < t;
+                if (hole) { t = th; wall = hw; local = hl; }
+                if (!solid && !hole || t >= distance) continue;
                 distance = t;
                 building = d;
                 target = Classify(d.Plan, wall, local);
+                target.hole = hole;
             }
             return building != null;
+        }
+
+        /// <summary>
+        /// The nearest opening hole of the building crossed by a world ray: its rectangle on its edge's line, where the mesh has
+        /// no triangle, so a press in a window's hole finds the window and not what is seen through it.
+        /// </summary>
+        public static bool Hole(BuildingData d, Ray ray, out float t, out int wall, out Vector3 local)
+        {
+            t = float.PositiveInfinity; wall = -1; local = default;
+            var p = d.Plan;
+            var m = d.transform.worldToLocalMatrix;
+            Vector3 o = m.MultiplyPoint3x4(ray.origin), dir = m.MultiplyVector(ray.direction);
+            for (int q = 0; q < p.openings.Count; q++)
+            {
+                var op = p.openings[q];
+                if (!d.TryFind(op.wall, out var part) || part.kind != PartKind.Wall) continue;
+                var w = p.walls[part.index];
+                int e = BuildingPlanOps.EdgeStart(w, op.edge);
+                if (e < 0) continue;
+                Vector2 a = w.corners[e].position, u = (w.corners[(e + 1) % w.corners.Count].position - a).normalized;
+                var n = new Vector3(u.y, 0f, -u.x);
+                float den = Vector3.Dot(dir, n);
+                if (den > -1e-9f && den < 1e-9f) continue;
+                float h = Vector3.Dot(new Vector3(a.x, 0f, a.y) - o, n) / den;
+                if (h <= 0f || h >= t) continue;
+                var at = o + dir * h;
+                float s = Vector2.Dot(new Vector2(at.x, at.z) - a, u);
+                float v0 = WallBottom(p, w) + (op.kind == OpeningKind.Door ? 0f : op.bottom);
+                if (s < op.along - op.width * 0.5f || s > op.along + op.width * 0.5f || at.y < v0 || at.y > v0 + op.height) continue;
+                t = h; wall = part.index; local = at;
+            }
+            return wall >= 0;
         }
 
         /// <summary>Which edge, corner or opening of the wall a point on it (building space) is on.</summary>

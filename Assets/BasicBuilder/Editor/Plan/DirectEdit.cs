@@ -8,16 +8,18 @@ namespace BasicBuilder.EditorTools
 {
     /// <summary>
     /// Editing a 3.0 building straight in the Scene view, with no selection first and no edit mode: press on a wall and drag
-    /// it (its face moves the edge, near a corner moves the corner), press in an opening to slide it, on its sides, top or
-    /// bottom to size it. 10 cm steps; Ctrl / Cmd: free. Esc, or the view losing focus, cancels. Double-click a wall to add a
-    /// corner there, a corner to remove it. One Undo step per gesture, none for a click.
+    /// it (its face moves the edge, near a corner moves the corner), press in an opening (its hole too) to slide it, on its
+    /// sides, top or bottom to size it. 10 cm steps; Ctrl / Cmd: free. Esc, or the view losing focus, cancels. One Undo step
+    /// per gesture, none for a click. A click selects the part (Basic Builder's own selection, not Unity's, and not in the Undo
+    /// history); a click on nothing or Esc clears it. Double-click a wall to add a corner there; Delete on a selected corner,
+    /// or right-click, removes it.
     /// </summary>
     [InitializeOnLoad]
     internal static class DirectEdit
     {
         const string Menu = "Tools/Basic Builder 3 Alpha/";
         static readonly int Hint = "BasicBuilder3.DirectEdit".GetHashCode();
-        static readonly Color Accent = new Color(0.05f, 0.88f, 0.68f), Wrong = new Color(1f, 0.25f, 0.2f);
+        static readonly Color Accent = new Color(0.05f, 0.88f, 0.68f), Soft = new Color(0.05f, 0.88f, 0.68f, 0.45f), Wrong = new Color(1f, 0.25f, 0.2f);
 
         static PlanDrag drag;
         static SceneView owner;
@@ -26,6 +28,9 @@ namespace BasicBuilder.EditorTools
         static bool freeHeld;
         static BuildingData hover;
         static PlanTarget hovered;
+        static bool hoverNear; // found by a ray a few points off the mouse
+        static BuildingData selected; // Basic Builder's own part selection
+        static PartId selectedPart;
         static string message;
         static readonly Vector3[] line = new Vector3[5];
 
@@ -37,6 +42,7 @@ namespace BasicBuilder.EditorTools
             EditorApplication.playModeStateChanged += _ => Cancel();
             EditorSceneManager.sceneSaving += (_, __) => Cancel();
             EditorApplication.update += CheckOwner;
+            Selection.selectionChanged += ClearSelection; // a Delete meant for Unity's selection never removes a corner
         }
 
         [MenuItem(Menu + "Create sample house")]
@@ -111,6 +117,87 @@ namespace BasicBuilder.EditorTools
                     $"managed heap growth per changed MouseDrag (Mono used size; moves with a collection left out): {Timing.Report(Timing.heap, "B")}\n" +
                     $"unfinished repaint samples={Timing.dropped}. CPU only; no GPU or presentation time.");
             }
+        }
+
+        // ------------------------------------------------------------------ press log (opt-in): why each press was taken or not
+
+        const string LogMenu = Menu + "Log presses";
+        static bool logging;
+        static readonly Dictionary<string, int> outcomes = new Dictionary<string, int>();
+
+        [MenuItem(LogMenu)]
+        static void ToggleLog()
+        {
+            logging = !logging;
+            UnityEditor.Menu.SetChecked(LogMenu, logging);
+            if (logging) { outcomes.Clear(); return; }
+            var sb = new System.Text.StringBuilder("Basic Builder 3 | presses by outcome");
+            foreach (var kv in outcomes) sb.Append('\n').Append(kv.Value).Append("  ").Append(kv.Key);
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "{0}", sb);
+        }
+
+        static void Note(string outcome, Vector2 mouse, string detail = null)
+        {
+            if (!logging) return;
+            outcomes.TryGetValue(outcome, out int n);
+            outcomes[outcome] = n + 1;
+            string part = hover == null ? "nothing" : $"{hover.name} {hovered.kind} wall={hovered.wall} edge={hovered.edge} corner={hovered.corner} opening={hovered.opening}{(hovered.hole ? " hole" : "")}{(hoverNear ? " near" : "")}";
+            Debug.LogFormat(LogType.Log, LogOption.NoStacktrace, null, "Basic Builder 3 press | {0} | mouse {1} | {2}{3}", outcome, mouse, part, detail == null ? "" : " | " + detail);
+        }
+
+        // ------------------------------------------------------------------ part selection (Basic Builder's own, no Undo)
+
+        /// <summary>Selects the part of <paramref name="t"/>: its wall face (edge), corner or opening.</summary>
+        internal static void Select(BuildingData d, PlanTarget t)
+        {
+            var p = d.Plan;
+            if (t.wall < 0 || t.wall >= p.walls.Count) return;
+            var w = p.walls[t.wall];
+            var id = t.kind == DragKind.Corner ? w.corners[t.corner].id : t.kind == DragKind.Edge ? w.corners[t.edge].edge : p.openings[t.opening].id;
+            if (selected == d && selectedPart == id) return;
+            selected = d;
+            selectedPart = id;
+            SceneView.RepaintAll();
+        }
+
+        internal static void ClearSelection()
+        {
+            if (selected == null && selectedPart.IsNone) return;
+            selected = null;
+            selectedPart = PartId.None;
+            SceneView.RepaintAll();
+        }
+
+        /// <summary>The selected part where it is in its plan now; false when nothing is selected or it is gone.</summary>
+        internal static bool Selected(out BuildingData d, out PlanTarget t)
+        {
+            d = selected;
+            t = new PlanTarget { edge = -1, corner = -1, opening = -1 };
+            if (d == null || !d.Usable || !d.TryFind(selectedPart, out var part)) return false;
+            t.wall = part.wall;
+            switch (part.kind)
+            {
+                case PartKind.Corner: t.kind = DragKind.Corner; t.corner = part.index; return true;
+                case PartKind.Edge: t.kind = DragKind.Edge; t.edge = part.index; return true;
+                case PartKind.Opening:
+                    var o = d.Plan.openings[part.index];
+                    if (!d.TryFind(o.wall, out var wp)) return false;
+                    t.kind = DragKind.Opening; t.opening = part.index; t.wall = wp.index;
+                    t.edge = BuildingPlanOps.EdgeStart(d.Plan.walls[wp.index], o.edge);
+                    return true;
+            }
+            return false;
+        }
+
+        static bool CornerSelected => Selected(out _, out var t) && t.kind == DragKind.Corner;
+
+        /// <summary>Removes the selected corner as one Undo step; false when no corner is selected or an opening would not fit.</summary>
+        internal static bool DeleteSelectedCorner()
+        {
+            if (!Selected(out var d, out var t) || t.kind != DragKind.Corner) return false;
+            bool ok = RemoveCorner(d, t);
+            if (ok) ClearSelection();
+            return ok;
         }
 
         // ------------------------------------------------------------------ gesture life
@@ -197,7 +284,7 @@ namespace BasicBuilder.EditorTools
                 if (e.type == EventType.Repaint)
                 {
                     if (Timing.pending != 0) { Timing.repaint.Add(Timing.Ms(Timing.pending)); Timing.pending = 0; }
-                    Draw(drag.data, drag.preview, drag.target, drag.misfits);
+                    Draw(drag.data, drag.preview, drag.target, drag.misfits, Accent);
                 }
                 if (e.type == EventType.MouseDrag && e.button == 0)
                 {
@@ -209,39 +296,93 @@ namespace BasicBuilder.EditorTools
                 else if (e.type == EventType.MouseUp && e.button == 0)
                 {
                     long stamp = Stopwatch.GetTimestamp();
+                    var d = drag.data;
+                    var t = drag.target;
                     try { drag.Commit(); }
                     finally
                     {
                         if (Timing.recording) Timing.up.Add(Timing.Ms(stamp));
                         End();
                     }
+                    if (d != null && d.Usable) Select(d, t); // a click selects; a drag leaves what it moved selected
                     e.Use();
                 }
                 return;
             }
 
-            if (GUIUtility.hotControl != 0 || e.alt || Tools.current == Tool.View || Tools.current == Tool.Custom) return;
-            if (e.type == EventType.Layout || e.type == EventType.MouseMove || e.type == EventType.MouseDown)
+            bool down = e.type == EventType.MouseDown && e.button == 0;
+            if (GUIUtility.hotControl != 0 || e.alt || Tools.current == Tool.View || Tools.current == Tool.Custom)
             {
-                long stamp = Stopwatch.GetTimestamp();
-                if (!PlanPicking.Pick(HandleUtility.GUIPointToWorldRay(e.mousePosition), view.camera, out hover, out hovered, out _)) hover = null;
-                if (Timing.recording && e.type == EventType.MouseDown) Timing.pick.Add(Timing.Ms(stamp));
-                if (e.type == EventType.Layout && hover != null) HandleUtility.AddDefaultControl(id);
-                if (e.type == EventType.MouseMove) view.Repaint();
+                if (down && logging)
+                    Note(GUIUtility.hotControl != 0 ? "refused: another control has the mouse" : e.alt ? "refused: Alt (camera)"
+                        : Tools.current == Tool.View ? "refused: View tool" : "refused: a custom tool is active", e.mousePosition);
+                return;
             }
-            if (hover == null) return;
-            if (e.type == EventType.Repaint && view == EditorWindow.mouseOverWindow) Draw(hover, hover.Plan, hovered, null);
-            if (e.type != EventType.MouseDown || e.button != 0 || HandleUtility.nearestControl != id) return;
-            // something else in front of the building gets the click
-            var under = HandleUtility.PickGameObject(e.mousePosition, false);
-            if (under != null && under != hover.gameObject) return;
-            if (e.clickCount == 2)
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape && selected != null) { ClearSelection(); e.Use(); return; }
+            if ((e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand)
+                && (e.commandName == "Delete" || e.commandName == "SoftDelete") && CornerSelected)
             {
-                if (hovered.kind == DragKind.Corner) RemoveCorner(hover, hovered);
-                else if (hovered.kind == DragKind.Edge) InsertCorner(hover, hovered);
+                if (e.type == EventType.ExecuteCommand) DeleteSelectedCorner();
                 e.Use();
                 return;
             }
+            if (e.type == EventType.Layout || e.type == EventType.MouseMove || e.type == EventType.MouseDown || e.type == EventType.ContextClick)
+            {
+                long stamp = Stopwatch.GetTimestamp();
+                if (!PickNear(view, e.mousePosition)) hover = null;
+                if (Timing.recording && down) Timing.pick.Add(Timing.Ms(stamp));
+                if (e.type == EventType.Layout && hover != null) HandleUtility.AddDefaultControl(id);
+                if (e.type == EventType.MouseMove) view.Repaint();
+            }
+            if (e.type == EventType.Repaint)
+            {
+                if (Selected(out var sd, out var st)) Draw(sd, sd.Plan, st, null, Accent);
+                if (hover != null && view == EditorWindow.mouseOverWindow) Draw(hover, hover.Plan, hovered, null, Soft);
+            }
+            if (hover == null)
+            {
+                if (down) { Note("no building under the mouse", e.mousePosition); ClearSelection(); }
+                return;
+            }
+            bool context = e.type == EventType.ContextClick;
+            if (!down && !context) return;
+            if (down && HandleUtility.nearestControl != id)
+            {
+                Note("refused: another control is nearest", e.mousePosition, $"nearest={HandleUtility.nearestControl} ours={id}");
+                return;
+            }
+            // something in front of the building, or seen through the opening's hole, or at the pixel of a near miss, gets the click
+            var under = HandleUtility.PickGameObject(e.mousePosition, false);
+            if (under != null && under != hover.gameObject)
+            {
+                if (down)
+                {
+                    Note(hovered.hole ? "passed: an object seen through the opening" : hoverNear ? "passed: near miss, another object at the pixel" : "passed: an object in front",
+                        e.mousePosition, under.name);
+                    ClearSelection();
+                }
+                return;
+            }
+            if (context)
+            {
+                if (hovered.kind != DragKind.Edge && hovered.kind != DragKind.Corner) return;
+                var d = hover;
+                var t = hovered;
+                var menu = new GenericMenu();
+                if (t.kind == DragKind.Edge) menu.AddItem(new GUIContent("Add Corner"), false, () => InsertCorner(d, t));
+                else menu.AddItem(new GUIContent("Remove Corner"), false, () => { if (RemoveCorner(d, t)) ClearSelection(); });
+                menu.ShowAsContext();
+                e.Use();
+                return;
+            }
+            if (e.clickCount == 2 && hovered.kind == DragKind.Edge)
+            {
+                Note("taken: double-click, add corner", e.mousePosition);
+                InsertCorner(hover, hovered);
+                e.Use();
+                return;
+            }
+            Note("taken: " + hovered.kind, e.mousePosition);
             if (Timing.recording) { Timing.gestures++; Timing.firstPending = 1; }
             pressed = lastMouse = e.mousePosition;
             freeHeld = e.control || e.command;
@@ -250,6 +391,20 @@ namespace BasicBuilder.EditorTools
             control = GUIUtility.hotControl = id;
             e.Use();
             view.Repaint();
+        }
+
+        // a few points off the mouse too, so a press on a wall's outline is not lost between pixels
+        static readonly Vector2[] around = { new Vector2(4, 0), new Vector2(-4, 0), new Vector2(0, 4), new Vector2(0, -4), new Vector2(3, 3), new Vector2(-3, 3), new Vector2(3, -3), new Vector2(-3, -3) };
+
+        static bool PickNear(SceneView view, Vector2 mouse)
+        {
+            hoverNear = false;
+            if (PlanPicking.Pick(HandleUtility.GUIPointToWorldRay(mouse), view.camera, out hover, out hovered, out _)) return true;
+            hoverNear = true;
+            foreach (var o in around)
+                if (PlanPicking.Pick(HandleUtility.GUIPointToWorldRay(mouse + o), view.camera, out hover, out hovered, out _)) return true;
+            hoverNear = false;
+            return false;
         }
 
         // ------------------------------------------------------------------ corners
@@ -286,13 +441,13 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ drawing
 
-        static void Draw(BuildingData d, BuildingPlan p, PlanTarget t, List<int> misfits)
+        static void Draw(BuildingData d, BuildingPlan p, PlanTarget t, List<int> misfits, Color color)
         {
             if (t.wall < 0 || t.wall >= p.walls.Count) return;
             var w = p.walls[t.wall];
             float bottom = PlanPicking.WallBottom(p, w), top = bottom + PlanPicking.WallHeight(p, w) + 0.015f;
             int n = w.corners.Count;
-            using (new Handles.DrawingScope(Accent, d.transform.localToWorldMatrix))
+            using (new Handles.DrawingScope(color, d.transform.localToWorldMatrix))
             {
                 switch (t.kind)
                 {

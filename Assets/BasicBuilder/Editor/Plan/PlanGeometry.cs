@@ -35,7 +35,8 @@ namespace BasicBuilder.EditorTools
         public static WallSpec Spec(BuildingPlan p, int index)
         {
             var w = p.walls[index];
-            var level = p.levels.Find(l => l.id == w.level);
+            var level = default(PlanLevel);
+            for (int i = 0; i < p.levels.Count; i++) if (p.levels[i].id == w.level) { level = p.levels[i]; break; }
             float t = Mathf.Max(0.01f, w.thickness);
             var spec = new WallSpec
             {
