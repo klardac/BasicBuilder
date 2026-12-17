@@ -131,13 +131,64 @@ namespace BasicBuilder
             return true;
         }
 
+        /// <summary>Moves a corner. The openings on its two edges stay where they are (at the nearest place on the moved edge).</summary>
         public static bool MoveCorner(BuildingPlan p, PartId wall, PartId corner, Vector2 to)
         {
-            var w = Wall(p, wall);
-            int i = w == null ? -1 : w.corners.FindIndex(c => c.id == corner);
-            if (i < 0 || float.IsNaN(to.x) || float.IsNaN(to.y)) return false;
-            var c = w.corners[i]; c.position = to; w.corners[i] = c;
+            int wi = -1, ci = -1;
+            for (int k = 0; k < p.walls.Count && wi < 0; k++) if (p.walls[k].id == wall) wi = k;
+            if (wi >= 0) for (int k = 0; k < p.walls[wi].corners.Count && ci < 0; k++) if (p.walls[wi].corners[k].id == corner) ci = k;
+            return ci >= 0 && MoveCornerAt(p, wi, ci, to);
+        }
+
+        /// <summary><see cref="MoveCorner"/> by place in the lists, with nothing allocated (the drag path).</summary>
+        public static bool MoveCornerAt(BuildingPlan p, int wallIndex, int cornerIndex, Vector2 to)
+        {
+            if (float.IsNaN(to.x) || float.IsNaN(to.y) || float.IsInfinity(to.x) || float.IsInfinity(to.y)) return false;
+            var w = p.walls[wallIndex];
+            int n = w.corners.Count;
+            int before = w.closed || cornerIndex > 0 ? (cornerIndex - 1 + n) % n : -1;    // the edge that ends here
+            int after = cornerIndex < w.EdgeCount ? cornerIndex : -1;                      // the edge that starts here
+            Vector2 from = w.corners[cornerIndex].position;
+            for (int q = 0; q < p.openings.Count; q++)
+            {
+                var o = p.openings[q];
+                if (o.wall != w.id) continue;
+                int e = before >= 0 && o.edge == w.corners[before].edge ? before : after >= 0 && o.edge == w.corners[after].edge ? after : -1;
+                if (e < 0) continue;
+                Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % n].position;
+                Vector2 a2 = e == cornerIndex ? to : a, b2 = (e + 1) % n == cornerIndex ? to : b;
+                float len = Vector2.Distance(a, b), len2 = Vector2.Distance(a2, b2);
+                if (len < 1e-6f || len2 < 1e-6f) continue;
+                Vector2 at = a + (b - a) * (o.along / len);
+                o.along = Vector2.Dot(at - a2, (b2 - a2) / len2);
+                p.openings[q] = o;
+            }
+            var c = w.corners[cornerIndex]; c.position = to; w.corners[cornerIndex] = c;
             return true;
+        }
+
+        /// <summary>
+        /// Whether every opening on the wall fits on its edge (<paramref name="margin"/> clear of both ends) and under the wall's
+        /// top, and no edge is shorter than <paramref name="minEdge"/>. Openings that do not are added to <paramref name="misfits"/> (indices).
+        /// </summary>
+        public static bool Fits(BuildingPlan p, int wallIndex, float wallHeight, List<int> misfits = null, float margin = 0.05f, float minEdge = 0.1f)
+        {
+            var w = p.walls[wallIndex];
+            bool ok = true;
+            for (int e = 0; e < w.EdgeCount; e++) if (EdgeLength(w, e) < minEdge) ok = false;
+            for (int q = 0; q < p.openings.Count; q++)
+            {
+                var o = p.openings[q];
+                if (o.wall != w.id) continue;
+                int e = EdgeStart(w, o.edge);
+                float len = e < 0 ? 0f : EdgeLength(w, e);
+                bool fits = e >= 0 && o.along - o.width * 0.5f >= margin - 1e-4f && o.along + o.width * 0.5f <= len - margin + 1e-4f
+                    && o.bottom + o.height <= wallHeight - 0.02f + 1e-4f;
+                if (fits) continue;
+                ok = false;
+                misfits?.Add(q);
+            }
+            return ok;
         }
 
         /// <summary>

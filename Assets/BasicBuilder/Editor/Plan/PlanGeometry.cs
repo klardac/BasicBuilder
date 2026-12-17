@@ -118,7 +118,7 @@ namespace BasicBuilder.EditorTools
                 var map = SurfaceUv.For(m);
                 F(map.tileSize.x); F(map.tileSize.y); F(map.rotation); F(map.offset.x); F(map.offset.y);
             }
-            sb.Append(BuilderSettings.instance.lightmapUvs ? 'L' : '-').Append(BuilderSystem.GeometryVersionId).Append(Version);
+            sb.Append(BuilderSystem.GeometryVersionId).Append(Version); // lightmap UVs: in the mesh key, not here
             return sb.ToString();
         }
     }

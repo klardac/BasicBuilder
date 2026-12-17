@@ -21,6 +21,9 @@ namespace BasicBuilder.EditorTools
         /// <summary>Every quad and single triangle as added (for copying one builder into another).</summary>
         readonly List<(bool quad, int[] idx)> primitives = new List<(bool, int[])>();
 
+        /// <summary>Off: quads and triangles are not kept one by one (nothing allocated per face; <see cref="Triangles"/> stays empty).</summary>
+        public bool keepPrimitives = true;
+
         /// <summary>The quads (4 indices) and single triangles (3 indices) added so far.</summary>
         public IReadOnlyList<(bool quad, int[] idx)> Triangles() => primitives;
 
@@ -110,7 +113,7 @@ namespace BasicBuilder.EditorTools
             var t = Sub(submesh);
             t.Add(a); t.Add(b); t.Add(c);
             t.Add(a); t.Add(c); t.Add(d);
-            primitives.Add((true, new[] { a, b, c, d }));
+            if (keepPrimitives) primitives.Add((true, new[] { a, b, c, d }));
             QuadCount++;
         }
 
@@ -121,7 +124,7 @@ namespace BasicBuilder.EditorTools
             if (n.sqrMagnitude < 1e-14f) return;
             var t = Sub(submesh);
             t.Add(a); t.Add(b); t.Add(c);
-            primitives.Add((false, new[] { a, b, c }));
+            if (keepPrimitives) primitives.Add((false, new[] { a, b, c }));
             TriangleCount++;
         }
 
@@ -137,7 +140,7 @@ namespace BasicBuilder.EditorTools
                 var dst = Sub(slotOf[s]);
                 foreach (int v in other.triangles[s]) dst.Add(v + at);
             }
-            foreach (var (quad, idx) in other.primitives)
+            if (keepPrimitives) foreach (var (quad, idx) in other.primitives)
             {
                 var moved = new int[idx.Length];
                 for (int i = 0; i < idx.Length; i++) moved[i] = idx[i] + at;
@@ -149,22 +152,26 @@ namespace BasicBuilder.EditorTools
 
         bool Same(int a, int b) => a == b || (positions[a] - positions[b]).sqrMagnitude < 1e-12f;
 
+        // ToMesh's working lists, kept between calls (the editor's main thread only): a mesh made again allocates nothing here
+        static readonly List<Vector3> outPos = new List<Vector3>(), outNrm = new List<Vector3>();
+        static readonly List<Vector2> outUv = new List<Vector2>();
+        static readonly Dictionary<long, int> remap = new Dictionary<long, int>();
+        static readonly List<List<int>> outTris = new List<List<int>>();
+
         /// <summary>
         /// Writes the mesh. <paramref name="surfaces"/> gives the UV mapping per submesh (missing entries are metric).
         /// A vertex used by submeshes with different mappings is split.
         /// </summary>
         public Mesh ToMesh(string name, IReadOnlyList<SurfaceUv> surfaces, bool lightmapUvs, Mesh reuse = null)
         {
-            var outPos = new List<Vector3>(positions.Count);
-            var outNrm = new List<Vector3>(positions.Count);
-            var outUv = new List<Vector2>(positions.Count);
-            var remap = new Dictionary<long, int>(positions.Count);
-            var outTris = new List<int>[triangles.Count];
+            outPos.Clear(); outNrm.Clear(); outUv.Clear(); remap.Clear();
+            while (outTris.Count < triangles.Count) outTris.Add(new List<int>());
             for (int s = 0; s < triangles.Count; s++)
             {
                 var map = surfaces != null && s < surfaces.Count ? surfaces[s] : SurfaceUv.Metric;
                 var src = triangles[s];
-                var dst = new List<int>(src.Count);
+                var dst = outTris[s];
+                dst.Clear();
                 foreach (int v in src)
                 {
                     long key = ((long)s << 32) | (uint)v;
@@ -178,7 +185,6 @@ namespace BasicBuilder.EditorTools
                     }
                     dst.Add(o);
                 }
-                outTris[s] = dst;
             }
 
             var mesh = reuse != null ? reuse : new Mesh();
@@ -188,8 +194,8 @@ namespace BasicBuilder.EditorTools
             mesh.SetVertices(outPos);
             mesh.SetNormals(outNrm);
             mesh.SetUVs(0, outUv);
-            mesh.subMeshCount = Math.Max(1, outTris.Length);
-            for (int s = 0; s < outTris.Length; s++) mesh.SetTriangles(outTris[s], s, false);
+            mesh.subMeshCount = Math.Max(1, triangles.Count);
+            for (int s = 0; s < triangles.Count; s++) mesh.SetTriangles(outTris[s], s, false);
             mesh.RecalculateBounds();
             if (outPos.Count > 0)
             {

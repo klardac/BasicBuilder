@@ -147,5 +147,80 @@ namespace BasicBuilder.Tests
             File.WriteAllText(Out, sb.ToString());
             Debug.Log(sb.ToString());
         }
+
+        static List<double> Stats(List<double> v, StringBuilder sb, string what, string unit = "ms")
+        {
+            sb.Append($"| {what} | {v.Count} | {Ms(Pct(v, 0.5))} | {Ms(Pct(v, 0.95))} | {Ms(v.Max())} | {unit} |\n");
+            return v;
+        }
+
+        [Test]
+        public void MeasureA3()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var sb = new StringBuilder("# 3.0 alpha A3 bench (CPU, editor batch mode, no Scene View)\n\n");
+            sb.Append($"Unity {Application.unityVersion}, {SystemInfo.processorType}. Allocation is read as growth of Mono's used heap (GC.GetAllocatedBytesForCurrentThread reads 0 B in this Mono, even for a 100000 byte array).\n\n");
+
+            var d = DirectEdit.CreateSample();
+            var twin = DirectEdit.CreateSample();
+            twin.transform.position = new Vector3(30, 0, 0);
+            PlanMeshes.Build(d); PlanMeshes.Build(twin);
+            sb.Append("| measure | n | median | P95 | max | unit |\n|---|---|---|---|---|---|\n");
+
+            // picking: rays at the house from around it
+            var pick = new List<double>();
+            var rnd = new System.Random(1);
+            for (int i = 0; i < 600; i++)
+            {
+                float a = (float)rnd.NextDouble() * Mathf.PI * 2f;
+                var from = new Vector3(Mathf.Cos(a) * 15f, 1f + (float)rnd.NextDouble() * 6f, Mathf.Sin(a) * 15f);
+                var to = new Vector3((float)rnd.NextDouble() * 8f - 4f, (float)rnd.NextDouble() * 2.5f, (float)rnd.NextDouble() * 5f - 2.5f);
+                var sw = Stopwatch.StartNew();
+                PlanPicking.Pick(new Ray(from, (to - from).normalized), null, out _, out _, out _);
+                if (i >= 100) pick.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            Stats(pick, sb, "pick: ray to part (2 houses in the scene)");
+
+            var target = new PlanTarget { kind = DragKind.Edge, wall = 1, edge = 0, corner = -1, opening = -1, local = new Vector3(0.8f, 1f, -1f) };
+            var first = new List<double>(); var up = new List<double>();
+            var warm = new List<double>(); var heap = new List<double>();
+            int meshesBefore = Resources.FindObjectsOfTypeAll<Mesh>().Length, meshesDuring = 0;
+            var sharedBefore = twin.GetComponent<MeshFilter>().sharedMesh.vertices;
+            for (int g = 0; g < 25; g++)
+            {
+                var drag = new PlanDrag(d, target);
+                var sw = Stopwatch.StartNew();
+                drag.Move(new Vector2(0.37f, 0f), false); drag.Show();
+                if (g >= 5) first.Add(sw.Elapsed.TotalMilliseconds);
+                for (int i = 0; i < 60; i++)
+                {
+                    var want = new Vector2(0.37f + Mathf.Sin(i * 0.2f) * 1.2f, 0f);
+                    long h0 = Profiler.GetMonoUsedSizeLong();
+                    sw.Restart();
+                    if (drag.Move(want, false)) drag.Show();
+                    double t = sw.Elapsed.TotalMilliseconds;
+                    long h = Profiler.GetMonoUsedSizeLong() - h0;
+                    if (g >= 5) { warm.Add(t); if (h >= 0) heap.Add(h); }
+                }
+                if (g == 24) meshesDuring = Resources.FindObjectsOfTypeAll<Mesh>().Length;
+                sw.Restart();
+                drag.Commit();
+                up.Add(sw.Elapsed.TotalMilliseconds);
+                Undo.PerformUndo();
+                PlanMeshes.Build(d);
+            }
+            Stats(first, sb, "first move of a gesture (copy of the plan made at the press, then move + mesh)");
+            Stats(warm, sb, "warm move: Move + mesh shown (partition, free, 1000 moves)");
+            Stats(up, sb, "MouseUp: write the plan (one Undo), share a mesh again");
+            Stats(heap, sb, "managed heap growth per warm move (Mono used size)", "B");
+            bool sharedSame = twin.GetComponent<MeshFilter>().sharedMesh.vertices.SequenceEqual(sharedBefore);
+            sb.Append($"\nMeshes alive before the drags: {meshesBefore}; during the last drag: {meshesDuring} (one own mesh for the dragged house, made at its first move). Shared mesh of the other house unchanged: {sharedSame}.\n");
+            Object.DestroyImmediate(d.gameObject); Object.DestroyImmediate(twin.gameObject); // nothing left for the tests after
+            Undo.ClearAll();
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Out)));
+            File.WriteAllText(Out, sb.ToString());
+            Debug.Log(sb.ToString());
+        }
     }
 }
