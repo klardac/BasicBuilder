@@ -10,7 +10,7 @@
    git clone --depth 1 --branch bb3-prototype https://github.com/klardac/BasicBuilder.git BB3-lab
    ```
 
-2. `BB3-lab` dalının temel projesi 2.43.0, kaynak commit `7fb8c77`. Kökteki `BB3-Unity.zip` arşivinin SHA-256 özeti `47715bf57ad3db21e221eecbf081f39398ebc92d102a899a0c6d356e6b8156f2`. ZIP'i klonun dışında yeni bir klasöre çıkar. Bu talimat ZIP içindeki ilk Opus.md metnini günceller.
+2. `BB3-lab` dalının temel projesi 2.43.0, kaynak commit `7fb8c77`. Kökteki `BB3-Unity.zip` arşivinin SHA-256 özeti `361a8810bc6e8f53fc10c22625157b275354502e9f34ac0a56f06462378a4ff1`. ZIP'i klonun dışında yeni bir klasöre çıkar. Bu talimat ZIP içindeki ilk Opus.md metnini günceller.
 3. Unity Hub'dan önce çıkardığın `BasicBuilder3` projesini aç. Ardından karşılaştırma için ayrı `BB3-lab` klonunda değişiklik yapmadan 2.43.0 referansını ölç. Sonra yalnız bu deneme klonuna `BasicBuilder3.unitypackage` dosyasını bir kez aktar ve aynı doğrulamaları tekrarla. Paket ile aynı kaynakları iki defa ekleme.
 
 ## Ölçüm
