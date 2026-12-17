@@ -1,0 +1,239 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BasicBuilder
+{
+    /// <summary>
+    /// Checks and edits of a <see cref="BuildingPlan"/>, with no GameObject, Undo or mesh: the editor wraps them in one Undo step.
+    /// An edit that cannot keep every opening on its wall changes nothing and returns false.
+    /// </summary>
+    public static class BuildingPlanOps
+    {
+        /// <summary>A plan with a new building id and a ground floor.</summary>
+        public static BuildingPlan New(float levelHeight = 3f, float slab = 0.2f)
+        {
+            var p = new BuildingPlan { building = PartId.New() };
+            AddLevel(p, 0, 0f, levelHeight, slab);
+            return p;
+        }
+
+        /// <summary>Brings an older plan up to <see cref="BuildingPlan.Current"/>. False (and the plan untouched) for a newer or unknown version.</summary>
+        public static bool Upgrade(BuildingPlan p)
+        {
+            if (p == null || p.schema < 1 || p.schema > BuildingPlan.Current) return false;
+            // version 1 is the first; later versions add their steps here, one per version, oldest first
+            return true;
+        }
+
+        /// <summary>True when the plan can be read and edited; else the problems found.</summary>
+        public static bool Validate(BuildingPlan p, List<string> problems = null)
+        {
+            int before = problems?.Count ?? 0;
+            bool ok = true;
+            void Bad(string why) { ok = false; problems?.Add(why); }
+            if (p == null) { Bad("no plan"); return false; }
+            if (p.schema < 1 || p.schema > BuildingPlan.Current) { Bad("schema " + p.schema + " is not 1.." + BuildingPlan.Current); return false; }
+            if (p.building.IsNone) Bad("the building has no id");
+            if (p.levels == null || p.walls == null || p.openings == null) { Bad("a part list is missing"); return false; }
+
+            var seen = new HashSet<PartId>();
+            void Id(PartId id, string what) { if (id.IsNone) Bad(what + " has no id"); else if (!seen.Add(id)) Bad(what + " " + id + " uses an id already taken"); }
+            seen.Add(p.building);
+            var levels = new HashSet<PartId>();
+            foreach (var l in p.levels) { Id(l.id, "level"); levels.Add(l.id); if (!(l.height > 0f) || !Finite(l.elevation) || !(l.slab >= 0f)) Bad("level " + l.id + " has a bad size"); }
+            var edges = new Dictionary<PartId, PartId>(); // edge -> wall
+            foreach (var w in p.walls)
+            {
+                if (w == null || w.corners == null) { Bad("a wall is missing"); continue; }
+                Id(w.id, "wall");
+                if (!levels.Contains(w.level)) Bad("wall " + w.id + " is on no level");
+                if (w.corners.Count < (w.closed ? 3 : 2)) Bad("wall " + w.id + " has too few corners");
+                if (!(w.thickness > 0f) || !(w.height > 0f) || !Finite(w.baseOffset)) Bad("wall " + w.id + " has a bad size");
+                for (int i = 0; i < w.corners.Count; i++)
+                {
+                    var c = w.corners[i];
+                    Id(c.id, "corner");
+                    if (!Finite(c.position.x) || !Finite(c.position.y) || !(c.radius >= 0f)) Bad("corner " + c.id + " is not a number");
+                    if (i < w.EdgeCount) { Id(c.edge, "edge"); edges[c.edge] = w.id; }
+                    else if (!c.edge.IsNone) Bad("the open end of wall " + w.id + " has an edge");
+                }
+            }
+            foreach (var o in p.openings)
+            {
+                Id(o.id, "opening");
+                if (!edges.TryGetValue(o.edge, out var wall) || wall != o.wall) Bad("opening " + o.id + " is on no edge of its wall");
+                if (!Finite(o.along) || !(o.width > 0f) || !(o.height > 0f) || !(o.bottom >= 0f)) Bad("opening " + o.id + " has a bad size");
+            }
+            return ok && (problems == null || problems.Count == before);
+        }
+
+        static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+
+        public static PartId AddLevel(BuildingPlan p, int index, float elevation, float height = 3f, float slab = 0.2f)
+        {
+            var l = new PlanLevel { id = PartId.New(), index = index, elevation = elevation, height = height, slab = slab };
+            p.levels.Add(l);
+            return l.id;
+        }
+
+        public static PartId AddWall(BuildingPlan p, PartId level, IList<Vector2> points, bool closed, float thickness = 0.2f)
+        {
+            if (points == null || points.Count < (closed ? 3 : 2) || p.levels.FindIndex(l => l.id == level) < 0) return PartId.None;
+            var w = new PlanWall { id = PartId.New(), level = level, closed = closed, thickness = thickness };
+            for (int i = 0; i < points.Count; i++)
+                w.corners.Add(new PlanCorner { id = PartId.New(), position = points[i], edge = closed || i < points.Count - 1 ? PartId.New() : PartId.None });
+            p.walls.Add(w);
+            return w.id;
+        }
+
+        public static PlanWall Wall(BuildingPlan p, PartId id) => p.walls.Find(w => w.id == id);
+
+        /// <summary>The index of the corner an edge leaves from, or -1.</summary>
+        public static int EdgeStart(PlanWall w, PartId edge)
+        {
+            if (edge.IsNone) return -1;
+            for (int i = 0; i < w.EdgeCount; i++) if (w.corners[i].edge == edge) return i;
+            return -1;
+        }
+
+        static Vector2 Pos(PlanWall w, int i) => w.corners[(i % w.corners.Count + w.corners.Count) % w.corners.Count].position;
+
+        public static float EdgeLength(PlanWall w, int start) => Vector2.Distance(Pos(w, start), Pos(w, start + 1));
+
+        /// <summary>The plan point of an opening's middle.</summary>
+        public static Vector2 OpeningPoint(PlanWall w, PlanOpening o)
+        {
+            int i = EdgeStart(w, o.edge);
+            Vector2 a = Pos(w, i), b = Pos(w, i + 1);
+            float len = Vector2.Distance(a, b);
+            return len < 1e-6f ? a : a + (b - a) * (o.along / len);
+        }
+
+        public static PartId AddOpening(BuildingPlan p, PartId wall, PartId edge, float along, float width, float height, float bottom = 0f, OpeningKind kind = OpeningKind.Window)
+        {
+            var w = Wall(p, wall);
+            if (w == null || EdgeStart(w, edge) < 0) return PartId.None;
+            var o = new PlanOpening { id = PartId.New(), wall = wall, edge = edge, along = along, width = width, height = height, bottom = kind == OpeningKind.Door ? 0f : bottom, kind = kind };
+            p.openings.Add(o);
+            return o.id;
+        }
+
+        public static bool RemoveOpening(BuildingPlan p, PartId id) => p.openings.RemoveAll(o => o.id == id) > 0;
+
+        /// <summary>Deletes a wall and the openings on it (named in <paramref name="removed"/>).</summary>
+        public static bool RemoveWall(BuildingPlan p, PartId id, List<PartId> removed = null)
+        {
+            int i = p.walls.FindIndex(w => w.id == id);
+            if (i < 0) return false;
+            foreach (var o in p.openings) if (o.wall == id) removed?.Add(o.id);
+            p.openings.RemoveAll(o => o.wall == id);
+            p.walls.RemoveAt(i);
+            return true;
+        }
+
+        public static bool MoveCorner(BuildingPlan p, PartId wall, PartId corner, Vector2 to)
+        {
+            var w = Wall(p, wall);
+            int i = w == null ? -1 : w.corners.FindIndex(c => c.id == corner);
+            if (i < 0 || float.IsNaN(to.x) || float.IsNaN(to.y)) return false;
+            var c = w.corners[i]; c.position = to; w.corners[i] = c;
+            return true;
+        }
+
+        /// <summary>
+        /// Splits an edge with a new corner <paramref name="at"/> metres from its start. The first part keeps the edge's id, the
+        /// second gets a new one; openings whose middle lies past the new corner move onto the second part at the same place.
+        /// </summary>
+        public static PartId InsertCorner(BuildingPlan p, PartId wall, PartId edge, float at)
+        {
+            var w = Wall(p, wall);
+            int i = w == null ? -1 : EdgeStart(w, edge);
+            if (i < 0) return PartId.None;
+            Vector2 a = Pos(w, i), b = Pos(w, i + 1);
+            float len = Vector2.Distance(a, b);
+            if (!(at > 1e-4f && at < len - 1e-4f)) return PartId.None;
+            var c = new PlanCorner { id = PartId.New(), position = a + (b - a) * (at / len), edge = PartId.New() };
+            w.corners.Insert(i + 1, c);
+            for (int k = 0; k < p.openings.Count; k++)
+            {
+                var o = p.openings[k];
+                if (o.edge != edge || o.along <= at) continue;
+                o.edge = c.edge; o.along -= at; p.openings[k] = o;
+            }
+            return c.id;
+        }
+
+        /// <summary>
+        /// Removes a corner. In the middle of a wall its two edges become one, which keeps the first edge's id, and their
+        /// openings stay at the nearest place on it. An open wall's end corner goes with its edge, only when that edge has no opening.
+        /// </summary>
+        public static bool RemoveCorner(BuildingPlan p, PartId wall, PartId corner)
+        {
+            var w = Wall(p, wall);
+            int k = w == null ? -1 : w.corners.FindIndex(c => c.id == corner);
+            if (k < 0 || w.corners.Count <= (w.closed ? 3 : 2)) return false;
+            int n = w.corners.Count;
+            if (!w.closed && (k == 0 || k == n - 1))
+            {
+                var gone = k == 0 ? w.corners[0].edge : w.corners[n - 2].edge;
+                if (p.openings.Exists(o => o.edge == gone)) return false;
+                w.corners.RemoveAt(k);
+                if (k == n - 1) { var last = w.corners[n - 2]; last.edge = PartId.None; w.corners[n - 2] = last; }
+                return true;
+            }
+            int j = (k - 1 + n) % n;
+            PartId keep = w.corners[j].edge, drop = w.corners[k].edge;
+            Vector2 a = w.corners[j].position, mid = w.corners[k].position, b = Pos(w, k + 1);
+            float len = Vector2.Distance(a, b);
+            Vector2 dir = len > 1e-6f ? (b - a) / len : Vector2.zero;
+            for (int q = 0; q < p.openings.Count; q++)
+            {
+                var o = p.openings[q];
+                if (o.edge != keep && o.edge != drop) continue;
+                Vector2 from = o.edge == keep ? a : mid, to = o.edge == keep ? mid : b;
+                float l = Vector2.Distance(from, to);
+                Vector2 at = l > 1e-6f ? from + (to - from) * (o.along / l) : from;
+                o.edge = keep; o.along = Mathf.Clamp(Vector2.Dot(at - a, dir), 0f, len);
+                p.openings[q] = o;
+            }
+            w.corners.RemoveAt(k);
+            return true;
+        }
+
+        /// <summary>
+        /// Turns a wall round: the corners run the other way, every edge keeps its id between the same two corners, and each
+        /// opening stays where it is, measured from the edge's new start and facing the same side as before.
+        /// </summary>
+        public static bool Reverse(BuildingPlan p, PartId wall)
+        {
+            var w = Wall(p, wall);
+            if (w == null) return false;
+            int n = w.corners.Count, edgeCount = w.EdgeCount;
+            var lengths = new Dictionary<PartId, float>();
+            var between = new Dictionary<(PartId, PartId), PartId>();
+            for (int i = 0; i < edgeCount; i++)
+            {
+                var e = w.corners[i].edge;
+                lengths[e] = EdgeLength(w, i);
+                between[(w.corners[i].id, w.corners[(i + 1) % n].id)] = e;
+            }
+            var turned = new List<PlanCorner>(n);
+            for (int j = 0; j < n; j++) turned.Add(w.corners[w.closed ? (n - j) % n : n - 1 - j]);
+            for (int j = 0; j < n; j++)
+            {
+                var c = turned[j];
+                c.edge = j < edgeCount ? between[(turned[(j + 1) % n].id, c.id)] : PartId.None;
+                turned[j] = c;
+            }
+            w.corners = turned;
+            for (int q = 0; q < p.openings.Count; q++)
+            {
+                var o = p.openings[q];
+                if (o.wall != wall) continue;
+                o.along = lengths[o.edge] - o.along; o.faceBack = !o.faceBack;
+                p.openings[q] = o;
+            }
+            return true;
+        }
+    }
+}

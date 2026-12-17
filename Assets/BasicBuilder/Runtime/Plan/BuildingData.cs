@@ -1,0 +1,99 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace BasicBuilder
+{
+    public enum PartKind { None = 0, Building, Level, Wall, Corner, Edge, Opening }
+
+    /// <summary>Where a part is in its plan's lists, found from its id: valid until the plan changes.</summary>
+    public readonly struct PlanPart
+    {
+        public readonly PartKind kind;
+        /// <summary>Index in its own list; for a corner or an edge, the corner's index within <see cref="wall"/>.</summary>
+        public readonly int index;
+        /// <summary>The wall's index, for a corner or an edge; else -1.</summary>
+        public readonly int wall;
+
+        public PlanPart(PartKind kind, int index, int wall = -1) { this.kind = kind; this.index = index; this.wall = wall; }
+    }
+
+    /// <summary>
+    /// A 3.0 building: its <see cref="BuildingPlan"/> is all that is saved. Look parts up by id through <see cref="TryFind"/>;
+    /// edit the plan through the editor's plan edits, which keep one Undo step per change.
+    /// </summary>
+    [DisallowMultipleComponent]
+    [AddComponentMenu("Basic Builder/Building Data (3.0)")]
+    public sealed class BuildingData : MonoBehaviour, ISerializationCallbackReceiver
+    {
+        [SerializeField, Tooltip("The building as data: its levels, walls and openings, each with an id of its own. Its geometry is made from this and never saved.")]
+        BuildingPlan plan = BuildingPlanOps.New();
+
+        // id -> place, made again after any change (Undo and Redo included)
+        [NonSerialized] Dictionary<PartId, PlanPart> index;
+        [NonSerialized] bool usable;
+
+        public BuildingPlan Plan => plan;
+        public PartId Id => plan != null ? plan.building : PartId.None;
+
+        /// <summary>The plan is of a version this code reads and has no broken part. A plan that is not is never edited or rebuilt.</summary>
+        public bool Usable { get { Index(); return usable; } }
+
+        internal void SetPlan(BuildingPlan value) { plan = value; Changed(); }
+
+        /// <summary>Call after the plan was changed.</summary>
+        public void Changed() => index = null;
+
+        public void OnBeforeSerialize() { }
+        public void OnAfterDeserialize() => index = null;
+
+        void Reset() { plan = BuildingPlanOps.New(); Changed(); }
+
+        public bool TryFind(PartId id, out PlanPart part)
+        {
+            part = default;
+            return !id.IsNone && Index().TryGetValue(id, out part);
+        }
+
+        Dictionary<PartId, PlanPart> Index()
+        {
+            if (index != null) return index;
+            index = new Dictionary<PartId, PlanPart>();
+            usable = BuildingPlanOps.Upgrade(plan) && BuildingPlanOps.Validate(plan);
+            if (!usable) return index;
+            index[plan.building] = new PlanPart(PartKind.Building, 0);
+            for (int i = 0; i < plan.levels.Count; i++) index[plan.levels[i].id] = new PlanPart(PartKind.Level, i);
+            for (int w = 0; w < plan.walls.Count; w++)
+            {
+                var wall = plan.walls[w];
+                index[wall.id] = new PlanPart(PartKind.Wall, w);
+                for (int c = 0; c < wall.corners.Count; c++)
+                {
+                    index[wall.corners[c].id] = new PlanPart(PartKind.Corner, c, w);
+                    if (!wall.corners[c].edge.IsNone) index[wall.corners[c].edge] = new PlanPart(PartKind.Edge, c, w);
+                }
+            }
+            for (int i = 0; i < plan.openings.Count; i++) index[plan.openings[i].id] = new PlanPart(PartKind.Opening, i);
+            return index;
+        }
+    }
+
+    /// <summary>
+    /// A reference to one part of a 3.0 building that outlives edits, save and reopen: the building and the part's id.
+    /// It finds the part again after an Undo, and nothing once the part is deleted; it never finds another part.
+    /// </summary>
+    [Serializable]
+    public struct PartRef
+    {
+        public BuildingData building;
+        public PartId id;
+
+        public PartRef(BuildingData building, PartId id) { this.building = building; this.id = id; }
+
+        public bool TryResolve(out PlanPart part)
+        {
+            part = default;
+            return building != null && building.TryFind(id, out part);
+        }
+    }
+}
