@@ -115,9 +115,10 @@ namespace BasicBuilder.EditorTools
             finally { if (own) EndPass(); }
         }
 
-        sealed class Other
+        internal sealed class Other
         {
             public BuilderWall wall;
+            public int id; // which wall fills a hub: the lowest id
             public List<Vector2> line; // centre line in this wall's plan
             public bool closed;
             public float thickness, offset;
@@ -126,8 +127,13 @@ namespace BasicBuilder.EditorTools
         public static void Apply(BuilderWall w, WallSpec spec)
         {
             if (!w.autoJoin || spec.closed || spec.path.Count < 2) return;
-            var others = Gather(w);
-            if (others.Count == 0) return;
+            Join(spec, Ids.Of(w), Gather(w));
+        }
+
+        /// <summary>Cuts an open wall's ends where they meet <paramref name="others"/> (centre lines in the wall's plan), with no GameObject.</summary>
+        internal static void Join(WallSpec spec, int id, List<Other> others)
+        {
+            if (spec.closed || spec.path.Count < 2 || others.Count == 0) return;
             for (int end = 0; end < 2; end++)
             {
                 int i = end == 0 ? 0 : spec.path.Count - 1;
@@ -135,7 +141,7 @@ namespace BasicBuilder.EditorTools
                 Vector2 p = spec.path[i].p;
                 Vector2 dIn = (p - spec.path[j].p).normalized; // towards the end
                 if (dIn.sqrMagnitude < 1e-8f) continue;
-                if (TryJoint(w, spec, end, p, dIn, others, out Vector2 cap, out Vector2 anchor))
+                if (TryJoint(id, spec, end, p, dIn, others, out Vector2 cap, out Vector2 anchor))
                 {
                     var n = spec.path[i];
                     n.p = anchor;
@@ -178,7 +184,7 @@ namespace BasicBuilder.EditorTools
                 }
                 if (closed) line.Add(line[0]);
                 float t = Mathf.Max(0.01f, o.thickness);
-                r.Add(new Other { wall = o, line = line, closed = closed, thickness = t, offset = PlanOps.CenterOffset(o.alignment, t) });
+                r.Add(new Other { wall = o, id = Ids.Of(o), line = line, closed = closed, thickness = t, offset = PlanOps.CenterOffset(o.alignment, t) });
             }
             return r;
         }
@@ -197,12 +203,12 @@ namespace BasicBuilder.EditorTools
         /// between the corners it shares with its neighbours around the point, and the first wall fills the hub left
         /// in the middle.
         /// </summary>
-        static bool TryJoint(BuilderWall w, WallSpec spec, int end, Vector2 p, Vector2 dIn, List<Other> others, out Vector2 cap, out Vector2 anchor)
+        static bool TryJoint(int own, WallSpec spec, int end, Vector2 p, Vector2 dIn, List<Other> others, out Vector2 cap, out Vector2 anchor)
         {
             cap = anchor = default;
             float t = Mathf.Max(0.01f, spec.thickness);
             float sOwn = end == 0 ? 1f : -1f;
-            var ends = new List<End> { new End { v = -dIn, lo = sOwn * spec.offset - t * 0.5f, hi = sOwn * spec.offset + t * 0.5f, id = Ids.Of(w) } };
+            var ends = new List<End> { new End { v = -dIn, lo = sOwn * spec.offset - t * 0.5f, hi = sOwn * spec.offset + t * 0.5f, id = own } };
             foreach (var o in others)
             {
                 if (o.closed) continue;
@@ -213,13 +219,13 @@ namespace BasicBuilder.EditorTools
                     Vector2 v = (o.line[b] - o.line[a]).normalized;
                     if (v.sqrMagnitude < 1e-8f) continue;
                     float so = e == 0 ? 1f : -1f;
-                    ends.Add(new End { v = v, lo = so * o.offset - o.thickness * 0.5f, hi = so * o.offset + o.thickness * 0.5f, id = Ids.Of(o.wall) });
+                    ends.Add(new End { v = v, lo = so * o.offset - o.thickness * 0.5f, hi = so * o.offset + o.thickness * 0.5f, id = o.id });
                 }
             }
             if (ends.Count < 2) return false;
             if (ends.Count == 2 && Mathf.Abs(Vector2.Dot(ends[0].v, ends[1].v)) > 0.999f) return false; // in line: nothing to cut
             ends.Sort((x, y) => Mathf.Atan2(x.v.y, x.v.x).CompareTo(Mathf.Atan2(y.v.y, y.v.x)));
-            int n = ends.Count, me = ends.FindIndex(x => x.id == Ids.Of(w));
+            int n = ends.Count, me = ends.FindIndex(x => x.id == own);
             float tMax = t;
             foreach (var x in ends) tMax = Mathf.Max(tMax, x.hi - x.lo);
             // corners[i]: between end i and the next one counter-clockwise (i's left face, the next one's right face)

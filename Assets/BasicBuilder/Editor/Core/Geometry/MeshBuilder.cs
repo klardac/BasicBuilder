@@ -125,6 +125,28 @@ namespace BasicBuilder.EditorTools
             TriangleCount++;
         }
 
+        /// <summary>Adds everything of another builder, its submesh s going into <paramref name="slotOf"/>[s].</summary>
+        public void Append(MeshBuilder other, IReadOnlyList<int> slotOf)
+        {
+            int at = positions.Count;
+            positions.AddRange(other.positions);
+            normals.AddRange(other.normals);
+            uvs.AddRange(other.uvs);
+            for (int s = 0; s < other.triangles.Count; s++)
+            {
+                var dst = Sub(slotOf[s]);
+                foreach (int v in other.triangles[s]) dst.Add(v + at);
+            }
+            foreach (var (quad, idx) in other.primitives)
+            {
+                var moved = new int[idx.Length];
+                for (int i = 0; i < idx.Length; i++) moved[i] = idx[i] + at;
+                primitives.Add((quad, moved));
+            }
+            QuadCount += other.QuadCount;
+            TriangleCount += other.TriangleCount;
+        }
+
         bool Same(int a, int b) => a == b || (positions[a] - positions[b]).sqrMagnitude < 1e-12f;
 
         /// <summary>

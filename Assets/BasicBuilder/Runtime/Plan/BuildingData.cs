@@ -22,10 +22,21 @@ namespace BasicBuilder
     /// A 3.0 building: its <see cref="BuildingPlan"/> is all that is saved. Look parts up by id through <see cref="TryFind"/>;
     /// edit the plan through the editor's plan edits, which keep one Undo step per change.
     /// </summary>
-    [DisallowMultipleComponent]
+    [ExecuteAlways, DisallowMultipleComponent]
+    [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     [AddComponentMenu("Basic Builder/Building Data (3.0)")]
     public sealed class BuildingData : MonoBehaviour, ISerializationCallbackReceiver
     {
+        /// <summary>A building came or went (the editor makes and drops its geometry).</summary>
+        internal static event Action<BuildingData> Enabled, Disabled;
+
+        /// <summary>Goes up at every change of the plan, Undo and Redo included: geometry made at another revision is out of date.</summary>
+        public int Revision { get; private set; }
+
+        void OnEnable() => Enabled?.Invoke(this);
+        void OnDisable() => Disabled?.Invoke(this);
+        void OnValidate() => Changed();
+
         [SerializeField, Tooltip("The building as data: its levels, walls and openings, each with an id of its own. Its geometry is made from this and never saved.")]
         BuildingPlan plan = BuildingPlanOps.New();
 
@@ -42,10 +53,10 @@ namespace BasicBuilder
         internal void SetPlan(BuildingPlan value) { plan = value; Changed(); }
 
         /// <summary>Call after the plan was changed.</summary>
-        public void Changed() => index = null;
+        public void Changed() { index = null; Revision++; }
 
         public void OnBeforeSerialize() { }
-        public void OnAfterDeserialize() => index = null;
+        public void OnAfterDeserialize() { index = null; Revision++; }
 
         void Reset() { plan = BuildingPlanOps.New(); Changed(); }
 

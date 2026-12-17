@@ -2816,7 +2816,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The material for empty slots: the project's default, else the render pipeline's default.</summary>
-        static Material DefaultMaterial(Material preferred)
+        internal static Material DefaultMaterial(Material preferred)
         {
             if (preferred != null) return preferred;
             if (pipelineDefault == null)

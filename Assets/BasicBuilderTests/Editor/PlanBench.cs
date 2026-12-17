@@ -1,0 +1,151 @@
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Text;
+using BasicBuilder.EditorTools;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.Profiling;
+using Debug = UnityEngine.Debug;
+
+namespace BasicBuilder.Tests
+{
+    /// <summary>3.0 alpha A2 measurements (run by name): mesh sharing, build and preview times, against 2.43.1's parts.</summary>
+    [Explicit]
+    public class PlanBench
+    {
+        static string Out => System.Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/alpha-a2-bench.md";
+
+        // a 10 x 6 house: closed outer wall with four windows and a door, a partition joined to it (a T at each end)
+        static BuildingPlan House(float width = 10f)
+        {
+            var p = BuildingPlanOps.New();
+            var outer = BuildingPlanOps.AddWall(p, p.levels[0].id, new[] { new Vector2(0, 0), new Vector2(width, 0), new Vector2(width, 6), new Vector2(0, 6) }, true);
+            var w = BuildingPlanOps.Wall(p, outer);
+            BuildingPlanOps.AddOpening(p, outer, w.corners[0].edge, 2f, 1.2f, 1.4f, 0.9f);
+            BuildingPlanOps.AddOpening(p, outer, w.corners[0].edge, width - 2f, 1.2f, 1.4f, 0.9f);
+            BuildingPlanOps.AddOpening(p, outer, w.corners[2].edge, 2f, 1.2f, 1.4f, 0.9f);
+            BuildingPlanOps.AddOpening(p, outer, w.corners[2].edge, width - 2f, 1.2f, 1.4f, 0.9f);
+            BuildingPlanOps.AddOpening(p, outer, w.corners[1].edge, 3f, 0.9f, 2.1f, 0f, OpeningKind.Door);
+            var part = BuildingPlanOps.AddWall(p, p.levels[0].id, new[] { new Vector2(width * 0.5f, 0), new Vector2(width * 0.5f, 6) }, false, 0.12f);
+            BuildingPlanOps.AddOpening(p, part, BuildingPlanOps.Wall(p, part).corners[0].edge, 3f, 0.9f, 2.1f, 0f, OpeningKind.Door);
+            return p;
+        }
+
+        static string Ms(double v) => v.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture);
+        static double Pct(List<double> s, double q) { var x = s.OrderBy(v => v).ToList(); return x[Mathf.Clamp(Mathf.CeilToInt((float)(q * x.Count)) - 1, 0, x.Count - 1)]; }
+
+        [Test]
+        public void MeasureA2()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var sb = new StringBuilder("# 3.0 alpha A2 bench\n\n");
+            sb.Append($"Unity {Application.unityVersion}, {SystemInfo.processorType}, {SystemInfo.graphicsDeviceName}. Editor batch mode, CPU times. Lightmap UVs: {(BuilderSettings.instance.lightmapUvs ? "on" : "off")}.\n\n");
+
+            // 1. same houses share one mesh
+            sb.Append("## Same houses\n\n| houses | build all (ms) | first (ms) | others, each (ms) | meshes | mesh memory (KB) | GameObjects | renderers |\n|---|---|---|---|---|---|---|---|\n");
+            foreach (int n in new[] { 100, 1000, 3000 })
+            {
+                var json = JsonUtility.ToJson(House());
+                var all = new List<BuildingData>();
+                for (int i = 0; i < n; i++)
+                {
+                    var d = new GameObject("House " + i).AddComponent<BuildingData>();
+                    d.transform.position = new Vector3(i % 60 * 15f, 0, i / 60 * 12f);
+                    d.SetPlan(JsonUtility.FromJson<BuildingPlan>(json));
+                    all.Add(d);
+                }
+                var total = Stopwatch.StartNew();
+                var one = Stopwatch.StartNew();
+                PlanMeshes.Build(all[0]);
+                double first = one.Elapsed.TotalMilliseconds;
+                for (int i = 1; i < n; i++) PlanMeshes.Build(all[i]);
+                double ms = total.Elapsed.TotalMilliseconds;
+                var meshes = all.Select(d => d.GetComponent<MeshFilter>().sharedMesh).Distinct().ToList();
+                long bytes = meshes.Sum(m => Profiler.GetRuntimeMemorySizeLong(m));
+                int gos = all.Sum(d => d.GetComponentsInChildren<Transform>(true).Length);
+                int rs = all.Sum(d => d.GetComponentsInChildren<Renderer>(true).Length);
+                sb.Append($"| {n} | {Ms(ms)} | {Ms(first)} | {Ms((ms - first) / (n - 1))} | {meshes.Count} | {bytes / 1024} | {gos} | {rs} |\n");
+                foreach (var d in all) Object.DestroyImmediate(d.gameObject);
+            }
+
+            // 2. different houses: every one meshed
+            {
+                var all = new List<BuildingData>();
+                for (int i = 0; i < 100; i++)
+                {
+                    var d = new GameObject("Other " + i).AddComponent<BuildingData>();
+                    d.SetPlan(House(8f + i * 0.05f));
+                    all.Add(d);
+                }
+                var times = new List<double>();
+                foreach (var d in all) { var sw = Stopwatch.StartNew(); PlanMeshes.Build(d); times.Add(sw.Elapsed.TotalMilliseconds); }
+                var m = all[50].GetComponent<MeshFilter>().sharedMesh;
+                sb.Append($"\n## 100 different houses\n\nBuild each: median {Ms(Pct(times, 0.5))} ms, P95 {Ms(Pct(times, 0.95))} ms, max {Ms(times.Max())} ms. One house: {m.vertexCount} vertices, {m.triangles.Length / 3} triangles, {m.subMeshCount} submesh, {Profiler.GetRuntimeMemorySizeLong(m) / 1024} KB.\n");
+                foreach (var d in all) Object.DestroyImmediate(d.gameObject);
+            }
+
+            // 3. dragging the partition: the building's own mesh, made again in place
+            {
+                var d = new GameObject("Dragged").AddComponent<BuildingData>();
+                d.SetPlan(House());
+                var twin = new GameObject("Twin").AddComponent<BuildingData>();
+                twin.SetPlan(House());
+                PlanMeshes.Build(d); PlanMeshes.Build(twin);
+                var part = d.Plan.walls[1];
+                var preview = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(d.Plan));
+                var pw = preview.walls[1];
+                var times = new List<double>();
+                var allocs = new List<long>();
+                int meshedBefore = PlanMeshes.WallsMeshed;
+                for (int i = 0; i < 230; i++)
+                {
+                    float x = 5f + Mathf.Sin(i * 0.1f) * 1.5f;
+                    for (int k = 0; k < 2; k++) { var c = pw.corners[k]; c.position.x = x; pw.corners[k] = c; }
+                    long a0 = Profiler.GetMonoUsedSizeLong();
+                    var sw = Stopwatch.StartNew();
+                    PlanMeshes.Preview(d, preview);
+                    double t = sw.Elapsed.TotalMilliseconds;
+                    long a = Profiler.GetMonoUsedSizeLong() - a0;
+                    if (i >= 30) { times.Add(t); if (a >= 0) allocs.Add(a); } // the first 30: warm-up
+                }
+                int meshed = PlanMeshes.WallsMeshed - meshedBefore;
+                bool sharedSafe = twin.GetComponent<MeshFilter>().sharedMesh != d.GetComponent<MeshFilter>().sharedMesh;
+                PlanMeshes.EndPreview(d);
+                sb.Append($"\n## Dragging the partition (warm, 200 moves)\n\nPreview each: median {Ms(Pct(times, 0.5))} ms, P95 {Ms(Pct(times, 0.95))} ms, max {Ms(times.Max())} ms. Managed heap growth per move (Mono used size; moves with a collection in between left out, {allocs.Count} kept): median {Pct(allocs.ConvertAll(x => (double)x), 0.5):0} B, max {allocs.Max()} B (A3 target 0 B). Walls meshed: {meshed} in 230 moves (only the moved partition: the closed outer wall does not change). Shared mesh left alone: {sharedSafe}.\n");
+                Object.DestroyImmediate(d.gameObject); Object.DestroyImmediate(twin.gameObject);
+            }
+
+            // 4. the same house in 2.43.1: parts as GameObjects
+            {
+                var sw = Stopwatch.StartNew();
+                var b = LevelOps.CreateBuilding("Old house", Vector3.zero);
+                var level = b.GetLevels()[0];
+                var outer = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(10, 0), new PlanPoint(10, 6), new PlanPoint(0, 6) }, true, level.transform, 0.2f);
+                var part = PartOps.CreateWall(new[] { new PlanPoint(5, 0), new PlanPoint(5, 6) }, false, level.transform, 0.12f);
+                void Add(BuilderWall w, Vector3 at, OpeningKind kind)
+                {
+                    var go = new GameObject(kind.ToString()); go.transform.SetParent(w.transform, false); go.transform.localPosition = at;
+                    var o = go.AddComponent<BuilderOpening>(); o.kind = kind; if (kind == OpeningKind.Door) { o.width = 0.9f; o.height = 2.1f; }
+                }
+                Add(outer, new Vector3(2, 0.9f, 0), OpeningKind.Window); Add(outer, new Vector3(8, 0.9f, 0), OpeningKind.Window);
+                Add(outer, new Vector3(8, 0.9f, 6), OpeningKind.Window); Add(outer, new Vector3(2, 0.9f, 6), OpeningKind.Window);
+                Add(outer, new Vector3(10, 0, 3), OpeningKind.Door); Add(part, new Vector3(5, 0, 3), OpeningKind.Door);
+                BuilderSystem.Refresh(outer, true); BuilderSystem.Refresh(part, true);
+                double ms = sw.Elapsed.TotalMilliseconds;
+                int gos = b.GetComponentsInChildren<Transform>(true).Length;
+                int rs = b.GetComponentsInChildren<Renderer>(true).Length;
+                int cols = b.GetComponentsInChildren<Collider>(true).Length;
+                sb.Append($"\n## The same walls in 2.43.1\n\nMade and refreshed in {Ms(ms)} ms. {gos} GameObjects, {rs} renderers, {cols} colliders (3.0 alpha: 1 GameObject, 1 renderer, colliders come in A4).\n");
+                Object.DestroyImmediate(b.gameObject);
+            }
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Out)));
+            File.WriteAllText(Out, sb.ToString());
+            Debug.Log(sb.ToString());
+        }
+    }
+}
