@@ -3,8 +3,9 @@
 *English: [README.md](README.md)*
 
 Unity 6 için editör aracı: duvar, zemin, kapı, pencere, niş, kolon, sütun, merdiven ve korkuluğu temiz quad
-mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir, her işlem
-Ctrl+Z ile geri alınır ve Bake ile kalıcı hale gelir (bake geri alınamaz). Basic Cutter kurulu olmadan da çalışır.
+mesh'lerden ve texel density'si doğru UV'lerle üretir. Her şey katlara ayrılmış binalarda düzenlenir. Bake, sonucu
+normal Unity objelerine dönüştürür; Ctrl+Z ile geri alınabilir ve işlemden önce bina yedeklenir.
+Basic Cutter kurulu olmadan da çalışır.
 
 ## Araç çubuğu, kısayollar ve hızlı başlangıç
 
@@ -277,9 +278,11 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
   Portals her kapı ve pencereye portal koyar (kapınınki kanatla kapanır); Foundation Depth zemin katın dışına aşağı uzayan
   bir etek ekler (Foundation Material, boşsa dış duvarınki). Yeni merdivenler Ramp collider ile gelir.
 - **History** (`Tools > Basic Builder > History`): bake, ev yeniden kurma, kat silme, Array Apply ve çok objeli Mirror
-  sahneyle birlikte listelenir; her birinden önce binanın yedeği alınır (`Assets/Basic Builder Backups`, bina başına son 10;
-  Settings > Backups To Keep). **Undo To Here** o işlemi ve sonrasını geri alır; **Restore** yedeği binanın yerine koyar (önce
-  şimdiki hali yedeklenir). **Save Checkpoint** kalıcı bir kayıt noktası alır. Bake artık Ctrl+Z ile de geri alınır.
+  sahneyle birlikte listelenir. Her işlemden önce bina yedeklenir (`Assets/Basic Builder Backups`; varsayılan olarak bina
+  başına son 10 yedek tutulur: Settings > Backups To Keep). Aynı adı taşısalar bile binaların yedekleri ayrıdır.
+  **Undo To Here**, geri alma adımları açık Unity oturumunda duruyorsa o işlemi ve sonrasını geri alır. **Restore**, yedeği
+  bina anahtarıyla doğru binaya uygular (2.43 öncesi yedeklerde ada bakar) ve önce o binanın mevcut hâlini yedekler.
+  **Save Checkpoint** ile oluşturulan yedekler saklama sınırına tabi değildir.
 - **Mirror / Array** (araç çubuğu): seçimi binanın X, Y ya da Z'sinde, ortasından ya da sürüklenen bir düzlemden (ızgara ve
   duvarlara yapışır; Ctrl: serbest) yerinde ya da kopya olarak aynalar; sağ tık menüsünde de var. Basic Builder parçaları
   ayarlarıyla (köşeler, merdiven dönüşleri, kapı menteşesi) aynalanır, eksi ölçek olmaz; diğer objeler eksi ölçek alır. Bina
@@ -305,7 +308,8 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 
 ## 2.7 eklemeleri
 
-- **Bake birleştirme:** Bake penceresinde Combine: materyale, kata ya da odaya göre (duvarlar katın kabuğunda).
+- **Bake birleştirme:** Bake penceresindeki **Merge** seçenekleri mesh'leri materyale, kata ya da odaya göre birleştirir
+  (oda modunda duvarlar katın kabuğunda kalır).
   Birleşen parçaların renderer'ı kalkar; boş kalan objeler silinir, senin eklediğin alt objeler kalır.
 - **Export:** `Tools > Basic Builder > Export Selection As OBJ...` (.mtl ve dokularla, quad'lar quad olarak) ve
   `As FBX...` (Unity FBX Exporter paketiyle; kurulu değilse eklemeyi önerir).
@@ -514,10 +518,12 @@ Hazır bir bina görmek için `Tools > Basic Builder > Create Sample Scene`.
 
 - **Hızlı bake:** `Tools > Basic Builder > Bake Selection` / `Bake Building` ya da inspector'daki Bake düğmesi.
   Mesh olduğu gibi kalır, Basic Builder ayarları silinir. Pencere ve kapı modelleri yerinde kalır.
-- **Bake kalıcıdır:** Ctrl+Z bake'i geri almaz. Bake edilen objelerin geri alma geçmişi de silinir, yani bake'ten
-  önceki düzenlemelere de dönülemez. Basic Builder'daki diğer her işlem (çizim, tutamaç, inspector, kat,
-  hazır ayar) Ctrl+Z ile geri alınır ve mesh'ler anında eski haline döner.
-- **Bake penceresi:** `Tools > Basic Builder > Bake...` Her parça kendi objesi ve mesh'iyle kalır; birleştirme yapılmaz.
+- **Geri alma ve yedek:** Bake'ten önce binanın yedeği **History**'ye kaydedilir. Sahnede kaydedilmemiş değişiklikler
+  varsa işlemden önce sahneyi kaydetme seçeneği sunulur. Açık Unity oturumunda Ctrl+Z, mesh'ler birleştirilmiş olsa da
+  Bake'i tek adımda geri alır. Geri alma adımı artık yoksa binanın yedeğini **History**'den geri yükleyin.
+- **Bake penceresi:** `Tools > Basic Builder > Bake...`
+  - **Merge:** **Separate** parçaları ayrı objeler olarak tutar. **By Material**, **By Level** ve **By Room** mesh'leri
+    sırasıyla materyale, kata veya odaya göre birleştirir. Mesh birleştirme collider'ları birleştirmez.
   - **Mark Static:** batching, lightmap, occlusion ve reflection probe bayraklarını işaretler.
   - **Save Mesh Assets:** mesh'leri seçilen klasöre `.asset` olarak kaydeder. Prefab yapmak ya da mesh'i başka
     sahnede kullanmak için gereklidir.

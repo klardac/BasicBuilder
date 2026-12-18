@@ -117,8 +117,10 @@ which is installed first if it is not there yet.
   the ground floor's outside (Foundation Material, else the outer wall's). New stairs get a Ramp collider.
 - **History** (`Tools > Basic Builder > History`): bakes, house rebuilds, removed levels, applied arrays and mirrors of
   several objects are listed with the scene, each with a backup of its building (a prefab in `Assets/Basic Builder Backups`,
-  the newest 10 per building kept; Settings > Backups To Keep). **Undo To Here** undoes an operation and everything after it;
-  **Restore** puts a backup in the building's place (the building as it is is backed up first). **Save Checkpoint** keeps one for good.
+  the newest 10 per building kept by default; Settings > Backups To Keep). Each building has its own backups, even if two
+  buildings share a name. **Undo To Here** undoes an operation and everything after it while those undo steps are still
+  available in the current Unity session. **Restore** uses the building's backup key to find the right building (by name for
+  backups from before 2.43) and backs up its current state first. **Save Checkpoint** keeps a backup outside the retention limit.
 - **Mirror / Array** (toolbar): mirror the selection across the building's X, Y or Z, through its middle or a plane you
   drag (on the grid and walls; Ctrl: freely), in place or as a copy; also on the right-click menu. Basic Builder parts are
   mirrored by their settings (corners, stair turns, door hinges), never by a negative scale; other objects get one. Building
@@ -290,11 +292,14 @@ Each wall, floor, column and railing has its own **Collider**:
 
 ## Bake and export
 
-- **Bake Selection**, **Bake Building** or the Bake button of a part: the mesh stays, the settings go. Ctrl+Z undoes a bake, and a backup of the building is saved before it; the
-  question before it offers to save the scene first.
+- **Bake Selection**, **Bake Building** or the Bake button of a part: the mesh stays and Basic Builder's editable settings
+  are removed. Before baking, Basic Builder saves a backup of the building in **History** and offers to save the scene if it
+  has unsaved changes. In the current Unity session, Ctrl+Z undoes the bake in one step, including when meshes were combined.
+  If the undo step is no longer available, restore the building's backup from **History**.
 - `Bake...` has options:
   - **Mark Static:** batching, lightmaps, occlusion and reflection probes. Glass, railings and models never hide what is behind them.
-  - **Combine:** none (each part stays its own object), or by material, level or room. Parts keep their own colliders.
+  - **Merge:** **Separate** keeps parts as individual objects. **By Material**, **By Level** and **By Room** combine meshes by
+    material, level or room. Combining meshes does not merge their colliders.
   - **Remove Hidden Faces:** drops faces pressed against another part.
   - **Share Identical Meshes** (Separate only): parts with the same mesh, such as a row of windows, use one mesh.
   - **Exterior Only:** leaves out what is never seen from outside: walls, doors, stairs, columns, railings and rugs wholly indoors

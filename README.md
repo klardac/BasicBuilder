@@ -22,7 +22,7 @@ Version 2.43.1.
 - **More:** stairwells cut into floors, floor holes, wall joins (L and T), generated window and door models, spiral stairs, room detection, and openings in imported meshes.
 - **Workflow:** a Scene view toolbar, shortcuts, a style library (saved windows, doors and walls), material drag and drop onto faces, typed lengths, warnings shown in the Scene view, and a quick start window.
 - **UVs:** metric, unfolded UVs. Textures wrap over edges, around rounded corners and into reveals without jumps or mirroring. Texel density is set per project and per material. Includes a texel density checker and lightmap UVs.
-- **Undo and bake:** every edit can be undone with Ctrl+Z and the meshes follow at once. A bake is final: it keeps the current mesh, removes the settings and cannot be undone. The Bake window can also mark the parts static and save their meshes as assets for prefabs; every part stays its own object.
+- **Undo and bake:** a bake keeps the meshes and removes the editable Basic Builder settings. Ctrl+Z undoes the bake in one step, even when meshes were combined. A backup is saved first and can be restored from History. The Bake window can also mark parts static or save meshes as assets for prefabs.
 
 ## Install
 
