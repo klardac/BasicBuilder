@@ -489,6 +489,14 @@ namespace BasicBuilder.EditorTools
                 }
                 else
                 {
+                    if (t.opening >= 0 && t.opening < p.openings.Count)
+                    {
+                        var o = p.openings[t.opening];
+                        var oid = o.id;
+                        menu.AddItem(new GUIContent("Trim"), o.trim, () => SetTrim(d, oid, !o.trim, o.sill));
+                        if (o.kind == OpeningKind.Window) menu.AddItem(new GUIContent("Sill"), o.sill, () => SetTrim(d, oid, o.trim, !o.sill));
+                        menu.AddSeparator("");
+                    }
                     if (t.kind == DragKind.Edge) menu.AddItem(new GUIContent("Add Corner"), false, () => InsertCorner(d, t));
                     else if (t.kind == DragKind.Corner) menu.AddItem(new GUIContent("Remove Corner"), false, () => { if (RemoveCorner(d, t)) ClearSelection(); });
                     var w = p.walls[t.wall];
@@ -656,6 +664,23 @@ namespace BasicBuilder.EditorTools
             foreach (var r in p.roofs) if (PlanGeometry.Follows(p, r, wall)) floors.Add(r.id);
             foreach (var f in p.floors) if (PlanGeometry.Follows(p, f, wall)) floors.Add(f.id);
             return floors.Count + rooms.Count;
+        }
+
+        /// <summary>Turns an opening's trim and sill on or off (2.43's sizes), one Undo step.</summary>
+        internal static bool SetTrim(BuildingData d, PartId opening, bool trim, bool sill)
+        {
+            bool ok = PlanEdits.Edit(d, "Opening Trim", p =>
+            {
+                int i = p.openings.FindIndex(o => o.id == opening);
+                if (i < 0) return false;
+                var o = p.openings[i];
+                if (o.trim == trim && o.sill == sill) return false;
+                o.trim = trim; o.sill = sill && o.kind == OpeningKind.Window;
+                p.openings[i] = o;
+                return true;
+            });
+            PlanMeshes.Build(d);
+            return ok;
         }
 
         /// <summary>A roof on a closed wall, following it (gable where its corners are square, else flat).</summary>

@@ -28,7 +28,6 @@ namespace BasicBuilder.EditorTools
         sealed class Shared
         {
             public Mesh mesh;
-            public Material[] materials;
             public Picking picking;
             public int users;
         }
@@ -51,12 +50,14 @@ namespace BasicBuilder.EditorTools
             public Dictionary<PartId, Piece> parts = new Dictionary<PartId, Piece>();
             public readonly Dictionary<PartId, Piece> dragged = new Dictionary<PartId, Piece>(); // parts made again during a drag
             public readonly List<Piece> order = new List<Piece>();
+            public readonly List<Material> materials = new List<Material>(); // this building's, submesh by submesh (the mesh may be shared by buildings with others)
         }
 
         static readonly Dictionary<string, Shared> shared = new Dictionary<string, Shared>();
         static readonly Dictionary<BuildingData, Live> live = new Dictionary<BuildingData, Live>();
         static readonly MeshBuilder all = new MeshBuilder { keepPrimitives = false };
         static readonly List<Material> distinct = new List<Material>();
+        static readonly List<Material> slots = new List<Material>(8);
         static readonly List<SurfaceUv> surfaces = new List<SurfaceUv>();
         static readonly Dictionary<Material, SurfaceUv> uvOf = new Dictionary<Material, SurfaceUv>();
 
@@ -122,18 +123,18 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             string key = Pieces(d.Plan, l);
-            if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh) return;
+            if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh) { Show(mf, mr, same.mesh, l.materials); return; }
             if (!shared.TryGetValue(key, out var s))
             {
                 var mesh = new Mesh { name = "Basic Builder 3 • " + d.name, hideFlags = HideFlags.HideAndDontSave };
                 s = shared[key] = new Shared { mesh = mesh };
-                s.materials = Combine(l.order, mesh).ToArray();
+                Combine(l.order, mesh);
                 s.picking = PickingOf(l.order, mesh);
             }
             s.users++; // before the old one is let go, so a mesh kept is never made again
             Release(l);
             l.key = key;
-            Show(mf, mr, s.mesh, s.materials);
+            Show(mf, mr, s.mesh, l.materials);
         }
 
         /// <summary>The picking data of the building's shared mesh; none while it is dragged or not built.</summary>
@@ -157,7 +158,7 @@ namespace BasicBuilder.EditorTools
                 var w = preview.walls[i];
                 bool remake = kind == PartKind.None || kind == PartKind.Wall && Reaches(preview, d.Plan, index, i);
                 var piece = Dragged(l, w.id, remake, out bool fresh);
-                if (piece.mats == null) piece.mats = PlanGeometry.Materials(w); // a drag moves parts, never changes their materials
+                if (piece.mats == null) { PlanGeometry.Spec(preview, i, slots); piece.mats = slots.ToArray(); } // a drag moves parts, never changes their materials
                 if (fresh) { WallMesher.Build(piece.mb, PlanGeometry.Spec(preview, i)); WallsMeshed++; }
                 piece.kind = PartKind.Wall; piece.index = i;
                 l.order.Add(piece);
@@ -168,7 +169,7 @@ namespace BasicBuilder.EditorTools
                 var f = preview.floors[i];
                 bool remake = kind == PartKind.None || kind == PartKind.Floor && i == index || !moved.IsNone && PlanGeometry.Follows(preview, f, moved);
                 var piece = Dragged(l, f.id, remake, out bool fresh);
-                if (piece.mats == null) piece.mats = PlanGeometry.FloorMaterials(f);
+                if (piece.mats == null) piece.mats = PlanGeometry.FloorMaterials(preview, f);
                 if (fresh) PlanGeometry.MeshFloor(piece.mb, PlanGeometry.Floor(preview, i));
                 piece.kind = PartKind.Floor; piece.index = i;
                 l.order.Add(piece);
@@ -179,7 +180,7 @@ namespace BasicBuilder.EditorTools
                 if (HideRoofs) break;
                 bool remake = kind == PartKind.None || kind == PartKind.Roof && i == index || !moved.IsNone && PlanGeometry.Follows(preview, r, moved);
                 var piece = Dragged(l, r.id, remake, out bool fresh);
-                if (piece.mats == null) piece.mats = PlanGeometry.RoofMaterials(r);
+                if (piece.mats == null) piece.mats = PlanGeometry.RoofMaterials(preview, r);
                 if (fresh) { var spec = PlanGeometry.Roof(preview, i, out float bottom); PlanGeometry.MeshRoof(piece.mb, spec, bottom); }
                 piece.kind = PartKind.Roof; piece.index = i;
                 l.order.Add(piece);
@@ -254,15 +255,16 @@ namespace BasicBuilder.EditorTools
             l.order.Clear();
             for (int i = 0; i < p.walls.Count; i++)
             {
-                var spec = PlanGeometry.Spec(p, i);
-                var mats = PlanGeometry.Materials(p.walls[i]);
+                var spec = PlanGeometry.Spec(p, i, slots);
+                var mats = slots.ToArray();
                 string sig = PlanGeometry.Signature(spec, mats);
                 if (!l.parts.TryGetValue(p.walls[i].id, out var piece) || piece.sig != sig)
                 {
-                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false }, mats = mats };
+                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
                     WallMesher.Build(piece.mb, spec);
                     WallsMeshed++;
                 }
+                piece.mats = mats; // a mesh kept may now have other materials
                 piece.kind = PartKind.Wall; piece.index = i;
                 kept[p.walls[i].id] = piece;
                 l.order.Add(piece);
@@ -271,13 +273,14 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < p.floors.Count; i++)
             {
                 var shape = PlanGeometry.Floor(p, i);
-                var mats = PlanGeometry.FloorMaterials(p.floors[i]);
+                var mats = PlanGeometry.FloorMaterials(p, p.floors[i]);
                 string sig = PlanGeometry.FloorSignature(shape, mats);
                 if (!l.parts.TryGetValue(p.floors[i].id, out var piece) || piece.sig != sig)
                 {
-                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false }, mats = mats };
+                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
                     PlanGeometry.MeshFloor(piece.mb, shape);
                 }
+                piece.mats = mats;
                 piece.kind = PartKind.Floor; piece.index = i;
                 kept[p.floors[i].id] = piece;
                 l.order.Add(piece);
@@ -286,39 +289,33 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < p.roofs.Count && !HideRoofs; i++)
             {
                 var spec = PlanGeometry.Roof(p, i, out float bottom);
-                var mats = PlanGeometry.RoofMaterials(p.roofs[i]);
+                var mats = PlanGeometry.RoofMaterials(p, p.roofs[i]);
                 string sig = PlanGeometry.RoofSignature(spec, bottom, mats);
                 if (!l.parts.TryGetValue(p.roofs[i].id, out var piece) || piece.sig != sig)
                 {
-                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false }, mats = mats };
+                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
                     PlanGeometry.MeshRoof(piece.mb, spec, bottom);
                 }
+                piece.mats = mats;
                 piece.kind = PartKind.Roof; piece.index = i;
                 kept[p.roofs[i].id] = piece;
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
             }
             l.parts = kept;
+            // which of the parts' slots share a material: the submesh layout, the only thing of the materials in the key
+            LayOut(l.order, l.materials);
+            sb.Append('L');
+            foreach (var piece in l.order) { for (int s = 0; s < piece.mb.SubmeshCount; s++) sb.Append(piece.slotOf[s]).Append(','); sb.Append(';'); }
             return Hash128.Compute(sb.ToString()).ToString();
         }
 
         /// <summary>The pieces in one mesh, one submesh per distinct material; returns the materials in submesh order (a list kept for the next call).</summary>
         static List<Material> Combine(List<Piece> pieces, Mesh into, bool dragging = false)
         {
-            distinct.Clear();
+            LayOut(pieces, distinct);
             all.Clear();
-            foreach (var piece in pieces)
-            {
-                if (piece.slotOf.Length < piece.mb.SubmeshCount) piece.slotOf = new int[piece.mb.SubmeshCount];
-                for (int s = 0; s < piece.mb.SubmeshCount; s++)
-                {
-                    var m = piece.mats[s < piece.mats.Length ? s : 0];
-                    int k = distinct.IndexOf(m);
-                    if (k < 0) { k = distinct.Count; distinct.Add(m); }
-                    piece.slotOf[s] = k;
-                }
-                all.Append(piece.mb, piece.slotOf);
-            }
+            foreach (var piece in pieces) all.Append(piece.mb, piece.slotOf);
             surfaces.Clear();
             foreach (var m in distinct)
             {
@@ -329,6 +326,23 @@ namespace BasicBuilder.EditorTools
             }
             all.ToMesh(null, surfaces, false, into); // null: keeps the mesh's name (reading it makes a string)
             return distinct;
+        }
+
+        // each piece's slots onto the building's submeshes, one per distinct material, in the order they come
+        static void LayOut(List<Piece> pieces, List<Material> into)
+        {
+            into.Clear();
+            foreach (var piece in pieces)
+            {
+                if (piece.slotOf.Length < piece.mb.SubmeshCount) piece.slotOf = new int[piece.mb.SubmeshCount];
+                for (int s = 0; s < piece.mb.SubmeshCount; s++)
+                {
+                    var m = piece.mats[s < piece.mats.Length ? s : 0];
+                    int k = into.IndexOf(m);
+                    if (k < 0) { k = into.Count; into.Add(m); }
+                    piece.slotOf[s] = k;
+                }
+            }
         }
 
         // which part each triangle of the combined mesh came from: submesh by submesh, piece by piece, as Combine laid them out

@@ -32,7 +32,14 @@ namespace BasicBuilder.EditorTools
             return r;
         }
 
-        public static WallSpec Spec(BuildingPlan p, int index)
+        public static WallSpec Spec(BuildingPlan p, int index) => Spec(p, index, null);
+
+        /// <summary>
+        /// The wall as 2.43's mesher takes it, and in <paramref name="mats"/> its materials slot by slot, laid out as 2.43 lays
+        /// them out: front, back, edges, reveals, then one per other material of its zones and lower part, then the openings'
+        /// reveals, and a slot of its own for each opening's trim and sill.
+        /// </summary>
+        public static WallSpec Spec(BuildingPlan p, int index, List<Material> mats)
         {
             var w = p.walls[index];
             var level = default(PlanLevel);
@@ -64,6 +71,26 @@ namespace BasicBuilder.EditorTools
                 WallJoins.Join(spec, index, others);
             }
 
+            mats ??= new List<Material>(8);
+            mats.Clear();
+            mats.AddRange(Materials(p, w));
+            int? SlotOf(Material m)
+            {
+                if (m == null) return null;
+                int i = mats.IndexOf(m);
+                if (i < 0) { mats.Add(m); i = mats.Count - 1; }
+                return i;
+            }
+            if (w.zones != null)
+                foreach (var z in w.zones)
+                    if (SlotOf(z.material) is int zs && z.to > z.from)
+                        spec.zones.Add((z.back ? -1 : 1, z.from, z.to, z.height > 0f ? spec.bottom + z.height : float.MaxValue, zs));
+            if (SlotOf(w.wainscotMaterial) is int low)
+                foreach (int side in new[] { 1, -1 })
+                    if (w.wainscotSides == MouldingSides.Both || w.wainscotSides == MouldingSides.Front == side > 0)
+                        spec.zones.Add((side, 0f, float.MaxValue, spec.bottom + w.wainscotHeight, low));
+
+            var theme = p.theme;
             var path = new WallPath(spec.path, spec.closed, spec.startCap, spec.endCap);
             foreach (var o in p.openings)
             {
@@ -71,7 +98,7 @@ namespace BasicBuilder.EditorTools
                 var at = BuildingPlanOps.OpeningPoint(w, o);
                 float s = path.Project(new Vector3(at.x, 0f, at.y), spec.offset, out _);
                 float v0 = spec.bottom + (o.kind == OpeningKind.Door ? 0f : o.bottom);
-                spec.openings.Add(new OpeningSpec
+                var os = new OpeningSpec
                 {
                     s0 = s - o.width * 0.5f,
                     s1 = s + o.width * 0.5f,
@@ -83,16 +110,48 @@ namespace BasicBuilder.EditorTools
                     quarterSegments = 4,
                     nicheDepth = 0.1f,
                     back = o.faceBack,
-                });
+                    trim = o.trim,
+                    trimSides = o.trimSides,
+                    trimWidth = o.trimWidth,
+                    trimDepth = o.trimDepth,
+                    sill = o.sill,
+                    sillDepth = o.sillDepth,
+                    sillOverhang = o.sillOverhang,
+                    sillThickness = o.sillThickness,
+                };
+                os.jambSlot = SlotOf(o.jambMaterial);
+                if (o.trim || o.sill)
+                {
+                    // a trim always has a slot of its own, as in 2.43
+                    mats.Add(Own(o.trimMaterial, theme != null ? theme.trim : null, mats[os.jambSlot ?? WallMesher.SlotJamb]));
+                    os.trimSlot = mats.Count - 1;
+                }
+                spec.openings.Add(os);
             }
             return spec;
         }
 
-        /// <summary>The wall's four slots (front, back, edges, reveals), empty ones as 2.43 fills them.</summary>
-        public static Material[] Materials(PlanWall w)
+        // a part's own material, else its theme's (when there is one), else the one it falls back to: 2.43's ThemeOps.Pick
+        static Material Own(Material own, Material themed, Material fallback) => own != null ? own : themed != null ? themed : fallback;
+
+        /// <summary>
+        /// The wall's four slots (front, back, edges, reveals), empty ones as 2.43 fills them: from the building's theme, else
+        /// the defaults. A closed wall's face that looks out of it takes the theme's outside material, the other its inside one.
+        /// </summary>
+        public static Material[] Materials(BuildingPlan p, PlanWall w)
         {
-            var front = w.frontMaterial != null ? w.frontMaterial : BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial);
-            return new[] { front, w.backMaterial ? w.backMaterial : front, w.edgeMaterial ? w.edgeMaterial : front, w.jambMaterial ? w.jambMaterial : front };
+            var t = p.theme;
+            bool closed = w.closed && w.corners.Count >= 3;
+            float area = closed ? PlanOps.Area(Points(w)) : 0f;
+            Material Face(bool front) => t == null ? null : closed && area > 0f == front ? t.wallOutside : t.wallInside;
+            var front = Own(w.frontMaterial, Face(true), BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial));
+            return new[]
+            {
+                front,
+                Own(w.backMaterial, Face(false), front),
+                Own(w.edgeMaterial, t != null ? t.wallEdge : null, front),
+                Own(w.jambMaterial, t != null ? t.reveal : null, front),
+            };
         }
 
         /// <summary>Everything a wall's mesh is made of, and nothing else: no id, no building, no place in the world.</summary>
@@ -110,20 +169,25 @@ namespace BasicBuilder.EditorTools
             {
                 sb.Append('O'); F(o.s0); F(o.s1); F(o.v0); F(o.v1); F(o.rise); F(o.nicheDepth);
                 sb.Append((int)o.kind).Append((int)o.shape).Append(o.quarterSegments).Append(o.back ? 'b' : 'f');
+                sb.Append(o.jambSlot ?? -1).Append(',').Append(o.trimSlot ?? -1).Append(',');
+                if (o.trim) { sb.Append('T').Append((int)o.trimSides); F(o.trimWidth); F(o.trimDepth); }
+                if (o.sill) { sb.Append('S'); F(o.sillDepth); F(o.sillOverhang); F(o.sillThickness); }
             }
+            foreach (var z in s.zones) { sb.Append('Z').Append(z.side).Append(','); F(z.s0); F(z.s1); F(z.top); sb.Append(z.slot).Append(','); }
             Materials(sb, mats);
             sb.Append(BuilderSystem.GeometryVersionId).Append(Version); // lightmap UVs: in the mesh key, not here
             return sb.ToString();
         }
 
+        // A3.2: what of a part's materials its mesh depends on, and nothing else: how each slot maps its UVs. Which material it
+        // is stays out (the renderer has it), so buildings that differ only in their materials share a mesh; which slots of the
+        // building share one material (its submesh layout) is in the building's mesh key (PlanMeshes).
         static void Materials(StringBuilder sb, Material[] mats)
         {
             void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
             foreach (var m in mats)
             {
                 sb.Append('M');
-                if (m != null && AssetDatabase.TryGetGUIDAndLocalFileIdentifier(m, out string guid, out long local)) sb.Append(guid).Append('/').Append(local);
-                else sb.Append(m != null ? "#" + m.GetInstanceID() : "-");
                 var map = SurfaceUv.For(m);
                 F(map.tileSize.x); F(map.tileSize.y); F(map.rotation); F(map.offset.x); F(map.offset.y);
             }
@@ -251,10 +315,11 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Top, underside, edges; empty ones as 2.43 fills them (an edge with no material of its own takes the top's).</summary>
-        public static Material[] FloorMaterials(PlanFloor f)
+        public static Material[] FloorMaterials(BuildingPlan p, PlanFloor f)
         {
-            var top = f.topMaterial != null ? f.topMaterial : BuilderSystem.DefaultMaterial(BuilderSettings.instance.floorMaterial);
-            return new[] { top, f.bottomMaterial ? f.bottomMaterial : top, f.edgeMaterial ? f.edgeMaterial : top };
+            var t = p.theme;
+            var top = Own(f.topMaterial, t != null ? t.floor : null, BuilderSystem.DefaultMaterial(BuilderSettings.instance.floorMaterial));
+            return new[] { top, Own(f.bottomMaterial, t != null ? t.ceiling : null, top), Own(f.edgeMaterial, t != null ? t.floorEdge : null, top) };
         }
 
         /// <summary>The slab, as 2.43's floor makes it; the holes it could not keep in <paramref name="refused"/>.</summary>
@@ -355,12 +420,17 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Roof, underside, eaves, gables, gutters; empty ones as 2.43 fills them.</summary>
-        public static Material[] RoofMaterials(PlanRoof r)
+        public static Material[] RoofMaterials(BuildingPlan p, PlanRoof r)
         {
-            var roof = r.roofMaterial != null ? r.roofMaterial : BuilderSystem.DefaultMaterial(null);
-            var eaves = r.edgeMaterial != null ? r.edgeMaterial : roof;
-            return new[] { roof, r.undersideMaterial ? r.undersideMaterial : roof, eaves,
-                r.gableMaterial ? r.gableMaterial : BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial), r.gutterMaterial ? r.gutterMaterial : eaves };
+            var t = p.theme;
+            var roof = Own(r.roofMaterial, t != null ? t.roof : null, BuilderSystem.DefaultMaterial(null));
+            var eaves = Own(r.edgeMaterial, t != null ? t.eaves : null, roof);
+            return new[]
+            {
+                roof, Own(r.undersideMaterial, t != null ? t.ceiling : null, roof), eaves,
+                Own(r.gableMaterial, t != null ? t.wallOutside : null, BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial)),
+                Own(r.gutterMaterial, t != null ? t.eaves : null, eaves),
+            };
         }
 
         /// <summary>The roof as 2.43's roof makes it, lifted to where it sits in the building.</summary>

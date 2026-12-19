@@ -26,6 +26,7 @@ namespace BasicBuilder
             p.floors ??= new List<PlanFloor>();
             p.rooms ??= new List<PlanRoom>();
             p.roofs ??= new List<PlanRoof>();
+            foreach (var w in p.walls) if (w != null) w.zones ??= new List<MaterialZone>(); // A3.2: not in older schema 2 plans
             return true;
         }
 
@@ -53,6 +54,8 @@ namespace BasicBuilder
                 if (!levels.Contains(w.level)) Bad("wall " + w.id + " is on no level");
                 if (w.corners.Count < (w.closed ? 3 : 2)) Bad("wall " + w.id + " has too few corners");
                 if (!(w.thickness > 0f) || !(w.height > 0f) || !Finite(w.baseOffset)) Bad("wall " + w.id + " has a bad size");
+                if (!(w.wainscotHeight > 0f) || w.zones == null) Bad("wall " + w.id + " has a bad lower part or zone list");
+                else foreach (var z in w.zones) if (!Finite(z.from) || !Finite(z.to) || !(z.height >= 0f)) Bad("a zone of wall " + w.id + " is not a number");
                 for (int i = 0; i < w.corners.Count; i++)
                 {
                     var c = w.corners[i];
@@ -67,6 +70,7 @@ namespace BasicBuilder
                 Id(o.id, "opening");
                 if (!edges.TryGetValue(o.edge, out var wall) || wall != o.wall) Bad("opening " + o.id + " is on no edge of its wall");
                 if (!Finite(o.along) || !(o.width > 0f) || !(o.height > 0f) || !(o.bottom >= 0f)) Bad("opening " + o.id + " has a bad size");
+                if (!(o.trimWidth >= 0f) || !(o.trimDepth >= 0f) || !(o.sillDepth >= 0f) || !(o.sillOverhang >= 0f) || !(o.sillThickness >= 0f)) Bad("opening " + o.id + " has a bad trim or sill");
             }
             if (p.floors == null || p.rooms == null || p.roofs == null) { Bad("the floor, room or roof list is missing"); return false; }
             var rooms = new HashSet<PartId>();
@@ -183,7 +187,12 @@ namespace BasicBuilder
         {
             var w = Wall(p, wall);
             if (w == null || EdgeStart(w, edge) < 0) return PartId.None;
-            var o = new PlanOpening { id = PartId.New(), wall = wall, edge = edge, along = along, width = width, height = height, bottom = kind == OpeningKind.Door ? 0f : bottom, kind = kind };
+            var o = new PlanOpening
+            {
+                id = PartId.New(), wall = wall, edge = edge, along = along, width = width, height = height, bottom = kind == OpeningKind.Door ? 0f : bottom, kind = kind,
+                // 2.43's trim and sill sizes, ready for when they are turned on
+                trimWidth = 0.08f, trimDepth = 0.03f, sillDepth = 0.03f, sillOverhang = 0.04f, sillThickness = 0.05f,
+            };
             p.openings.Add(o);
             return o.id;
         }

@@ -25,6 +25,8 @@ namespace BasicBuilder
         public List<PlanRoom> rooms = new List<PlanRoom>();
         /// <summary>Roofs (schema 2).</summary>
         public List<PlanRoof> roofs = new List<PlanRoof>();
+        /// <summary>The building's materials: every part takes its material from here wherever it has none of its own (A3.2).</summary>
+        public BuildingTheme theme;
     }
 
     /// <summary>
@@ -157,6 +159,12 @@ namespace BasicBuilder
         public float baseOffset;
         public WallAlignment alignment;
         public Material frontMaterial, backMaterial, edgeMaterial, jambMaterial;
+        /// <summary>The lower part of the wall (tiles, panelling, a stone base) on the faces <see cref="wainscotSides"/>; none when empty.</summary>
+        public Material wainscotMaterial;
+        [Min(0.05f)] public float wainscotHeight = 1f;
+        public MouldingSides wainscotSides = MouldingSides.Both;
+        /// <summary>Other materials on parts of a face, in metres along the wall from its start (later ones win).</summary>
+        public List<MaterialZone> zones = new List<MaterialZone>();
 
         public int EdgeCount => closed ? corners.Count : Mathf.Max(0, corners.Count - 1);
     }
@@ -179,5 +187,13 @@ namespace BasicBuilder
         public OpeningShape shape;
         [Min(0f)] public float archRise;
         public bool faceBack;
+        /// <summary>The hole's inner faces; empty: the wall's (A3.2).</summary>
+        public Material jambMaterial;
+        /// <summary>A frame round the hole on the wall's faces <see cref="trimSides"/>, and a sill under a window (as 2.43's opening).</summary>
+        public bool trim, sill;
+        public TrimSides trimSides;
+        public float trimWidth, trimDepth, sillDepth, sillOverhang, sillThickness;
+        /// <summary>The trim's and sill's material; empty: the reveal's.</summary>
+        public Material trimMaterial;
     }
 }

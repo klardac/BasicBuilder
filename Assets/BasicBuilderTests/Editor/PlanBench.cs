@@ -181,7 +181,7 @@ namespace BasicBuilder.Tests
                 ("calibration: new byte[10000]", () => keep = new byte[10000]),
                 ("PlanDrag.Move (fit checks, no mesh)", () => drag.Move(Next(), false)),
                 ("PlanGeometry.Spec (dragged wall)", () => PlanGeometry.Spec(drag.preview, 1)),
-                ("PlanGeometry.Materials (dragged wall)", () => PlanGeometry.Materials(drag.preview.walls[1])),
+                ("PlanGeometry.Materials (dragged wall)", () => PlanGeometry.Materials(drag.preview, drag.preview.walls[1])),
                 ("WallMesher.Build (dragged wall)", () => { mb.Clear(); WallMesher.Build(mb, spec); }),
                 ("PlanDrag.Show (walls reached, combine, upload)", () => drag.Show()),
                 ("warm move: Move + Show", () => { if (drag.Move(Next(), false)) drag.Show(); }),
@@ -371,6 +371,106 @@ namespace BasicBuilder.Tests
             }
             sb.Append("\n3.0 alpha has no colliders yet (A4). 2.43.1's drag row is a lower bound: it leaves out its Scene View handles and Undo recording.\n");
 
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Out)));
+            File.WriteAllText(Out, sb.ToString());
+            Debug.Log(sb.ToString());
+        }
+
+        // FullHouse() with a trim round every window and door and a sill under every window, in the given theme
+        static BuildingPlan DressedHouse(BuildingTheme theme)
+        {
+            var p = FullHouse();
+            p.theme = theme;
+            for (int i = 0; i < p.openings.Count; i++)
+            {
+                var o = p.openings[i];
+                o.trim = true; o.trimSides = TrimSides.Both; o.sill = o.kind == OpeningKind.Window;
+                p.openings[i] = o;
+            }
+            return p;
+        }
+
+        [Test]
+        public void MeasureA32()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var made = new List<Object>();
+            Material Mat(string name, Texture tex = null)
+            {
+                var m = new Material(BuilderSystem.DefaultMaterial(null)) { name = name };
+                if (tex != null) m.mainTexture = tex;
+                made.Add(m);
+                return m;
+            }
+            BuildingTheme Theme(string name, Texture tex = null)
+            {
+                var t = ScriptableObject.CreateInstance<BuildingTheme>();
+                made.Add(t);
+                t.wallOutside = Mat(name + " outside", tex); t.wallInside = Mat(name + " inside"); t.wallEdge = Mat(name + " edge");
+                t.reveal = Mat(name + " reveal"); t.trim = Mat(name + " trim");
+                t.floor = Mat(name + " floor"); t.floorEdge = Mat(name + " floor edge"); t.ceiling = Mat(name + " ceiling");
+                t.roof = Mat(name + " roof"); t.eaves = Mat(name + " eaves");
+                return t;
+            }
+
+            var sb = new StringBuilder("# 3.0 alpha A3.2: mesh sharing with themes and materials (CPU, editor batch mode)\n\n");
+            sb.Append($"Unity {Application.unityVersion}, {SystemInfo.processorType}. Each house: the A3.1 house (a 10 x 6 closed wall with 4 windows and a door, a partition with a door, a floor with a hole, a gable roof with gutters, downpipes and ridge tiles), with a trim round every opening (both faces) and a sill under every window, and a theme of 10 materials. Materials are copies of the default material, so they map UVs the same way, unless the row says they have a texture of another size.\n\n");
+            sb.Append("A3.1's rule put each material's identity in the mesh key: its mesh count is the number of different material sets. A3.2 keeps only what changes the mesh in the key: how each slot maps its UVs and which slots share a material (the submesh layout).\n\n");
+            sb.Append("| 100 houses | build all (ms) | renderers | meshes (A3.2) | meshes by A3.1's rule | mesh memory (KB) | materials in use |\n|---|---|---|---|---|---|---|\n");
+
+            var tex512 = new Texture2D(512, 256); made.Add(tex512);
+            var theme4 = Enumerable.Range(0, 4).Select(i => Theme("Theme " + i)).ToArray();
+            var theme100 = Enumerable.Range(0, 100).Select(i => Theme("Own " + i)).ToArray();
+            var uvTheme = Theme("Other UV", tex512);
+            var mine = Mat("Own front");
+            var cases = new (string what, System.Func<int, BuildingTheme> theme, System.Action<int, BuildingPlan> more)[]
+            {
+                ("one theme for all", i => theme4[0], null),
+                ("4 themes", i => theme4[i % 4], null),
+                ("100 themes (one each)", i => theme100[i], null),
+                ("100 themes, every 10th with its own front wall material", i => theme100[i], (i, p) => { if (i % 10 == 0) p.walls[0].frontMaterial = mine; }),
+                ("4 themes, every 10th with an outside material of another texture size", i => i % 10 == 0 ? uvTheme : theme4[i % 4], null),
+            };
+            foreach (var (what, theme, more) in cases)
+            {
+                var all = new List<BuildingData>();
+                var sw = Stopwatch.StartNew();
+                for (int i = 0; i < 100; i++)
+                {
+                    var d = new GameObject("House " + i).AddComponent<BuildingData>();
+                    d.transform.position = new Vector3(i % 10 * 15f, 0, i / 10 * 12f);
+                    var p = DressedHouse(theme(i));
+                    more?.Invoke(i, p);
+                    d.SetPlan(p);
+                    PlanMeshes.Build(d);
+                    all.Add(d);
+                }
+                double ms = sw.Elapsed.TotalMilliseconds;
+                var fs = all.Select(d => d.GetComponent<MeshFilter>()).ToList();
+                var sets = all.Select(d => string.Join(",", d.GetComponent<MeshRenderer>().sharedMaterials.Select(m => m.GetInstanceID()))).Distinct().Count();
+                int mats = all.SelectMany(d => d.GetComponent<MeshRenderer>().sharedMaterials).Distinct().Count();
+                sb.Append($"| {what} | {Ms(ms)} | {all.Count} | {fs.Select(f => f.sharedMesh).Distinct().Count()} | {sets} | {MeshBytes(fs) / 1024} | {mats} |\n");
+                foreach (var d in all) Object.DestroyImmediate(d.gameObject);
+            }
+
+            // changing the theme of a house that shares its mesh: does it make a mesh?
+            {
+                var a = new GameObject("A").AddComponent<BuildingData>(); a.SetPlan(DressedHouse(theme4[0])); PlanMeshes.Build(a);
+                var b = new GameObject("B").AddComponent<BuildingData>(); b.SetPlan(DressedHouse(theme4[0])); PlanMeshes.Build(b);
+                var times = new List<double>();
+                for (int i = 0; i < 40; i++)
+                {
+                    a.Plan.theme = theme4[(i + 1) % 4];
+                    var sw = Stopwatch.StartNew();
+                    PlanMeshes.Build(a);
+                    if (i >= 10) times.Add(sw.Elapsed.TotalMilliseconds);
+                }
+                bool same = a.GetComponent<MeshFilter>().sharedMesh == b.GetComponent<MeshFilter>().sharedMesh;
+                sb.Append($"\nAnother theme on one of two houses sharing a mesh: they still share it: {(same ? "yes" : "no")}; the build takes median {Ms(times.OrderBy(v => v).ElementAt(times.Count / 2))} ms, P95 {Ms(Pct(times, 0.95))} ms (n {times.Count}, every part kept, only the renderer's materials set).\n");
+                Object.DestroyImmediate(a.gameObject); Object.DestroyImmediate(b.gameObject);
+            }
+
+            foreach (var o in made) Object.DestroyImmediate(o);
             Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Out)));
             File.WriteAllText(Out, sb.ToString());
             Debug.Log(sb.ToString());
