@@ -81,6 +81,62 @@ namespace BasicBuilder.Tests
             }, d.GetComponent<MeshFilter>().sharedMesh, d.GetComponent<MeshRenderer>().sharedMaterials);
         }
 
+        // A3.1d: the roof's details, as 2.43.1 builds them
+        [TestCase(RoofType.Gable, true, true, true, false, 0f)]
+        [TestCase(RoofType.Hip, true, true, true, true, 0f)]
+        [TestCase(RoofType.Shed, true, false, false, true, 0f)]
+        [TestCase(RoofType.Flat, false, false, false, false, 0.6f)]
+        public void ARoofsDetails_AreTheSameAs243(RoofType type, bool gutters, bool downpipes, bool ridgeTiles, bool ceiling, float parapet)
+        {
+            var b = Keep(LevelOps.CreateBuilding("Old", Vector3.zero));
+            b.foundationDepth = 0f;
+            var level = b.GetLevels()[0];
+            var w = PartOps.CreateWall(System.Array.ConvertAll(Box, q => new PlanPoint(q.x, q.y)), true, level.transform, 0.2f);
+            BuilderSystem.Refresh(w, true);
+            var r = RoofOps.OnWall(w);
+            r.type = type; r.gutters = gutters; r.downpipes = downpipes; r.ridgeTiles = ridgeTiles; r.ceiling = ceiling; r.parapet = parapet;
+            BuilderSystem.Refresh(r, true);
+
+            var d = Keep(new GameObject("Plan").AddComponent<BuildingData>());
+            d.SetPlan(BuildingPlanOps.New());
+            Assert.IsTrue(PlanEdits.Edit(d, "House", p =>
+            {
+                var id = BuildingPlanOps.AddRoofOn(p, BuildingPlanOps.AddWall(p, p.levels[0].id, Box, true), type);
+                var x = BuildingPlanOps.Roof(p, id);
+                x.gutters = gutters; x.downpipes = downpipes; x.ridgeTiles = ridgeTiles; x.ceiling = ceiling; x.parapet = parapet;
+                return true;
+            }));
+            PlanMeshes.Build(d);
+            PlanMeshTests.SameGeometry(new[]
+            {
+                (w.GetComponent<MeshFilter>().sharedMesh, w.transform.localToWorldMatrix, w.GetComponent<MeshRenderer>().sharedMaterials),
+                (r.GetComponent<MeshFilter>().sharedMesh, r.transform.localToWorldMatrix, r.GetComponent<MeshRenderer>().sharedMaterials),
+            }, d.GetComponent<MeshFilter>().sharedMesh, d.GetComponent<MeshRenderer>().sharedMaterials);
+        }
+
+        [Test]
+        public void RoofDetails_FollowTheWall_InOneUndo_AndSurviveSaving()
+        {
+            var d = House();
+            Assert.IsTrue(PlanEdits.Edit(d, "Details", p => { var r = p.roofs[0]; r.gutters = true; r.downpipes = true; r.ridgeTiles = true; return true; }));
+            PlanMeshes.Build(d);
+            Undo.ClearAll();
+            string before = Json(d);
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(6, 1, 2) });
+            Assert.IsTrue(drag.Move(new Vector2(1f, 0f), true));
+            drag.Show();
+            var shown = Rounded(d.GetComponent<MeshFilter>().sharedMesh.vertices);
+            Assert.IsTrue(drag.Commit());
+            CollectionAssert.AreEquivalent(Rounded(MeshOf(d).vertices), shown, "the gutters and ridge moved with the drag as a full build makes them");
+            Undo.PerformUndo();
+            Assert.AreEqual(before, Json(d));
+
+            var back = Keep(new GameObject("Back").AddComponent<BuildingData>());
+            back.SetPlan(JsonUtility.FromJson<BuildingPlan>(before));
+            Assert.IsTrue(back.Usable);
+            Assert.AreEqual(before, Json(back), "every roof detail and id kept");
+        }
+
         [Test]
         public void WallFloorAndRoof_MoveTogether_InOneUndo_AndTheDragEqualsAFullBuild()
         {

@@ -118,7 +118,7 @@ namespace BasicBuilder
                 if (r == null) { Bad("a roof is missing"); continue; }
                 Id(r.id, "roof");
                 if (!levels.Contains(r.level)) Bad("roof " + r.id + " is on no level");
-                if (!(r.thickness > 0f) || !(r.pitch >= 5f && r.pitch <= 70f) || !(r.overhang >= 0f) || !(r.gableThickness > 0f) || !Finite(r.raise)) Bad("roof " + r.id + " has a bad size");
+                if (!(r.thickness > 0f) || !(r.pitch >= 5f && r.pitch <= 70f) || !(r.overhang >= 0f) || !(r.gableThickness > 0f) || !Finite(r.raise) || !(r.parapet >= 0f && r.parapet < 100f)) Bad("roof " + r.id + " has a bad size");
                 switch (r.source)
                 {
                     case OutlineSource.Independent: Loop(r.corners, "roof", r.id, true); break;

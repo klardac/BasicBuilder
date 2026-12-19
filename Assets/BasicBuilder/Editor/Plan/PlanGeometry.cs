@@ -337,6 +337,11 @@ namespace BasicBuilder.EditorTools
                 gableThickness = RoofGableThickness(p, r),
                 turn = r.turn,
                 fillGables = r.fillGables,
+                ceiling = r.ceiling,
+                gutters = r.gutters,
+                downpipes = r.downpipes,
+                ridgeTiles = r.ridgeTiles,
+                parapet = r.parapet,
                 ground = -bottom, // the building's origin, under the roof
             };
         }
@@ -355,7 +360,7 @@ namespace BasicBuilder.EditorTools
             var roof = r.roofMaterial != null ? r.roofMaterial : BuilderSystem.DefaultMaterial(null);
             var eaves = r.edgeMaterial != null ? r.edgeMaterial : roof;
             return new[] { roof, r.undersideMaterial ? r.undersideMaterial : roof, eaves,
-                r.gableMaterial ? r.gableMaterial : BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial), eaves };
+                r.gableMaterial ? r.gableMaterial : BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial), r.gutterMaterial ? r.gutterMaterial : eaves };
         }
 
         /// <summary>The roof as 2.43's roof makes it, lifted to where it sits in the building.</summary>

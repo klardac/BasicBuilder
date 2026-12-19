@@ -415,6 +415,13 @@ namespace BasicBuilder.EditorTools
                         var to = type;
                         menu.AddItem(new GUIContent("Type/" + type), r.type == type, () => SetRoofType(d, rid, to));
                     }
+                    void Detail(string name, bool on, System.Action<PlanRoof> set) =>
+                        menu.AddItem(new GUIContent("Details/" + name), on, () => { PlanEdits.Edit(d, name, q => { var x = BuildingPlanOps.Roof(q, rid); if (x == null) return false; set(x); return true; }); PlanMeshes.Build(d); });
+                    Detail("Gutters", r.gutters, x => x.gutters = !x.gutters);
+                    Detail("Downpipes", r.downpipes, x => x.downpipes = !x.downpipes);
+                    Detail("Ridge Tiles", r.ridgeTiles, x => x.ridgeTiles = !x.ridgeTiles);
+                    Detail("Ceiling", r.ceiling, x => x.ceiling = !x.ceiling);
+                    Detail("Parapet", r.parapet > 0f, x => x.parapet = x.parapet > 0f ? 0f : 0.6f);
                     if (r.source != OutlineSource.Independent) menu.AddItem(new GUIContent("Unlink Roof"), false, () => UnlinkRoof(d, rid));
                     menu.AddItem(new GUIContent("Delete Roof"), false, () => { if (PlanEdits.Edit(d, "Delete Roof", q => BuildingPlanOps.RemoveRoof(q, rid))) ClearSelection(); PlanMeshes.Build(d); });
                 }

@@ -51,7 +51,13 @@ namespace BasicBuilder
         /// <summary>The gable walls' thickness, for an independent roof (one that follows takes its walls').</summary>
         [Min(0.02f)] public float gableThickness = 0.2f;
         public float raise;
-        public Material roofMaterial, undersideMaterial, edgeMaterial, gableMaterial;
+        /// <summary>A flat ceiling on the walls, under the slopes.</summary>
+        public bool ceiling;
+        /// <summary>Gutters along the eaves, downpipes from them to the building's ground, tiles along the ridges.</summary>
+        public bool gutters, downpipes = true, ridgeTiles;
+        /// <summary>Height of the wall round a flat roof (0: none).</summary>
+        [Min(0f)] public float parapet;
+        public Material roofMaterial, undersideMaterial, edgeMaterial, gableMaterial, gutterMaterial;
     }
 
     /// <summary>
