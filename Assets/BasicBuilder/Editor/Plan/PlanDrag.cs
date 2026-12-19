@@ -67,7 +67,7 @@ namespace BasicBuilder.EditorTools
                 axis = target.kind == DragKind.Edge ? new Vector2(u.y, -u.x) : u;
             }
             for (int i = 0; i < preview.floors.Count; i++)
-                if (preview.floors[i].source == OutlineSource.FollowWall && preview.floors[i].follow == w.id) followers.Add(i);
+                if (PlanGeometry.Follows(preview, preview.floors[i], w.id)) followers.Add(i);
             // a plan that came in broken (an older scene) is not held to the rules it already breaks
             startFits = BuildingPlanOps.Fits(preview, target.wall, wallHeight) && FollowersFit();
         }

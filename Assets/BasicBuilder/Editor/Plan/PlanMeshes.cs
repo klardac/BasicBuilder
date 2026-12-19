@@ -156,7 +156,7 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < preview.floors.Count; i++)
             {
                 var f = preview.floors[i];
-                bool remake = kind == PartKind.None || kind == PartKind.Floor && i == index || !moved.IsNone && f.source == OutlineSource.FollowWall && f.follow == moved;
+                bool remake = kind == PartKind.None || kind == PartKind.Floor && i == index || !moved.IsNone && PlanGeometry.Follows(preview, f, moved);
                 var piece = Dragged(l, f.id, remake, out bool fresh);
                 if (piece.mats == null) piece.mats = PlanGeometry.FloorMaterials(f);
                 if (fresh) PlanGeometry.MeshFloor(piece.mb, PlanGeometry.Floor(preview, i));

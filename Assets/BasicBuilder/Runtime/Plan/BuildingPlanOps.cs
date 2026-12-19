@@ -22,7 +22,9 @@ namespace BasicBuilder
         {
             if (p == null || p.schema < 1 || p.schema > BuildingPlan.Current) return false;
             // one step per version, oldest first; each keeps every id
-            if (p.schema == 1) { p.floors ??= new List<PlanFloor>(); p.schema = 2; } // 2: floors (the list was not there)
+            if (p.schema == 1) { p.floors ??= new List<PlanFloor>(); p.schema = 2; } // 2: floors and rooms (the lists were not there)
+            p.floors ??= new List<PlanFloor>();
+            p.rooms ??= new List<PlanRoom>();
             return true;
         }
 
@@ -65,7 +67,17 @@ namespace BasicBuilder
                 if (!edges.TryGetValue(o.edge, out var wall) || wall != o.wall) Bad("opening " + o.id + " is on no edge of its wall");
                 if (!Finite(o.along) || !(o.width > 0f) || !(o.height > 0f) || !(o.bottom >= 0f)) Bad("opening " + o.id + " has a bad size");
             }
-            if (p.floors == null) { Bad("the floor list is missing"); return false; }
+            if (p.floors == null || p.rooms == null) { Bad("the floor or room list is missing"); return false; }
+            var rooms = new HashSet<PartId>();
+            foreach (var r in p.rooms)
+            {
+                if (r == null || r.sides == null) { Bad("a room is missing"); continue; }
+                Id(r.id, "room");
+                rooms.Add(r.id);
+                if (!levels.Contains(r.level)) Bad("room " + r.id + " is on no level");
+                if (r.sides.Count < 3) Bad("room " + r.id + " has too few sides");
+                foreach (var s in r.sides) if (!edges.TryGetValue(s.edge, out var sw) || sw != s.wall) Bad("a side of room " + r.id + " is on no edge of its wall");
+            }
             void Loop(List<PlanCorner> cs, string what, PartId owner, bool needed)
             {
                 if (cs == null) { Bad(what + " " + owner + " has no corner list"); return; }
@@ -89,6 +101,10 @@ namespace BasicBuilder
                     case OutlineSource.FollowWall:
                         var w = Wall(p, f.follow);
                         if (w == null || !w.closed || w.corners.Count < 3) Bad("floor " + f.id + " follows no closed wall");
+                        Loop(f.corners, "floor", f.id, false);
+                        break;
+                    case OutlineSource.FollowRoom:
+                        if (!rooms.Contains(f.follow)) Bad("floor " + f.id + " follows no room");
                         Loop(f.corners, "floor", f.id, false);
                         break;
                     default: Bad("floor " + f.id + " follows a kind of part this version does not have"); break;
@@ -213,6 +229,62 @@ namespace BasicBuilder
             return true;
         }
 
+        // ------------------------------------------------------------------ rooms
+
+        public static PlanRoom Room(BuildingPlan p, PartId id) => p.rooms.Find(r => r.id == id);
+
+        /// <summary>A room round the given wall faces (in order round it).</summary>
+        public static PartId AddRoom(BuildingPlan p, PartId level, IList<RoomSide> sides, string name = "Room")
+        {
+            if (sides == null || sides.Count < 3 || p.levels.FindIndex(l => l.id == level) < 0) return PartId.None;
+            foreach (var s in sides) { var w = Wall(p, s.wall); if (w == null || EdgeStart(w, s.edge) < 0) return PartId.None; }
+            var r = new PlanRoom { id = PartId.New(), level = level, name = name, sides = new List<RoomSide>(sides) };
+            p.rooms.Add(r);
+            return r.id;
+        }
+
+        /// <summary>A room inside a closed wall: every edge, on the inside.</summary>
+        public static PartId AddRoomIn(BuildingPlan p, PartId wall, string name = "Room")
+        {
+            var w = Wall(p, wall);
+            if (w == null || !w.closed || w.corners.Count < 3) return PartId.None;
+            float area = 0f;
+            for (int i = 0; i < w.corners.Count; i++) { Vector2 a = w.corners[i].position, b = Pos(w, i + 1); area += a.x * b.y - b.x * a.y; }
+            var sides = new List<RoomSide>(w.corners.Count);
+            foreach (var c in w.corners) sides.Add(new RoomSide { wall = wall, edge = c.edge, left = area > 0f }); // anticlockwise: inside is on the left
+            return AddRoom(p, w.level, sides, name);
+        }
+
+        /// <summary>
+        /// The room box of 2.43 as a tool: a closed wall whose inner faces are <paramref name="width"/> x <paramref name="depth"/>
+        /// round <paramref name="centre"/>, and a room inside it. The wall is an ordinary wall afterwards, edited freely.
+        /// </summary>
+        public static PartId CreateRoom(BuildingPlan p, PartId level, Vector2 centre, float width, float depth, float thickness = 0.2f, string name = "Room")
+        {
+            if (!(width > 0f) || !(depth > 0f) || !(thickness > 0f)) return PartId.None;
+            float x = width * 0.5f + thickness * 0.5f, z = depth * 0.5f + thickness * 0.5f;
+            var wall = AddWall(p, level, new[] { centre + new Vector2(-x, -z), centre + new Vector2(x, -z), centre + new Vector2(x, z), centre + new Vector2(-x, z) }, true, thickness);
+            return wall.IsNone ? PartId.None : AddRoomIn(p, wall, name);
+        }
+
+        public static bool RemoveRoom(BuildingPlan p, PartId id) => p.rooms.RemoveAll(r => r.id == id) > 0;
+
+        /// <summary>The rooms with a side on a wall.</summary>
+        public static void RoomsUsing(BuildingPlan p, PartId wall, List<PartId> into)
+        {
+            foreach (var r in p.rooms) if (r.sides.Exists(s => s.wall == wall)) into.Add(r.id);
+        }
+
+        /// <summary>A floor following a room's boundary.</summary>
+        public static PartId AddFloorIn(BuildingPlan p, PartId room)
+        {
+            var r = Room(p, room);
+            if (r == null) return PartId.None;
+            var f = new PlanFloor { id = PartId.New(), level = r.level, source = OutlineSource.FollowRoom, follow = room };
+            p.floors.Add(f);
+            return f.id;
+        }
+
         /// <summary>The floors that follow a part (a wall, a room).</summary>
         public static void Followers(BuildingPlan p, PartId part, List<PartId> into)
         {
@@ -326,7 +398,7 @@ namespace BasicBuilder
             if (!w.closed && (k == 0 || k == n - 1))
             {
                 var gone = k == 0 ? w.corners[0].edge : w.corners[n - 2].edge;
-                if (p.openings.Exists(o => o.edge == gone)) return false;
+                if (p.openings.Exists(o => o.edge == gone) || p.rooms.Exists(r => r.sides.Exists(s => s.edge == gone))) return false;
                 w.corners.RemoveAt(k);
                 if (k == n - 1) { var last = w.corners[n - 2]; last.edge = PartId.None; w.corners[n - 2] = last; }
                 return true;
@@ -345,6 +417,17 @@ namespace BasicBuilder
                 Vector2 at = l > 1e-6f ? from + (to - from) * (o.along / l) : from;
                 o.edge = keep; o.along = Mathf.Clamp(Vector2.Dot(at - a, dir), 0f, len);
                 p.openings[q] = o;
+            }
+            foreach (var r in p.rooms)
+            {
+                // a room on both edges keeps one side on the merged edge; on the dropped one only, it moves to the merged one
+                bool onKeep = r.sides.Exists(s => s.edge == keep);
+                for (int s = r.sides.Count - 1; s >= 0; s--)
+                {
+                    if (r.sides[s].edge != drop) continue;
+                    if (onKeep) r.sides.RemoveAt(s);
+                    else { var side = r.sides[s]; side.edge = keep; r.sides[s] = side; }
+                }
             }
             w.corners.RemoveAt(k);
             return true;
@@ -383,6 +466,9 @@ namespace BasicBuilder
                 o.along = lengths[o.edge] - o.along; o.faceBack = !o.faceBack;
                 p.openings[q] = o;
             }
+            foreach (var r in p.rooms)
+                for (int s = 0; s < r.sides.Count; s++)
+                    if (r.sides[s].wall == wall) { var side = r.sides[s]; side.left = !side.left; r.sides[s] = side; }
             return true;
         }
     }

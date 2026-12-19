@@ -64,6 +64,12 @@ namespace BasicBuilder.EditorTools
             BuildingPlanOps.AddOpening(p, outer, w.corners[2].edge, 5f, 1.6f, 1.4f, 0.9f);
             var part = BuildingPlanOps.AddWall(p, p.levels[0].id, new[] { new Vector2(0.8f, -3), new Vector2(0.8f, 3) }, false, 0.12f);
             BuildingPlanOps.AddOpening(p, part, BuildingPlanOps.Wall(p, part).corners[0].edge, 3f, 0.9f, 2.1f, 0f, OpeningKind.Door);
+            // two rooms sharing the partition, one on each side of it
+            var ow = BuildingPlanOps.Wall(p, outer);
+            var pe = BuildingPlanOps.Wall(p, part).corners[0].edge;
+            RoomSide O(int e) => new RoomSide { wall = outer, edge = ow.corners[e].edge, left = true };
+            BuildingPlanOps.AddRoom(p, p.levels[0].id, new[] { O(0), new RoomSide { wall = part, edge = pe, left = true }, O(2), O(3) }, "West room");
+            BuildingPlanOps.AddRoom(p, p.levels[0].id, new[] { O(0), O(1), O(2), new RoomSide { wall = part, edge = pe, left = false } }, "East room");
             var floor = BuildingPlanOps.AddFloorUnder(p, outer);
             BuildingPlanOps.AddHole(p, floor, new[] { new Vector2(2.4f, 0.4f), new Vector2(3.6f, 0.4f), new Vector2(3.6f, 2.4f), new Vector2(2.4f, 2.4f) });
             d.Changed();
@@ -413,11 +419,14 @@ namespace BasicBuilder.EditorTools
                     var followers = new List<PartId>();
                     BuildingPlanOps.Followers(p, wid, followers);
                     if (w.closed && followers.Count == 0) menu.AddItem(new GUIContent("Add Floor"), false, () => AddFloorUnder(d, wid));
+                    if (w.closed) menu.AddItem(new GUIContent("Add Room Inside"), false, () => AddRoomIn(d, wid));
                     menu.AddItem(new GUIContent("Delete Wall"), false, () =>
                     {
-                        bool unlink = followers.Count > 0 && EditorUtility.DisplayDialog("Delete wall",
-                            $"{followers.Count} floor(s) follow this wall. Unlink them (they keep their shape) and delete the wall?", "Unlink and delete", "Cancel");
-                        if (followers.Count == 0 || unlink) { if (DeleteWall(d, wid, unlink)) ClearSelection(); }
+                        int linked = Linked(d.Plan, wid, null, null);
+                        bool unlink = linked > 0 && EditorUtility.DisplayDialog("Delete wall",
+                            $"{linked} floor(s) or room(s) depend on this wall. Unlink the floors (they keep their shape), drop the rooms on it, and delete the wall?",
+                            "Unlink and delete", "Cancel");
+                        if (linked == 0 || unlink) { if (DeleteWall(d, wid, unlink)) ClearSelection(); }
                     });
                 }
                 menu.ShowAsContext();
@@ -546,16 +555,53 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         internal static bool DeleteWall(BuildingData d, PartId wall, bool unlinkFollowers)
         {
-            var followers = new List<PartId>();
-            BuildingPlanOps.Followers(d.Plan, wall, followers);
-            if (followers.Count > 0 && !unlinkFollowers) return false;
+            var floors = new List<PartId>();
+            var rooms = new List<PartId>();
+            if (Linked(d.Plan, wall, floors, rooms) > 0 && !unlinkFollowers) return false;
             bool ok = PlanEdits.Edit(d, "Delete Wall", p =>
             {
-                foreach (var f in followers) if (!Unlink(p, f)) return false;
+                foreach (var f in floors) if (!Unlink(p, f)) return false;
+                foreach (var r in rooms) BuildingPlanOps.RemoveRoom(p, r);
                 return BuildingPlanOps.RemoveWall(p, wall);
             });
             PlanMeshes.Build(d);
             return ok;
+        }
+
+        // the floors whose outline comes from a wall (following it, or a room on it) and the rooms on it; their count
+        static int Linked(BuildingPlan p, PartId wall, List<PartId> floors, List<PartId> rooms)
+        {
+            floors ??= new List<PartId>();
+            rooms ??= new List<PartId>();
+            BuildingPlanOps.RoomsUsing(p, wall, rooms);
+            foreach (var f in p.floors) if (PlanGeometry.Follows(p, f, wall)) floors.Add(f.id);
+            return floors.Count + rooms.Count;
+        }
+
+        /// <summary>A room on the inside of a closed wall, with a floor following it.</summary>
+        internal static PartId AddRoomIn(BuildingData d, PartId wall)
+        {
+            PartId id = default;
+            PlanEdits.Edit(d, "Add Room", p => !(id = BuildingPlanOps.AddRoomIn(p, wall)).IsNone && !BuildingPlanOps.AddFloorIn(p, id).IsNone);
+            PlanMeshes.Build(d);
+            return id;
+        }
+
+        [MenuItem(Menu + "Create room")]
+        internal static BuildingData CreateRoomBox()
+        {
+            var go = new GameObject("Basic Builder 3 • Room");
+            var view = SceneView.lastActiveSceneView;
+            if (view != null) go.transform.position = view.pivot;
+            StageUtility.PlaceGameObjectInCurrentStage(go);
+            var d = go.AddComponent<BuildingData>();
+            var p = d.Plan;
+            var room = BuildingPlanOps.CreateRoom(p, p.levels[0].id, Vector2.zero, 4f, 3f);
+            BuildingPlanOps.AddFloorIn(p, room);
+            d.Changed();
+            PlanMeshes.Build(d);
+            Undo.RegisterCreatedObjectUndo(go, "Create Basic Builder 3 Room");
+            return d;
         }
 
         // ------------------------------------------------------------------ drawing

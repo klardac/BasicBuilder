@@ -21,6 +21,30 @@ namespace BasicBuilder
         public List<PlanOpening> openings = new List<PlanOpening>();
         /// <summary>Slabs (schema 2).</summary>
         public List<PlanFloor> floors = new List<PlanFloor>();
+        /// <summary>Rooms: named groups of wall faces, with no geometry of their own (schema 2).</summary>
+        public List<PlanRoom> rooms = new List<PlanRoom>();
+    }
+
+    /// <summary>
+    /// A room: the wall faces round it, in order, each an edge of a wall and the side of it the room is on. Two rooms can
+    /// share a wall, one on each side; when it moves, both change. A floor or roof can follow a room's boundary.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanRoom
+    {
+        public PartId id;
+        public PartId level;
+        public string name = "Room";
+        public List<RoomSide> sides = new List<RoomSide>();
+    }
+
+    /// <summary>One side of a room: a wall's edge, and whether the room is on its left (looking from the edge's start to its end).</summary>
+    [Serializable]
+    public struct RoomSide
+    {
+        public PartId wall;
+        public PartId edge;
+        public bool left;
     }
 
     /// <summary>Where a floor's (or roof's) outline comes from.</summary>

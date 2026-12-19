@@ -156,6 +156,11 @@ namespace BasicBuilder.EditorTools
                 var b = PlanOps.OffsetLoop(pts, centre - t * 0.5f);
                 r = Mathf.Abs(PlanOps.Area(a)) > Mathf.Abs(PlanOps.Area(b)) ? a : b;
             }
+            else if (f.source == OutlineSource.FollowRoom)
+            {
+                var room = BuildingPlanOps.Room(p, f.follow);
+                r = room != null ? RoomOutline(p, room) : new List<PlanPoint>();
+            }
             else
             {
                 r = new List<PlanPoint>(f.corners.Count);
@@ -163,6 +168,51 @@ namespace BasicBuilder.EditorTools
             }
             if (PlanOps.Area(r) < 0) r.Reverse();
             return r;
+        }
+
+        /// <summary>
+        /// A room's boundary, anticlockwise: each side's wall face (the edge's line, out to the room's side by half the wall),
+        /// one corner where each face meets the next. A wall shared by two rooms gives each its own face.
+        /// </summary>
+        public static List<PlanPoint> RoomOutline(BuildingPlan p, PlanRoom room)
+        {
+            int n = room.sides.Count;
+            var at = new Vector2[n];
+            var dir = new Vector2[n];
+            for (int i = 0; i < n; i++)
+            {
+                var s = room.sides[i];
+                var w = BuildingPlanOps.Wall(p, s.wall);
+                int e = w == null ? -1 : BuildingPlanOps.EdgeStart(w, s.edge);
+                if (e < 0) return new List<PlanPoint>();
+                Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position;
+                var u = (b - a).normalized;
+                float t = Mathf.Max(0.01f, w.thickness), c = PlanOps.CenterOffset(w.alignment, t);
+                float d = s.left ? c - t * 0.5f : c + t * 0.5f; // + is to the right of travel
+                at[i] = a + new Vector2(u.y, -u.x) * d;
+                dir[i] = u;
+            }
+            var r = new List<PlanPoint>(n);
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i - 1 + n) % n;
+                float cross = dir[j].x * dir[i].y - dir[j].y * dir[i].x;
+                if (Mathf.Abs(cross) < 1e-6f) { r.Add(new PlanPoint(at[i], 0f)); continue; } // in line: no corner between them
+                float k = ((at[i].x - at[j].x) * dir[i].y - (at[i].y - at[j].y) * dir[i].x) / cross;
+                r.Add(new PlanPoint(at[j] + dir[j] * k, 0f));
+            }
+            return r;
+        }
+
+        /// <summary>Whether a floor's outline comes from a wall: the wall it follows, or one with a side of the room it follows.</summary>
+        public static bool Follows(BuildingPlan p, PlanFloor f, PartId wall)
+        {
+            if (f.source == OutlineSource.FollowWall) return f.follow == wall;
+            if (f.source != OutlineSource.FollowRoom) return false;
+            var room = BuildingPlanOps.Room(p, f.follow);
+            if (room == null) return false;
+            foreach (var s in room.sides) if (s.wall == wall) return true;
+            return false;
         }
 
         public static float FloorThickness(BuildingPlan p, PlanFloor f)
