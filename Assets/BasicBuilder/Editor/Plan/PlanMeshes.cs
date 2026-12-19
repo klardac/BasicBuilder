@@ -99,11 +99,14 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Makes (or finds) the building's mesh for its plan as it is now.</summary>
-        /// <summary>Roofs left out of the meshes (and so of picking), to edit what is under them. An editor setting, not in the plan.</summary>
+        /// <summary>
+        /// Roofs left out of the meshes (and so of picking), to edit what is under them. For this editor session only (kept over
+        /// script reloads, off when the editor starts): not in the plan, and never left on for the next session or a test run.
+        /// </summary>
         public static bool HideRoofs
         {
-            get => UnityEditor.EditorPrefs.GetBool("BasicBuilder3.HideRoofs", false);
-            set => UnityEditor.EditorPrefs.SetBool("BasicBuilder3.HideRoofs", value);
+            get => UnityEditor.SessionState.GetBool("BasicBuilder3.HideRoofs", false);
+            set => UnityEditor.SessionState.SetBool("BasicBuilder3.HideRoofs", value);
         }
 
         public static void Build(BuildingData d)

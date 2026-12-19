@@ -48,6 +48,35 @@ namespace BasicBuilder.EditorTools
         }
 
         [MenuItem(Menu + "Create sample house")]
+        /// <summary>
+        /// The A3.1 check scene: the sample house with its floor split into its two rooms' floors (the hole in the east one) and
+        /// a gable roof on its outer wall, all linked; beside it a hip roof of its own, with no walls, to edit directly.
+        /// </summary>
+        [MenuItem(Menu + "Create roofed sample")]
+        internal static BuildingData CreateRoofedSample()
+        {
+            var d = CreateSample();
+            PlanEdits.Edit(d, "Roofed sample", p =>
+            {
+                var hole = p.floors[0].holes[0].corners.ConvertAll(c => c.position);
+                p.floors.Clear();
+                foreach (var r in p.rooms) if (BuildingPlanOps.AddFloorIn(p, r.id).IsNone) return false;
+                if (BuildingPlanOps.AddHole(p, p.floors[1].id, hole).IsNone) return false;
+                return !BuildingPlanOps.AddRoofOn(p, p.walls[0].id, RoofType.Gable).IsNone;
+            });
+            PlanMeshes.Build(d);
+            var go = new GameObject("Basic Builder 3 • Own roof");
+            go.transform.position = d.transform.position + new Vector3(0f, 0f, 10f);
+            StageUtility.PlaceGameObjectInCurrentStage(go);
+            var own = go.AddComponent<BuildingData>();
+            BuildingPlanOps.AddRoof(own.Plan, own.Plan.levels[0].id, new[] { new Vector2(-3, -2), new Vector2(3, -2), new Vector2(3, 2), new Vector2(-3, 2) }, RoofType.Hip);
+            own.Changed();
+            PlanMeshes.Build(own);
+            Undo.RegisterCreatedObjectUndo(go, "Create Basic Builder 3 Own Roof");
+            Undo.ClearAll(); // the check starts from here
+            return d;
+        }
+
         internal static BuildingData CreateSample()
         {
             var go = new GameObject("Basic Builder 3 • House");
@@ -288,15 +317,30 @@ namespace BasicBuilder.EditorTools
             return new Vector2(along, 0f);
         }
 
+        // why the drag stopped short of the mouse, for the label beside it; null while it follows the mouse
+        static string StopMessage(PlanDrag d)
+        {
+            if (d.misfits.Count > 0) return "An opening does not fit: the wall stops here.";
+            if (!d.Stopped) return null;
+            return d.target.kind switch
+            {
+                DragKind.RoofEdge or DragKind.RoofCorner => "The roof needs square corners for its slopes: it stops here.",
+                DragKind.HoleEdge => $"A hole is at least {PlanDrag.MinHole:0.0} m across: it stops here.",
+                DragKind.Hole => "The hole stays inside its floor: it stops here.",
+                _ => "A floor or roof that follows this wall would no longer fit: it stops here.",
+            };
+        }
+
         static void Move(SceneView view, Vector2 mouse, bool free)
         {
             long stamp = Stopwatch.GetTimestamp();
             long h0 = Timing.recording ? UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() : 0;
             var want = (mouse - pressed).sqrMagnitude < 1f ? Vector2.zero : Want(mouse);
-            if (!drag.Move(want, !free)) return;
+            bool moved = drag.Move(want, !free);
+            var said = message;
+            message = StopMessage(drag);
+            if (!moved) { if (said != message) SceneView.RepaintAll(); return; }
             drag.Show();
-            message = drag.misfits.Count > 0 ? "An opening does not fit: the wall stops here."
-                : drag.Stopped ? "A floor's hole would no longer fit: it stops here." : null;
             if (Timing.recording)
             {
                 double ms = Timing.Ms(stamp);

@@ -86,6 +86,7 @@ namespace BasicBuilder.EditorTools
                 bool solid = Raycast(d, ray, out float t, out var kind, out int index, out var local);
                 bool hole = Hole(d, ray, out float th, out int hw, out var hl) && th < t;
                 if (hole) { t = th; kind = PartKind.Wall; index = hw; local = hl; }
+                if (FloorHole(d, ray, out float tf, out int hf, out var lf) && tf < t) { t = tf; kind = PartKind.Floor; index = hf; local = lf; solid = true; }
                 if (!solid && !hole || t >= distance) continue;
                 distance = t;
                 building = d;
@@ -127,6 +128,31 @@ namespace BasicBuilder.EditorTools
                 t = h; wall = part.index; local = at;
             }
             return wall >= 0;
+        }
+
+        /// <summary>
+        /// The nearest floor hole crossed by a world ray at its floor's top, where the mesh has no triangle: a press in a hole
+        /// finds the hole, not what is seen through it.
+        /// </summary>
+        public static bool FloorHole(BuildingData d, Ray ray, out float t, out int floor, out Vector3 local)
+        {
+            t = float.PositiveInfinity; floor = -1; local = default;
+            var p = d.Plan;
+            var m = d.transform.worldToLocalMatrix;
+            Vector3 o = m.MultiplyPoint3x4(ray.origin), dir = m.MultiplyVector(ray.direction);
+            if (dir.y > -1e-9f && dir.y < 1e-9f) return false;
+            for (int f = 0; f < p.floors.Count; f++)
+            {
+                var fl = p.floors[f];
+                if (fl.holes.Count == 0) continue;
+                float h = (PlanGeometry.Floor(p, f).top - o.y) / dir.y;
+                if (h <= 0f || h >= t) continue;
+                var at = o + dir * h;
+                var flat = new Vector2(at.x, at.z);
+                foreach (var hole in fl.holes)
+                    if (Inside(hole.corners, flat)) { t = h; floor = f; local = at; break; }
+            }
+            return floor >= 0;
         }
 
         /// <summary>Which edge, corner or opening of the wall a point on it (building space) is on.</summary>

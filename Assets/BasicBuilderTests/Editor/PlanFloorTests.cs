@@ -252,6 +252,19 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void APressInsideAHole_FindsTheHole_NotTheGroundSeenThroughIt()
+        {
+            var d = House(); // hole (2.4, 0.4) .. (3.6, 2.4)
+            foreach (var ray in new[] { new Ray(new Vector3(3f, 5f, 1.4f), Vector3.down), new Ray(new Vector3(-2f, 8f, -8f), (new Vector3(3f, 0f, 1.4f) - new Vector3(-2f, 8f, -8f)).normalized) })
+            {
+                Assert.IsTrue(PlanPicking.Pick(ray, null, out var hit, out var t, out _), "the middle of the hole");
+                Assert.AreSame(d, hit);
+                Assert.AreEqual(DragKind.Hole, t.kind);
+                Assert.AreEqual(0, t.floorHole);
+            }
+        }
+
+        [Test]
         public void Picking_TheFloor_ItsHole_AndAWindowAboveIt()
         {
             var d = House();

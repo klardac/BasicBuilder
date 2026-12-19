@@ -12,7 +12,7 @@ namespace BasicBuilder.Tests
         readonly List<Object> made = new List<Object>();
 
         [SetUp]
-        public void SetUp() => Undo.ClearAll();
+        public void SetUp() { Undo.ClearAll(); PlanMeshes.HideRoofs = false; }
 
         [TearDown]
         public void TearDown()
