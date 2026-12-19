@@ -71,7 +71,7 @@ namespace BasicBuilder.Tests
         }
 
         /// <summary>The same surface to 0.1 mm: every vertex (with its normal and UV) of one mesh is on the other, and the other way round.</summary>
-        static void SameGeometry(IList<(Mesh mesh, Matrix4x4 toBuilding, Material[] mats)> old, Mesh plan, Material[] planMats)
+        internal static void SameGeometry(IList<(Mesh mesh, Matrix4x4 toBuilding, Material[] mats)> old, Mesh plan, Material[] planMats)
         {
             var a = new List<(Vector3 p, Vector3 n, Vector2 uv, Material m)>();
             int tris = 0;

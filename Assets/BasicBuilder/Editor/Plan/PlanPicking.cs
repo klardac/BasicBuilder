@@ -5,13 +5,18 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>What a press on a 3.0 building grabs.</summary>
-    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom }
+    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom, Floor, FloorEdge, FloorCorner, Hole }
 
-    /// <summary>A part of a building under the mouse: which wall, which edge or corner (by place), which opening.</summary>
+    /// <summary>
+    /// A part of a building under the mouse: which wall, which edge or corner (by place), which opening; or which floor
+    /// (<see cref="wall"/> -1), which of its outline's edges or corners, which hole.
+    /// </summary>
     internal struct PlanTarget
     {
         public DragKind kind;
         public int wall, edge, corner, opening;
+        public int floor, floorHole;
+        public bool IsFloor => kind >= DragKind.Floor;
         /// <summary>The point hit, in the building's space.</summary>
         public Vector3 local;
         /// <summary>Hit in an opening's hole (no geometry there), not on the wall or the opening's sides.</summary>
@@ -24,23 +29,29 @@ namespace BasicBuilder.EditorTools
     /// </summary>
     internal static class PlanPicking
     {
-        /// <summary>The nearest triangle of the building hit by a world ray; <paramref name="t"/> in world units along it.</summary>
-        public static bool Raycast(BuildingData d, Ray ray, out float t, out int wall, out Vector3 local)
+        /// <summary>
+        /// The nearest triangle of the building hit by a world ray: the part it belongs to (Wall or Floor, and its place in its
+        /// list); <paramref name="t"/> in world units along the ray.
+        /// </summary>
+        public static bool Raycast(BuildingData d, Ray ray, out float t, out PartKind kind, out int index, out Vector3 local)
         {
-            t = float.PositiveInfinity; wall = -1; local = default;
+            t = float.PositiveInfinity; kind = PartKind.None; index = -1; local = default;
             if (!PlanMeshes.TryPicking(d, out var pk)) return false;
             var m = d.transform.worldToLocalMatrix;
             Vector3 o = m.MultiplyPoint3x4(ray.origin), dir = m.MultiplyVector(ray.direction); // not normalised: t stays the world distance
             var v = pk.vertices;
             var tri = pk.triangles;
+            int piece = -1;
             for (int i = 0; i < tri.Length; i += 3)
-                if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; wall = pk.wallOf[i / 3]; }
-            if (wall < 0) return false;
+                if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; piece = pk.partOf[i / 3]; }
+            if (piece < 0) return false;
+            kind = pk.kindOf[piece];
+            index = pk.indexOf[piece];
             local = o + dir * t;
             return true;
         }
 
-        // Möller-Trumbore, both sides
+        // Möller-Trumbore, both sides; a ray down a triangle's edge counts for it (else it can slip between two)
         static bool Hit(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c, out float t)
         {
             t = 0f;
@@ -50,10 +61,11 @@ namespace BasicBuilder.EditorTools
             float inv = 1f / det;
             Vector3 s = o - a;
             float u = Vector3.Dot(s, p) * inv;
-            if (u < 0f || u > 1f) return false;
+            const float eps = 1e-5f;
+            if (u < -eps || u > 1f + eps) return false;
             Vector3 q = Vector3.Cross(s, e1);
             float v = Vector3.Dot(d, q) * inv;
-            if (v < 0f || u + v > 1f) return false;
+            if (v < -eps || u + v > 1f + eps) return false;
             t = Vector3.Dot(e2, q) * inv;
             return t > 0f;
         }
@@ -70,13 +82,13 @@ namespace BasicBuilder.EditorTools
                 if (camera != null && (camera.cullingMask & (1 << d.gameObject.layer)) == 0) continue;
                 if (vis.IsHidden(d.gameObject, false) || vis.IsPickingDisabled(d.gameObject, false)) continue;
                 if (!d.TryGetComponent(out MeshRenderer r) || !r.enabled || r.forceRenderingOff || !r.bounds.IntersectRay(ray)) continue;
-                bool solid = Raycast(d, ray, out float t, out int wall, out var local);
+                bool solid = Raycast(d, ray, out float t, out var kind, out int index, out var local);
                 bool hole = Hole(d, ray, out float th, out int hw, out var hl) && th < t;
-                if (hole) { t = th; wall = hw; local = hl; }
+                if (hole) { t = th; kind = PartKind.Wall; index = hw; local = hl; }
                 if (!solid && !hole || t >= distance) continue;
                 distance = t;
                 building = d;
-                target = Classify(d.Plan, wall, local);
+                target = kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local) : Classify(d.Plan, index, local);
                 target.hole = hole;
             }
             return building != null;
@@ -118,7 +130,7 @@ namespace BasicBuilder.EditorTools
         public static PlanTarget Classify(BuildingPlan p, int wallIndex, Vector3 local)
         {
             var w = p.walls[wallIndex];
-            var r = new PlanTarget { kind = DragKind.Edge, wall = wallIndex, edge = -1, corner = -1, opening = -1, local = local };
+            var r = new PlanTarget { kind = DragKind.Edge, wall = wallIndex, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = local };
             var at = new Vector2(local.x, local.z);
             float best = float.MaxValue, along = 0f, length = 0f;
             for (int e = 0; e < w.EdgeCount; e++)
@@ -153,6 +165,56 @@ namespace BasicBuilder.EditorTools
             if (along < zone) { r.kind = DragKind.Corner; r.corner = r.edge; }
             else if (along > length - zone) { r.kind = DragKind.Corner; r.corner = (r.edge + 1) % w.corners.Count; }
             return r;
+        }
+
+        /// <summary>
+        /// Where on a floor a point (building space) is: near a hole's side, the hole; on an independent floor, near its outline
+        /// a corner or an edge; else the floor itself (a floor that follows a wall moves with the wall, not by itself).
+        /// </summary>
+        public static PlanTarget ClassifyFloor(BuildingPlan p, int floorIndex, Vector3 local)
+        {
+            var f = p.floors[floorIndex];
+            var r = new PlanTarget { kind = DragKind.Floor, wall = -1, edge = -1, corner = -1, opening = -1, floor = floorIndex, floorHole = -1, local = local };
+            var at = new Vector2(local.x, local.z);
+            const float band = 0.3f;
+            for (int h = 0; h < f.holes.Count; h++)
+                if (Nearest(f.holes[h].corners, at, out _, out _, out _) < band || Inside(f.holes[h].corners, at)) { r.kind = DragKind.Hole; r.floorHole = h; return r; }
+            if (f.source != OutlineSource.Independent) return r;
+            float dist = Nearest(f.corners, at, out int e, out float along, out float length);
+            if (e < 0 || dist > band) return r;
+            r.edge = e;
+            r.kind = DragKind.FloorEdge;
+            if (along < band) { r.kind = DragKind.FloorCorner; r.corner = e; }
+            else if (along > length - band) { r.kind = DragKind.FloorCorner; r.corner = (e + 1) % f.corners.Count; }
+            return r;
+        }
+
+        // the nearest edge of a closed loop of corners to a plan point: its distance, the edge (its start corner), how far along it
+        static float Nearest(System.Collections.Generic.List<PlanCorner> cs, Vector2 at, out int edge, out float along, out float length)
+        {
+            float best = float.MaxValue; edge = -1; along = 0f; length = 0f;
+            for (int e = 0; e < cs.Count; e++)
+            {
+                Vector2 a = cs[e].position, b = cs[(e + 1) % cs.Count].position;
+                float len = Vector2.Distance(a, b);
+                if (len < 1e-6f) continue;
+                Vector2 u = (b - a) / len;
+                float s = Mathf.Clamp(Vector2.Dot(at - a, u), 0f, len);
+                float d = Vector2.Distance(a + u * s, at);
+                if (d < best) { best = d; edge = e; along = s; length = len; }
+            }
+            return best;
+        }
+
+        static bool Inside(System.Collections.Generic.List<PlanCorner> cs, Vector2 at)
+        {
+            bool inside = false;
+            for (int i = 0, j = cs.Count - 1; i < cs.Count; j = i++)
+            {
+                Vector2 a = cs[i].position, b = cs[j].position;
+                if ((a.y > at.y) != (b.y > at.y) && at.x < (b.x - a.x) * (at.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+            }
+            return inside;
         }
 
         public static float WallBottom(BuildingPlan p, PlanWall w)

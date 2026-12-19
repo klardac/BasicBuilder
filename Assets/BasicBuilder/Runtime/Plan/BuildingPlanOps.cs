@@ -21,7 +21,8 @@ namespace BasicBuilder
         public static bool Upgrade(BuildingPlan p)
         {
             if (p == null || p.schema < 1 || p.schema > BuildingPlan.Current) return false;
-            // version 1 is the first; later versions add their steps here, one per version, oldest first
+            // one step per version, oldest first; each keeps every id
+            if (p.schema == 1) { p.floors ??= new List<PlanFloor>(); p.schema = 2; } // 2: floors (the list was not there)
             return true;
         }
 
@@ -63,6 +64,37 @@ namespace BasicBuilder
                 Id(o.id, "opening");
                 if (!edges.TryGetValue(o.edge, out var wall) || wall != o.wall) Bad("opening " + o.id + " is on no edge of its wall");
                 if (!Finite(o.along) || !(o.width > 0f) || !(o.height > 0f) || !(o.bottom >= 0f)) Bad("opening " + o.id + " has a bad size");
+            }
+            if (p.floors == null) { Bad("the floor list is missing"); return false; }
+            void Loop(List<PlanCorner> cs, string what, PartId owner, bool needed)
+            {
+                if (cs == null) { Bad(what + " " + owner + " has no corner list"); return; }
+                if (cs.Count == 0 && !needed) return;
+                if (cs.Count < 3) Bad(what + " " + owner + " has too few corners");
+                foreach (var c in cs)
+                {
+                    Id(c.id, what + " corner"); Id(c.edge, what + " edge");
+                    if (!Finite(c.position.x) || !Finite(c.position.y) || !(c.radius >= 0f)) Bad(what + " corner " + c.id + " is not a number");
+                }
+            }
+            foreach (var f in p.floors)
+            {
+                if (f == null) { Bad("a floor is missing"); continue; }
+                Id(f.id, "floor");
+                if (!levels.Contains(f.level)) Bad("floor " + f.id + " is on no level");
+                if (!(f.thickness > 0f) || !Finite(f.topOffset)) Bad("floor " + f.id + " has a bad size");
+                switch (f.source)
+                {
+                    case OutlineSource.Independent: Loop(f.corners, "floor", f.id, true); break;
+                    case OutlineSource.FollowWall:
+                        var w = Wall(p, f.follow);
+                        if (w == null || !w.closed || w.corners.Count < 3) Bad("floor " + f.id + " follows no closed wall");
+                        Loop(f.corners, "floor", f.id, false);
+                        break;
+                    default: Bad("floor " + f.id + " follows a kind of part this version does not have"); break;
+                }
+                if (f.holes == null) { Bad("floor " + f.id + " has no hole list"); continue; }
+                foreach (var h in f.holes) { if (h == null) { Bad("a hole is missing"); continue; } Id(h.id, "hole"); Loop(h.corners, "hole", h.id, true); }
             }
             return ok && (problems == null || problems.Count == before);
         }
@@ -119,6 +151,73 @@ namespace BasicBuilder
         }
 
         public static bool RemoveOpening(BuildingPlan p, PartId id) => p.openings.RemoveAll(o => o.id == id) > 0;
+
+        // ------------------------------------------------------------------ floors
+
+        static List<PlanCorner> Corners(IList<Vector2> points)
+        {
+            var r = new List<PlanCorner>(points.Count);
+            foreach (var q in points) r.Add(new PlanCorner { id = PartId.New(), position = q, edge = PartId.New() });
+            return r;
+        }
+
+        /// <summary>A floor with corners of its own.</summary>
+        public static PartId AddFloor(BuildingPlan p, PartId level, IList<Vector2> points)
+        {
+            if (points == null || points.Count < 3 || p.levels.FindIndex(l => l.id == level) < 0) return PartId.None;
+            var f = new PlanFloor { id = PartId.New(), level = level, source = OutlineSource.Independent, corners = Corners(points) };
+            p.floors.Add(f);
+            return f.id;
+        }
+
+        /// <summary>A floor under a closed wall, reaching its outer face and moving with it.</summary>
+        public static PartId AddFloorUnder(BuildingPlan p, PartId wall)
+        {
+            var w = Wall(p, wall);
+            if (w == null || !w.closed || w.corners.Count < 3) return PartId.None;
+            var f = new PlanFloor { id = PartId.New(), level = w.level, source = OutlineSource.FollowWall, follow = wall };
+            p.floors.Add(f);
+            return f.id;
+        }
+
+        public static PlanFloor Floor(BuildingPlan p, PartId id) => p.floors.Find(f => f.id == id);
+
+        public static PartId AddHole(BuildingPlan p, PartId floor, IList<Vector2> points)
+        {
+            var f = Floor(p, floor);
+            if (f == null || points == null || points.Count < 3) return PartId.None;
+            var h = new PlanHole { id = PartId.New(), corners = Corners(points) };
+            f.holes.Add(h);
+            return h.id;
+        }
+
+        public static bool RemoveHole(BuildingPlan p, PartId hole)
+        {
+            foreach (var f in p.floors) if (f.holes.RemoveAll(h => h.id == hole) > 0) return true;
+            return false;
+        }
+
+        public static bool RemoveFloor(BuildingPlan p, PartId id) => p.floors.RemoveAll(f => f.id == id) > 0;
+
+        /// <summary>
+        /// Gives a floor that follows something the outline it has now (<paramref name="outline"/>, as the editor makes it), as
+        /// corners of its own: it looks the same and no longer moves with what it followed.
+        /// </summary>
+        public static bool Unlink(BuildingPlan p, PartId floor, IList<Vector2> outline)
+        {
+            var f = Floor(p, floor);
+            if (f == null || f.source == OutlineSource.Independent || outline == null || outline.Count < 3) return false;
+            f.corners = Corners(outline);
+            f.source = OutlineSource.Independent;
+            f.follow = PartId.None;
+            return true;
+        }
+
+        /// <summary>The floors that follow a part (a wall, a room).</summary>
+        public static void Followers(BuildingPlan p, PartId part, List<PartId> into)
+        {
+            foreach (var f in p.floors) if (f.source != OutlineSource.Independent && f.follow == part) into.Add(f.id);
+        }
 
         /// <summary>Deletes a wall and the openings on it (named in <paramref name="removed"/>).</summary>
         public static bool RemoveWall(BuildingPlan p, PartId id, List<PartId> removed = null)

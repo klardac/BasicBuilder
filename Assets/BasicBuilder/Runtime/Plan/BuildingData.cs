@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace BasicBuilder
 {
-    public enum PartKind { None = 0, Building, Level, Wall, Corner, Edge, Opening }
+    public enum PartKind { None = 0, Building, Level, Wall, Corner, Edge, Opening, Floor, FloorCorner, FloorEdge, Hole }
 
     /// <summary>Where a part is in its plan's lists, found from its id: valid until the plan changes.</summary>
     public readonly struct PlanPart
@@ -12,7 +12,7 @@ namespace BasicBuilder
         public readonly PartKind kind;
         /// <summary>Index in its own list; for a corner or an edge, the corner's index within <see cref="wall"/>.</summary>
         public readonly int index;
-        /// <summary>The wall's index, for a corner or an edge; else -1.</summary>
+        /// <summary>The owner's index: the wall for a corner or an edge, the floor for a floor corner, floor edge or hole; else -1.</summary>
         public readonly int wall;
 
         public PlanPart(PartKind kind, int index, int wall = -1) { this.kind = kind; this.index = index; this.wall = wall; }
@@ -85,6 +85,18 @@ namespace BasicBuilder
                 }
             }
             for (int i = 0; i < plan.openings.Count; i++) index[plan.openings[i].id] = new PlanPart(PartKind.Opening, i);
+            if (plan.floors != null)
+                for (int f = 0; f < plan.floors.Count; f++)
+                {
+                    var floor = plan.floors[f];
+                    index[floor.id] = new PlanPart(PartKind.Floor, f);
+                    for (int c = 0; c < floor.corners.Count; c++)
+                    {
+                        index[floor.corners[c].id] = new PlanPart(PartKind.FloorCorner, c, f);
+                        index[floor.corners[c].edge] = new PlanPart(PartKind.FloorEdge, c, f);
+                    }
+                    for (int h = 0; h < floor.holes.Count; h++) index[floor.holes[h].id] = new PlanPart(PartKind.Hole, h, f);
+                }
             return index;
         }
     }

@@ -15,12 +15,14 @@ namespace BasicBuilder.EditorTools
     [InitializeOnLoad]
     internal static class PlanMeshes
     {
-        /// <summary>A shared mesh's triangles in the building's space, each with its wall's place in the plan's wall list.</summary>
+        /// <summary>A shared mesh's triangles in the building's space, each with the part (kind and place in its plan list) it belongs to.</summary>
         internal sealed class Picking
         {
             public Vector3[] vertices;
             public int[] triangles;
-            public int[] wallOf; // per triangle
+            public int[] partOf;      // per triangle: a piece below
+            public PartKind[] kindOf; // per piece: Wall or Floor
+            public int[] indexOf;     // per piece: its place in the plan's walls or floors
         }
 
         sealed class Shared
@@ -33,6 +35,8 @@ namespace BasicBuilder.EditorTools
 
         sealed class Piece
         {
+            public PartKind kind; // Wall or Floor, at index in its list (as of the last build)
+            public int index;
             public string sig;
             public MeshBuilder mb;
             public Material[] mats;
@@ -44,8 +48,8 @@ namespace BasicBuilder.EditorTools
             public int revision = int.MinValue;
             public string key;        // the shared mesh used, or null
             public Mesh own;          // the building's own mesh while it is dragged
-            public Dictionary<PartId, Piece> walls = new Dictionary<PartId, Piece>();
-            public readonly Dictionary<PartId, Piece> dragged = new Dictionary<PartId, Piece>(); // walls made again during a drag
+            public Dictionary<PartId, Piece> parts = new Dictionary<PartId, Piece>();
+            public readonly Dictionary<PartId, Piece> dragged = new Dictionary<PartId, Piece>(); // parts made again during a drag
             public readonly List<Piece> order = new List<Piece>();
         }
 
@@ -130,37 +134,51 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>
-        /// Shows <paramref name="preview"/> on the building in a mesh of its own, the plan unchanged. Only the walls near
-        /// <paramref name="changed"/> (its place in the wall list) before and after the move are made again; -1: every wall.
+        /// Shows <paramref name="preview"/> on the building in a mesh of its own, the plan unchanged. Only the parts the change
+        /// reaches are made again: for a wall (<paramref name="kind"/> Wall, its place <paramref name="index"/>), the walls that
+        /// may join it before or after the move and the floors that follow it; for a floor, that floor. None: every part.
         /// </summary>
-        public static void Preview(BuildingData d, BuildingPlan preview, int changed = -1)
+        public static void Preview(BuildingData d, BuildingPlan preview, PartKind kind = PartKind.None, int index = -1)
         {
             var l = Track(d);
             l.order.Clear();
             for (int i = 0; i < preview.walls.Count; i++)
             {
                 var w = preview.walls[i];
-                Piece piece;
-                if (changed < 0 || Reaches(preview, d.Plan, changed, i))
-                {
-                    if (!l.dragged.TryGetValue(w.id, out piece)) l.dragged[w.id] = piece = new Piece { mb = new MeshBuilder { keepPrimitives = false } };
-                    piece.mb.Clear();
-                    if (piece.mats == null) piece.mats = PlanGeometry.Materials(w); // a drag moves walls, never changes their materials
-                    WallMesher.Build(piece.mb, PlanGeometry.Spec(preview, i));
-                    WallsMeshed++;
-                }
-                else if (!l.walls.TryGetValue(w.id, out piece))
-                {
-                    piece = l.dragged[w.id] = new Piece { mb = new MeshBuilder { keepPrimitives = false }, mats = PlanGeometry.Materials(w) };
-                    WallMesher.Build(piece.mb, PlanGeometry.Spec(preview, i));
-                    WallsMeshed++;
-                }
+                bool remake = kind == PartKind.None || kind == PartKind.Wall && Reaches(preview, d.Plan, index, i);
+                var piece = Dragged(l, w.id, remake, out bool fresh);
+                if (piece.mats == null) piece.mats = PlanGeometry.Materials(w); // a drag moves parts, never changes their materials
+                if (fresh) { WallMesher.Build(piece.mb, PlanGeometry.Spec(preview, i)); WallsMeshed++; }
+                piece.kind = PartKind.Wall; piece.index = i;
+                l.order.Add(piece);
+            }
+            var moved = kind == PartKind.Wall && index >= 0 && index < preview.walls.Count ? preview.walls[index].id : PartId.None;
+            for (int i = 0; i < preview.floors.Count; i++)
+            {
+                var f = preview.floors[i];
+                bool remake = kind == PartKind.None || kind == PartKind.Floor && i == index || !moved.IsNone && f.source == OutlineSource.FollowWall && f.follow == moved;
+                var piece = Dragged(l, f.id, remake, out bool fresh);
+                if (piece.mats == null) piece.mats = PlanGeometry.FloorMaterials(f);
+                if (fresh) PlanGeometry.MeshFloor(piece.mb, PlanGeometry.Floor(preview, i));
+                piece.kind = PartKind.Floor; piece.index = i;
                 l.order.Add(piece);
             }
             if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
             var mats = Combine(l.order, l.own, dragging: true);
             Release(l, keepOwn: true);
             Show(d.GetComponent<MeshFilter>(), d.GetComponent<MeshRenderer>(), l.own, mats);
+        }
+
+        // the piece a part shows during a drag: made again (cleared, `fresh`) when the change reaches it, else the one last built
+        static Piece Dragged(Live l, PartId id, bool remake, out bool fresh)
+        {
+            fresh = false;
+            if (!remake && l.parts.TryGetValue(id, out var kept)) return kept;
+            if (!l.dragged.TryGetValue(id, out var piece)) l.dragged[id] = piece = new Piece { mb = new MeshBuilder { keepPrimitives = false } };
+            else if (!remake) return piece;
+            piece.mb.Clear();
+            fresh = true;
+            return piece;
         }
 
         /// <summary>The drag is over: the building shares a mesh again (its own one is dropped).</summary>
@@ -206,10 +224,11 @@ namespace BasicBuilder.EditorTools
 
         static bool Overlap(Vector2 a0, Vector2 a1, Vector2 b0, Vector2 b1) => a0.x <= b1.x && b0.x <= a1.x && a0.y <= b1.y && b0.y <= a1.y;
 
-        // The walls' pieces in plan order into l.order (each made again only when its signature changed); returns the mesh key.
+        // The parts' pieces in plan order, walls then floors, into l.order (each made again only when its signature changed);
+        // returns the mesh key.
         static string Pieces(BuildingPlan p, Live l)
         {
-            var kept = new Dictionary<PartId, Piece>(p.walls.Count);
+            var kept = new Dictionary<PartId, Piece>(p.walls.Count + p.floors.Count);
             var sb = new StringBuilder("U0#"); // no lightmap UVs: a mesh with them has another key
             l.order.Clear();
             for (int i = 0; i < p.walls.Count; i++)
@@ -217,17 +236,33 @@ namespace BasicBuilder.EditorTools
                 var spec = PlanGeometry.Spec(p, i);
                 var mats = PlanGeometry.Materials(p.walls[i]);
                 string sig = PlanGeometry.Signature(spec, mats);
-                if (!l.walls.TryGetValue(p.walls[i].id, out var piece) || piece.sig != sig)
+                if (!l.parts.TryGetValue(p.walls[i].id, out var piece) || piece.sig != sig)
                 {
                     piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false }, mats = mats };
                     WallMesher.Build(piece.mb, spec);
                     WallsMeshed++;
                 }
+                piece.kind = PartKind.Wall; piece.index = i;
                 kept[p.walls[i].id] = piece;
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
             }
-            l.walls = kept;
+            for (int i = 0; i < p.floors.Count; i++)
+            {
+                var shape = PlanGeometry.Floor(p, i);
+                var mats = PlanGeometry.FloorMaterials(p.floors[i]);
+                string sig = PlanGeometry.FloorSignature(shape, mats);
+                if (!l.parts.TryGetValue(p.floors[i].id, out var piece) || piece.sig != sig)
+                {
+                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false }, mats = mats };
+                    PlanGeometry.MeshFloor(piece.mb, shape);
+                }
+                piece.kind = PartKind.Floor; piece.index = i;
+                kept[p.floors[i].id] = piece;
+                l.order.Add(piece);
+                sb.Append(sig).Append('#');
+            }
+            l.parts = kept;
             return Hash128.Compute(sb.ToString()).ToString();
         }
 
@@ -260,20 +295,23 @@ namespace BasicBuilder.EditorTools
             return distinct;
         }
 
-        // which wall each triangle of the combined mesh came from: submesh by submesh, piece by piece, as Combine laid them out
+        // which part each triangle of the combined mesh came from: submesh by submesh, piece by piece, as Combine laid them out
         static Picking PickingOf(List<Piece> pieces, Mesh mesh)
         {
-            var wallOf = new List<int>();
+            var partOf = new List<int>();
             var tris = new List<int>();
             for (int k = 0; k < mesh.subMeshCount; k++)
             {
                 for (int i = 0; i < pieces.Count; i++)
                     for (int s = 0; s < pieces[i].mb.SubmeshCount; s++)
                         if (pieces[i].slotOf[s] == k)
-                            for (int t = pieces[i].mb.TrianglesIn(s); t > 0; t--) wallOf.Add(i);
+                            for (int t = pieces[i].mb.TrianglesIn(s); t > 0; t--) partOf.Add(i);
                 tris.AddRange(mesh.GetTriangles(k));
             }
-            return new Picking { vertices = mesh.vertices, triangles = tris.ToArray(), wallOf = wallOf.ToArray() };
+            var kinds = new PartKind[pieces.Count];
+            var places = new int[pieces.Count];
+            for (int i = 0; i < pieces.Count; i++) { kinds[i] = pieces[i].kind; places[i] = pieces[i].index; }
+            return new Picking { vertices = mesh.vertices, triangles = tris.ToArray(), partOf = partOf.ToArray(), kindOf = kinds, indexOf = places };
         }
 
         static readonly List<Material> current = new List<Material>();

@@ -209,6 +209,21 @@ namespace BasicBuilder.EditorTools
         /// A slab from a plan outline with holes (floors with stairwells and shafts). Holes that leave the outline or
         /// overlap an earlier hole are skipped; their indices are returned in <paramref name="refused"/>.
         /// </summary>
+        /// <summary>Whether <see cref="Slab"/> would keep every hole: each inside the outline, crossing nothing, apart from the others.</summary>
+        public static bool HolesFit(IReadOnlyList<Node2> outline, IReadOnlyList<List<Node2>> holes)
+        {
+            var loop = StartAtHardNode(Polyline.EnsureCounterClockwise(new List<Node2>(outline)));
+            var kept = new List<List<Node2>>();
+            foreach (var hole in holes)
+            {
+                var h = Polyline.EnsureCounterClockwise(new List<Node2>(hole));
+                if (h.Count < 3 || !Inside(h, loop) || Crosses(h, loop)) return false;
+                foreach (var k in kept) if (Crosses(h, k) || Inside(h, k, true) || Inside(k, h, true)) return false;
+                kept.Add(h);
+            }
+            return true;
+        }
+
         public static void Slab(MeshBuilder mb, IReadOnlyList<Node2> outline, IReadOnlyList<List<Node2>> holes, float bottom, float top,
             int sideSubmesh, int topSubmesh, int bottomSubmesh, List<int> refused = null, System.Func<Vector2, Vector2, (int low, int high)> outerSlots = null)
         {

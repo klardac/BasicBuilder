@@ -12,13 +12,55 @@ namespace BasicBuilder
     [Serializable]
     public sealed class BuildingPlan
     {
-        public const int Current = 1;
+        public const int Current = 2;
 
         public int schema = Current;
         public PartId building;
         public List<PlanLevel> levels = new List<PlanLevel>();
         public List<PlanWall> walls = new List<PlanWall>();
         public List<PlanOpening> openings = new List<PlanOpening>();
+        /// <summary>Slabs (schema 2).</summary>
+        public List<PlanFloor> floors = new List<PlanFloor>();
+    }
+
+    /// <summary>Where a floor's (or roof's) outline comes from.</summary>
+    public enum OutlineSource
+    {
+        /// <summary>Its own corners.</summary>
+        Independent = 0,
+        /// <summary>The outer face of a closed wall, followed by its id: it moves with the wall.</summary>
+        FollowWall = 1,
+        /// <summary>A room's boundary, followed by its id.</summary>
+        FollowRoom = 2,
+    }
+
+    /// <summary>
+    /// A slab on a level: its top is <see cref="topOffset"/> above the level's floor, its thickness the level's slab (or its own).
+    /// The outline is its own corners, or a closed wall's outer face it follows (<see cref="follow"/>), so it moves with that wall.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanFloor
+    {
+        public PartId id;
+        public PartId level;
+        public OutlineSource source;
+        /// <summary>The wall (or room) followed; none for an independent floor.</summary>
+        public PartId follow;
+        /// <summary>The outline of an independent floor (edges as walls have them); empty while it follows something.</summary>
+        public List<PlanCorner> corners = new List<PlanCorner>();
+        public List<PlanHole> holes = new List<PlanHole>();
+        public bool autoThickness = true;
+        [Min(0.01f)] public float thickness = 0.2f;
+        public float topOffset;
+        public Material topMaterial, bottomMaterial, edgeMaterial;
+    }
+
+    /// <summary>A hole through a floor (a stairwell, a shaft), with an id of its own and its corners.</summary>
+    [Serializable]
+    public sealed class PlanHole
+    {
+        public PartId id;
+        public List<PlanCorner> corners = new List<PlanCorner>();
     }
 
     /// <summary>One storey: its floor is <see cref="elevation"/> above the building's origin.</summary>

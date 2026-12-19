@@ -12,7 +12,9 @@ namespace BasicBuilder.EditorTools
     /// sides, top or bottom to size it. 10 cm steps; Ctrl / Cmd: free. Esc, or the view losing focus, cancels. One Undo step
     /// per gesture, none for a click. A click selects the part (Basic Builder's own selection, not Unity's, and not in the Undo
     /// history); a click on nothing or Esc clears it. Double-click a wall to add a corner there; Delete on a selected corner,
-    /// or right-click, removes it.
+    /// or right-click, removes it. Floors: an independent floor's edges and corners drag like a wall's, a hole drags as a
+    /// whole; a floor that follows a wall moves with that wall. Right-click: add a floor under a closed wall, add or remove a
+    /// hole, unlink a floor, delete a wall (asking first when a floor follows it).
     /// </summary>
     [InitializeOnLoad]
     internal static class DirectEdit
@@ -62,6 +64,8 @@ namespace BasicBuilder.EditorTools
             BuildingPlanOps.AddOpening(p, outer, w.corners[2].edge, 5f, 1.6f, 1.4f, 0.9f);
             var part = BuildingPlanOps.AddWall(p, p.levels[0].id, new[] { new Vector2(0.8f, -3), new Vector2(0.8f, 3) }, false, 0.12f);
             BuildingPlanOps.AddOpening(p, part, BuildingPlanOps.Wall(p, part).corners[0].edge, 3f, 0.9f, 2.1f, 0f, OpeningKind.Door);
+            var floor = BuildingPlanOps.AddFloorUnder(p, outer);
+            BuildingPlanOps.AddHole(p, floor, new[] { new Vector2(2.4f, 0.4f), new Vector2(3.6f, 0.4f), new Vector2(3.6f, 2.4f), new Vector2(2.4f, 2.4f) });
             d.Changed();
             PlanMeshes.Build(d);
             Undo.RegisterCreatedObjectUndo(go, "Create Basic Builder 3 House");
@@ -151,9 +155,25 @@ namespace BasicBuilder.EditorTools
         internal static void Select(BuildingData d, PlanTarget t)
         {
             var p = d.Plan;
-            if (t.wall < 0 || t.wall >= p.walls.Count) return;
-            var w = p.walls[t.wall];
-            var id = t.kind == DragKind.Corner ? w.corners[t.corner].id : t.kind == DragKind.Edge ? w.corners[t.edge].edge : p.openings[t.opening].id;
+            PartId id;
+            if (t.IsFloor)
+            {
+                if (t.floor < 0 || t.floor >= p.floors.Count) return;
+                var f = p.floors[t.floor];
+                id = t.kind switch
+                {
+                    DragKind.FloorCorner => f.corners[t.corner].id,
+                    DragKind.FloorEdge => f.corners[t.edge].edge,
+                    DragKind.Hole => f.holes[t.floorHole].id,
+                    _ => f.id,
+                };
+            }
+            else
+            {
+                if (t.wall < 0 || t.wall >= p.walls.Count) return;
+                var w = p.walls[t.wall];
+                id = t.kind == DragKind.Corner ? w.corners[t.corner].id : t.kind == DragKind.Edge ? w.corners[t.edge].edge : p.openings[t.opening].id;
+            }
             if (selected == d && selectedPart == id) return;
             selected = d;
             selectedPart = id;
@@ -172,11 +192,15 @@ namespace BasicBuilder.EditorTools
         internal static bool Selected(out BuildingData d, out PlanTarget t)
         {
             d = selected;
-            t = new PlanTarget { edge = -1, corner = -1, opening = -1 };
+            t = new PlanTarget { edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1 };
             if (d == null || !d.Usable || !d.TryFind(selectedPart, out var part)) return false;
             t.wall = part.wall;
             switch (part.kind)
             {
+                case PartKind.Floor: t.kind = DragKind.Floor; t.wall = -1; t.floor = part.index; return true;
+                case PartKind.FloorCorner: t.kind = DragKind.FloorCorner; t.wall = -1; t.floor = part.wall; t.corner = part.index; return true;
+                case PartKind.FloorEdge: t.kind = DragKind.FloorEdge; t.wall = -1; t.floor = part.wall; t.edge = part.index; return true;
+                case PartKind.Hole: t.kind = DragKind.Hole; t.wall = -1; t.floor = part.wall; t.floorHole = part.index; return true;
                 case PartKind.Corner: t.kind = DragKind.Corner; t.corner = part.index; return true;
                 case PartKind.Edge: t.kind = DragKind.Edge; t.edge = part.index; return true;
                 case PartKind.Opening:
@@ -236,7 +260,7 @@ namespace BasicBuilder.EditorTools
             {
                 var off = o + d * ((grab.y - o.y) / d.y) - grab; // in the floor plane through the point grabbed
                 var flat = new Vector2(off.x, off.z);
-                return k == DragKind.Corner ? flat : new Vector2(Vector2.Dot(flat, drag.axis), 0f);
+                return PlanDrag.Planar(k) ? flat : new Vector2(Vector2.Dot(flat, drag.axis), 0f);
             }
             var axisLocal = vertical ? Vector3.up : new Vector3(drag.axis.x, 0f, drag.axis.y);
             var axisWorld = t.TransformVector(axisLocal);
@@ -251,7 +275,8 @@ namespace BasicBuilder.EditorTools
             var want = (mouse - pressed).sqrMagnitude < 1f ? Vector2.zero : Want(mouse);
             if (!drag.Move(want, !free)) return;
             drag.Show();
-            message = drag.misfits.Count > 0 ? "An opening does not fit: the wall stops here." : null;
+            message = drag.misfits.Count > 0 ? "An opening does not fit: the wall stops here."
+                : drag.Stopped ? "A floor's hole would no longer fit: it stops here." : null;
             if (Timing.recording)
             {
                 double ms = Timing.Ms(stamp);
@@ -365,12 +390,36 @@ namespace BasicBuilder.EditorTools
             }
             if (context)
             {
-                if (hovered.kind != DragKind.Edge && hovered.kind != DragKind.Corner) return;
                 var d = hover;
                 var t = hovered;
+                var p = d.Plan;
                 var menu = new GenericMenu();
-                if (t.kind == DragKind.Edge) menu.AddItem(new GUIContent("Add Corner"), false, () => InsertCorner(d, t));
-                else menu.AddItem(new GUIContent("Remove Corner"), false, () => { if (RemoveCorner(d, t)) ClearSelection(); });
+                if (t.IsFloor)
+                {
+                    var f = p.floors[t.floor];
+                    var fid = f.id;
+                    var at = new Vector2(t.local.x, t.local.z);
+                    if (t.kind == DragKind.Hole) { var hid = f.holes[t.floorHole].id; menu.AddItem(new GUIContent("Remove Hole"), false, () => RemoveHole(d, hid)); }
+                    else menu.AddItem(new GUIContent("Add Hole Here"), false, () => AddHole(d, fid, at));
+                    if (f.source != OutlineSource.Independent) menu.AddItem(new GUIContent("Unlink Floor"), false, () => UnlinkFloor(d, fid));
+                    menu.AddItem(new GUIContent("Delete Floor"), false, () => { if (PlanEdits.Edit(d, "Delete Floor", q => BuildingPlanOps.RemoveFloor(q, fid))) ClearSelection(); PlanMeshes.Build(d); });
+                }
+                else
+                {
+                    if (t.kind == DragKind.Edge) menu.AddItem(new GUIContent("Add Corner"), false, () => InsertCorner(d, t));
+                    else if (t.kind == DragKind.Corner) menu.AddItem(new GUIContent("Remove Corner"), false, () => { if (RemoveCorner(d, t)) ClearSelection(); });
+                    var w = p.walls[t.wall];
+                    var wid = w.id;
+                    var followers = new List<PartId>();
+                    BuildingPlanOps.Followers(p, wid, followers);
+                    if (w.closed && followers.Count == 0) menu.AddItem(new GUIContent("Add Floor"), false, () => AddFloorUnder(d, wid));
+                    menu.AddItem(new GUIContent("Delete Wall"), false, () =>
+                    {
+                        bool unlink = followers.Count > 0 && EditorUtility.DisplayDialog("Delete wall",
+                            $"{followers.Count} floor(s) follow this wall. Unlink them (they keep their shape) and delete the wall?", "Unlink and delete", "Cancel");
+                        if (followers.Count == 0 || unlink) { if (DeleteWall(d, wid, unlink)) ClearSelection(); }
+                    });
+                }
                 menu.ShowAsContext();
                 e.Use();
                 return;
@@ -439,10 +488,81 @@ namespace BasicBuilder.EditorTools
             return ok;
         }
 
+        // ------------------------------------------------------------------ floors and walls (each one Undo step)
+
+        /// <summary>A floor under a closed wall, following it.</summary>
+        internal static PartId AddFloorUnder(BuildingData d, PartId wall)
+        {
+            PartId id = default;
+            PlanEdits.Edit(d, "Add Floor", p => !(id = BuildingPlanOps.AddFloorUnder(p, wall)).IsNone);
+            PlanMeshes.Build(d);
+            return id;
+        }
+
+        /// <summary>A 1 x 1 m hole centred on a point of a floor (10 cm steps), unless it does not fit.</summary>
+        internal static PartId AddHole(BuildingData d, PartId floor, Vector2 at)
+        {
+            PartId id = default;
+            at = new Vector2(PlanDrag.Snap(at.x), PlanDrag.Snap(at.y));
+            bool ok = PlanEdits.Edit(d, "Add Hole", p =>
+            {
+                id = BuildingPlanOps.AddHole(p, floor, new[] { at + new Vector2(-0.5f, -0.5f), at + new Vector2(0.5f, -0.5f), at + new Vector2(0.5f, 0.5f), at + new Vector2(-0.5f, 0.5f) });
+                return !id.IsNone && PlanGeometry.FloorFits(p, p.floors.FindIndex(f => f.id == floor));
+            });
+            if (!ok) { Debug.LogWarning($"{d.name}: the hole does not fit inside the floor there.", d); id = PartId.None; }
+            PlanMeshes.Build(d);
+            return id;
+        }
+
+        internal static bool RemoveHole(BuildingData d, PartId hole)
+        {
+            bool ok = PlanEdits.Edit(d, "Remove Hole", p => BuildingPlanOps.RemoveHole(p, hole));
+            if (ok) ClearSelection();
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
+        /// <summary>A floor that follows a wall gets the outline it has now as its own: it looks the same and stays when the wall moves.</summary>
+        internal static bool UnlinkFloor(BuildingData d, PartId floor)
+        {
+            bool ok = PlanEdits.Edit(d, "Unlink Floor", p => Unlink(p, floor));
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
+        static bool Unlink(BuildingPlan p, PartId floor)
+        {
+            var f = BuildingPlanOps.Floor(p, floor);
+            if (f == null) return false;
+            var outline = PlanGeometry.FloorOutline(p, f);
+            var pts = new List<Vector2>(outline.Count);
+            foreach (var q in outline) pts.Add(q.position);
+            return BuildingPlanOps.Unlink(p, floor, pts);
+        }
+
+        /// <summary>
+        /// Deletes a wall and its openings, one Undo step. A floor that follows it is unlinked first (keeping its shape) when
+        /// <paramref name="unlinkFollowers"/>; else a followed wall is not deleted.
+        /// </summary>
+        internal static bool DeleteWall(BuildingData d, PartId wall, bool unlinkFollowers)
+        {
+            var followers = new List<PartId>();
+            BuildingPlanOps.Followers(d.Plan, wall, followers);
+            if (followers.Count > 0 && !unlinkFollowers) return false;
+            bool ok = PlanEdits.Edit(d, "Delete Wall", p =>
+            {
+                foreach (var f in followers) if (!Unlink(p, f)) return false;
+                return BuildingPlanOps.RemoveWall(p, wall);
+            });
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
         // ------------------------------------------------------------------ drawing
 
         static void Draw(BuildingData d, BuildingPlan p, PlanTarget t, List<int> misfits, Color color)
         {
+            if (t.IsFloor) { DrawFloor(d, p, t, color); return; }
             if (t.wall < 0 || t.wall >= p.walls.Count) return;
             var w = p.walls[t.wall];
             float bottom = PlanPicking.WallBottom(p, w), top = bottom + PlanPicking.WallHeight(p, w) + 0.015f;
@@ -470,6 +590,48 @@ namespace BasicBuilder.EditorTools
                 }
                 if (message != null) Handles.Label(new Vector3(t.local.x, top + 0.3f, t.local.z), message, EditorStyles.whiteBoldLabel);
             }
+        }
+
+        static readonly List<Vector3> loop = new List<Vector3>(32);
+
+        static void DrawFloor(BuildingData d, BuildingPlan p, PlanTarget t, Color color)
+        {
+            if (t.floor < 0 || t.floor >= p.floors.Count) return;
+            var f = p.floors[t.floor];
+            var shape = PlanGeometry.Floor(p, t.floor);
+            float y = shape.top + 0.015f;
+            using (new Handles.DrawingScope(color, d.transform.localToWorldMatrix))
+            {
+                switch (t.kind)
+                {
+                    case DragKind.FloorEdge:
+                        Vector2 a = f.corners[t.edge].position, b = f.corners[(t.edge + 1) % f.corners.Count].position;
+                        Handles.DrawAAPolyLine(5f, new Vector3(a.x, y, a.y), new Vector3(b.x, y, b.y));
+                        break;
+                    case DragKind.FloorCorner:
+                        var c = f.corners[t.corner].position;
+                        Handles.DrawWireDisc(new Vector3(c.x, y, c.y), Vector3.up, 0.25f);
+                        break;
+                    case DragKind.Hole:
+                        if (t.floorHole < f.holes.Count) Loop(f.holes[t.floorHole].corners, y);
+                        break;
+                    default:
+                        loop.Clear();
+                        foreach (var n in shape.outline) loop.Add(new Vector3(n.p.x, y, n.p.y));
+                        if (loop.Count > 0) loop.Add(loop[0]);
+                        Handles.DrawAAPolyLine(3f, loop.ToArray());
+                        break;
+                }
+                if (message != null) Handles.Label(new Vector3(t.local.x, y + 0.3f, t.local.z), message, EditorStyles.whiteBoldLabel);
+            }
+        }
+
+        static void Loop(List<PlanCorner> cs, float y)
+        {
+            loop.Clear();
+            foreach (var c in cs) loop.Add(new Vector3(c.position.x, y, c.position.y));
+            if (loop.Count > 0) loop.Add(loop[0]);
+            Handles.DrawAAPolyLine(4f, loop.ToArray());
         }
 
         static void Segment(Vector2 a, Vector2 b, float bottom, float top)

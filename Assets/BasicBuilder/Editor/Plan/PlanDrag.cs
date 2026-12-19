@@ -7,7 +7,8 @@ namespace BasicBuilder.EditorTools
     /// One press-and-drag on a 3.0 building: a copy of its plan changed in place from the snapshot taken at the press (snapping
     /// never adds up), shown with <see cref="PlanMeshes.Preview"/> while the plan itself stays as it was. A move that would
     /// push an opening off its edge or out of the wall stops at the last place where everything still fits (no opening is
-    /// clipped or resized for it); the openings in the way are listed in <see cref="misfits"/>. Ends with
+    /// clipped or resized for it); the openings in the way are listed in <see cref="misfits"/>. The same for a floor whose holes
+    /// would no longer fit, the floor dragged or one that follows the wall dragged: it moves with it, in the same step. Ends with
     /// <see cref="Commit"/> (one Undo step, none for a press with no move) or <see cref="Cancel"/>.
     /// </summary>
     internal sealed class PlanDrag
@@ -22,12 +23,16 @@ namespace BasicBuilder.EditorTools
         /// <summary>The move shown now, from the press: plan x / z for a corner, metres along the gesture's axis (x) otherwise.</summary>
         public Vector2 Delta { get; private set; }
         public bool Changed => Delta != Vector2.zero;
+        /// <summary>The last move stopped short of where the mouse is: something would no longer fit.</summary>
+        public bool Stopped { get; private set; }
         /// <summary>The plan direction an edge moves in (its front side), or an opening slides along.</summary>
         public readonly Vector2 axis;
 
-        readonly PlanCorner[] corners;
+        readonly PlanCorner[] corners;     // the wall's, or the floor's outline
+        readonly PlanCorner[] holeCorners; // the hole dragged
         readonly PlanOpening[] openings;
         readonly float wallHeight;
+        readonly List<int> followers = new List<int>(2); // floors that follow the wall dragged (places)
         readonly List<int> scratch = new List<int>(8);
         bool startFits;
 
@@ -36,9 +41,24 @@ namespace BasicBuilder.EditorTools
             this.data = data;
             this.target = target;
             preview = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(data.Plan));
+            openings = preview.openings.ToArray();
+            if (target.IsFloor)
+            {
+                var f = preview.floors[target.floor];
+                corners = f.corners.ToArray();
+                holeCorners = target.floorHole >= 0 ? f.holes[target.floorHole].corners.ToArray() : new PlanCorner[0];
+                if (target.kind == DragKind.FloorEdge)
+                {
+                    Vector2 a = corners[target.edge].position, b = corners[(target.edge + 1) % corners.Length].position;
+                    var u = (b - a).normalized;
+                    axis = new Vector2(u.y, -u.x);
+                }
+                startFits = PlanGeometry.FloorFits(preview, target.floor);
+                return;
+            }
             var w = preview.walls[target.wall];
             corners = w.corners.ToArray();
-            openings = preview.openings.ToArray();
+            holeCorners = new PlanCorner[0];
             wallHeight = PlanPicking.WallHeight(preview, w);
             if (target.edge >= 0)
             {
@@ -46,9 +66,20 @@ namespace BasicBuilder.EditorTools
                 var u = (b - a).normalized;
                 axis = target.kind == DragKind.Edge ? new Vector2(u.y, -u.x) : u;
             }
+            for (int i = 0; i < preview.floors.Count; i++)
+                if (preview.floors[i].source == OutlineSource.FollowWall && preview.floors[i].follow == w.id) followers.Add(i);
             // a plan that came in broken (an older scene) is not held to the rules it already breaks
-            startFits = BuildingPlanOps.Fits(preview, target.wall, wallHeight);
+            startFits = BuildingPlanOps.Fits(preview, target.wall, wallHeight) && FollowersFit();
         }
+
+        bool FollowersFit()
+        {
+            foreach (int i in followers) if (!PlanGeometry.FloorFits(preview, i)) return false;
+            return true;
+        }
+
+        /// <summary>A move in the floor plane (x, z), not along one axis.</summary>
+        public static bool Planar(DragKind k) => k == DragKind.Corner || k == DragKind.FloorCorner || k == DragKind.Hole;
 
         public static float Snap(float v) => Mathf.Round(v / Grid) * Grid;
         static float Down(float v) => Mathf.Sign(v) * Mathf.Floor(Mathf.Abs(v) / Grid + 1e-4f) * Grid;
@@ -56,11 +87,14 @@ namespace BasicBuilder.EditorTools
         /// <summary>Moves to <paramref name="want"/> (from the press), or as far towards it as everything fits. True when the preview changed.</summary>
         public bool Move(Vector2 want, bool snap)
         {
+            if (target.kind == DragKind.Floor) return false; // a floor is selected, not dragged (one that follows a wall moves with it)
             if (snap) want = new Vector2(Snap(want.x), Snap(want.y));
-            if (target.kind != DragKind.Corner) want.y = 0f;
+            if (!Planar(target.kind)) want.y = 0f;
             if (want == Delta) return false;
             misfits.Clear();
+            Stopped = false;
             if (TryApply(want, misfits)) { Delta = want; return true; }
+            Stopped = true;
             float lo = 0f, hi = 1f;
             for (int i = 0; i < 14; i++)
             {
@@ -80,7 +114,8 @@ namespace BasicBuilder.EditorTools
             Restore();
             Apply(v);
             scratch.Clear();
-            bool ok = BuildingPlanOps.Fits(preview, target.wall, wallHeight, scratch);
+            if (target.IsFloor) return PlanGeometry.FloorFits(preview, target.floor) || !startFits;
+            bool ok = BuildingPlanOps.Fits(preview, target.wall, wallHeight, scratch) && FollowersFit();
             if (target.opening >= 0)
             {
                 var o = preview.openings[target.opening];
@@ -92,6 +127,13 @@ namespace BasicBuilder.EditorTools
 
         void Restore()
         {
+            if (target.IsFloor)
+            {
+                var f = preview.floors[target.floor];
+                for (int k = 0; k < corners.Length; k++) f.corners[k] = corners[k];
+                if (target.floorHole >= 0) for (int k = 0; k < holeCorners.Length; k++) f.holes[target.floorHole].corners[k] = holeCorners[k];
+                return;
+            }
             var w = preview.walls[target.wall];
             for (int k = 0; k < corners.Length; k++) w.corners[k] = corners[k];
             for (int q = 0; q < openings.Length; q++) if (openings[q].wall == w.id) preview.openings[q] = openings[q];
@@ -99,6 +141,24 @@ namespace BasicBuilder.EditorTools
 
         void Apply(Vector2 v)
         {
+            if (target.IsFloor)
+            {
+                var f = preview.floors[target.floor];
+                switch (target.kind)
+                {
+                    case DragKind.FloorEdge:
+                        int e1 = (target.edge + 1) % corners.Length;
+                        Move(f.corners, target.edge, corners[target.edge].position + axis * v.x);
+                        Move(f.corners, e1, corners[e1].position + axis * v.x);
+                        break;
+                    case DragKind.FloorCorner: Move(f.corners, target.corner, corners[target.corner].position + v); break;
+                    case DragKind.Hole:
+                        var hc = f.holes[target.floorHole].corners;
+                        for (int k = 0; k < holeCorners.Length; k++) Move(hc, k, holeCorners[k].position + v);
+                        break;
+                }
+                return;
+            }
             var w = preview.walls[target.wall];
             int n = w.corners.Count;
             switch (target.kind)
@@ -126,8 +186,14 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        static void Move(List<PlanCorner> cs, int i, Vector2 to) { var c = cs[i]; c.position = to; cs[i] = c; }
+
         /// <summary>Shows the preview now.</summary>
-        public void Show() => PlanMeshes.Preview(data, preview, target.wall);
+        public void Show()
+        {
+            if (target.IsFloor) PlanMeshes.Preview(data, preview, PartKind.Floor, target.floor);
+            else PlanMeshes.Preview(data, preview, PartKind.Wall, target.wall);
+        }
 
         /// <summary>Writes the move into the plan as one Undo step (none when nothing moved) and shares a mesh again.</summary>
         public bool Commit(string label = null)
@@ -138,6 +204,14 @@ namespace BasicBuilder.EditorTools
                 UnityEditor.Undo.IncrementCurrentGroup();
                 done = PlanEdits.Edit(data, label ?? Label(target.kind), p =>
                 {
+                    if (target.IsFloor)
+                    {
+                        var f = p.floors[target.floor];
+                        var pf = preview.floors[target.floor];
+                        for (int k = 0; k < pf.corners.Count; k++) f.corners[k] = pf.corners[k];
+                        if (target.floorHole >= 0) for (int k = 0; k < pf.holes[target.floorHole].corners.Count; k++) f.holes[target.floorHole].corners[k] = pf.holes[target.floorHole].corners[k];
+                        return true;
+                    }
                     var w = p.walls[target.wall];
                     var pw = preview.walls[target.wall];
                     for (int k = 0; k < pw.corners.Count; k++) w.corners[k] = pw.corners[k];
@@ -153,6 +227,15 @@ namespace BasicBuilder.EditorTools
         /// <summary>Back to the plan as it was: nothing written, no Undo step.</summary>
         public void Cancel() => PlanMeshes.EndPreview(data);
 
-        static string Label(DragKind k) => k == DragKind.Edge ? "Move Wall" : k == DragKind.Corner ? "Move Corner" : k == DragKind.Opening ? "Move Opening" : "Resize Opening";
+        static string Label(DragKind k) => k switch
+        {
+            DragKind.Edge => "Move Wall",
+            DragKind.Corner => "Move Corner",
+            DragKind.Opening => "Move Opening",
+            DragKind.FloorEdge => "Move Floor Edge",
+            DragKind.FloorCorner => "Move Floor Corner",
+            DragKind.Hole => "Move Hole",
+            _ => "Resize Opening",
+        };
     }
 }

@@ -111,6 +111,14 @@ namespace BasicBuilder.EditorTools
                 sb.Append('O'); F(o.s0); F(o.s1); F(o.v0); F(o.v1); F(o.rise); F(o.nicheDepth);
                 sb.Append((int)o.kind).Append((int)o.shape).Append(o.quarterSegments).Append(o.back ? 'b' : 'f');
             }
+            Materials(sb, mats);
+            sb.Append(BuilderSystem.GeometryVersionId).Append(Version); // lightmap UVs: in the mesh key, not here
+            return sb.ToString();
+        }
+
+        static void Materials(StringBuilder sb, Material[] mats)
+        {
+            void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
             foreach (var m in mats)
             {
                 sb.Append('M');
@@ -119,7 +127,99 @@ namespace BasicBuilder.EditorTools
                 var map = SurfaceUv.For(m);
                 F(map.tileSize.x); F(map.tileSize.y); F(map.rotation); F(map.offset.x); F(map.offset.y);
             }
-            sb.Append(BuilderSystem.GeometryVersionId).Append(Version); // lightmap UVs: in the mesh key, not here
+        }
+
+        // ------------------------------------------------------------------ floors
+
+        /// <summary>A floor's slab, ready for <see cref="Shapes.Slab"/>: outline and holes in plan, bottom and top heights.</summary>
+        internal struct FloorShape
+        {
+            public List<Node2> outline;
+            public List<List<Node2>> holes;
+            public float bottom, top;
+        }
+
+        /// <summary>
+        /// A floor's outline now, anticlockwise: its own corners, or the outer face of the closed wall it follows (as 2.43's
+        /// floor under a wall), so it moves with that wall.
+        /// </summary>
+        public static List<PlanPoint> FloorOutline(BuildingPlan p, PlanFloor f)
+        {
+            List<PlanPoint> r;
+            if (f.source == OutlineSource.FollowWall)
+            {
+                var w = BuildingPlanOps.Wall(p, f.follow);
+                if (w == null || w.corners.Count < 3) return new List<PlanPoint>();
+                float t = Mathf.Max(0.01f, w.thickness), centre = PlanOps.CenterOffset(w.alignment, t);
+                var pts = Points(w);
+                var a = PlanOps.OffsetLoop(pts, centre + t * 0.5f);
+                var b = PlanOps.OffsetLoop(pts, centre - t * 0.5f);
+                r = Mathf.Abs(PlanOps.Area(a)) > Mathf.Abs(PlanOps.Area(b)) ? a : b;
+            }
+            else
+            {
+                r = new List<PlanPoint>(f.corners.Count);
+                foreach (var c in f.corners) r.Add(new PlanPoint(c.position, c.radius));
+            }
+            if (PlanOps.Area(r) < 0) r.Reverse();
+            return r;
+        }
+
+        public static float FloorThickness(BuildingPlan p, PlanFloor f)
+        {
+            if (f.autoThickness)
+                for (int i = 0; i < p.levels.Count; i++) if (p.levels[i].id == f.level) return Mathf.Max(0.01f, p.levels[i].slab);
+            return Mathf.Max(0.01f, f.thickness);
+        }
+
+        public static FloorShape Floor(BuildingPlan p, int index)
+        {
+            var f = p.floors[index];
+            float elevation = 0f;
+            for (int i = 0; i < p.levels.Count; i++) if (p.levels[i].id == f.level) { elevation = p.levels[i].elevation; break; }
+            float top = elevation + f.topOffset;
+            var s = new FloorShape { outline = PlanOps.ToNodes(FloorOutline(p, f), true), holes = new List<List<Node2>>(f.holes.Count), top = top, bottom = top - FloorThickness(p, f) };
+            foreach (var h in f.holes)
+            {
+                var pts = new List<PlanPoint>(h.corners.Count);
+                foreach (var c in h.corners) pts.Add(new PlanPoint(c.position, c.radius));
+                s.holes.Add(PlanOps.ToNodes(pts, true));
+            }
+            return s;
+        }
+
+        /// <summary>Top, underside, edges; empty ones as 2.43 fills them (an edge with no material of its own takes the top's).</summary>
+        public static Material[] FloorMaterials(PlanFloor f)
+        {
+            var top = f.topMaterial != null ? f.topMaterial : BuilderSystem.DefaultMaterial(BuilderSettings.instance.floorMaterial);
+            return new[] { top, f.bottomMaterial ? f.bottomMaterial : top, f.edgeMaterial ? f.edgeMaterial : top };
+        }
+
+        /// <summary>The slab, as 2.43's floor makes it; the holes it could not keep in <paramref name="refused"/>.</summary>
+        public static void MeshFloor(MeshBuilder mb, FloorShape s, List<int> refused = null)
+        {
+            mb.EnsureSubmeshes(3);
+            if (s.outline.Count < 3) return;
+            Shapes.Slab(mb, s.outline, s.holes, s.bottom, s.top, 2, 0, 1, refused);
+        }
+
+        /// <summary>A floor whose holes all fit inside its outline (else the edit that made it so is stopped).</summary>
+        public static bool FloorFits(BuildingPlan p, int index)
+        {
+            var s = Floor(p, index);
+            return s.outline.Count >= 3 && Shapes.HolesFit(s.outline, s.holes);
+        }
+
+        public static string FloorSignature(FloorShape s, Material[] mats)
+        {
+            var sb = new StringBuilder(256);
+            void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
+            sb.Append('F');
+            foreach (var n in s.outline) { F(n.p.x); F(n.p.y); F(n.tangent.x); F(n.tangent.y); sb.Append(n.hard ? 'h' : 's'); }
+            foreach (var h in s.holes) { sb.Append('H'); foreach (var n in h) { F(n.p.x); F(n.p.y); sb.Append(n.hard ? 'h' : 's'); } }
+            sb.Append('|'); F(s.bottom); F(s.top);
+            Materials(sb, mats);
+            sb.Append(BuilderSystem.GeometryVersionId).Append(Version);
             return sb.ToString();
         }
     }
