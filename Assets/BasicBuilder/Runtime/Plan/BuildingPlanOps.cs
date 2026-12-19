@@ -25,6 +25,7 @@ namespace BasicBuilder
             if (p.schema == 1) { p.floors ??= new List<PlanFloor>(); p.schema = 2; } // 2: floors and rooms (the lists were not there)
             p.floors ??= new List<PlanFloor>();
             p.rooms ??= new List<PlanRoom>();
+            p.roofs ??= new List<PlanRoof>();
             return true;
         }
 
@@ -67,7 +68,7 @@ namespace BasicBuilder
                 if (!edges.TryGetValue(o.edge, out var wall) || wall != o.wall) Bad("opening " + o.id + " is on no edge of its wall");
                 if (!Finite(o.along) || !(o.width > 0f) || !(o.height > 0f) || !(o.bottom >= 0f)) Bad("opening " + o.id + " has a bad size");
             }
-            if (p.floors == null || p.rooms == null) { Bad("the floor or room list is missing"); return false; }
+            if (p.floors == null || p.rooms == null || p.roofs == null) { Bad("the floor, room or roof list is missing"); return false; }
             var rooms = new HashSet<PartId>();
             foreach (var r in p.rooms)
             {
@@ -111,6 +112,27 @@ namespace BasicBuilder
                 }
                 if (f.holes == null) { Bad("floor " + f.id + " has no hole list"); continue; }
                 foreach (var h in f.holes) { if (h == null) { Bad("a hole is missing"); continue; } Id(h.id, "hole"); Loop(h.corners, "hole", h.id, true); }
+            }
+            foreach (var r in p.roofs)
+            {
+                if (r == null) { Bad("a roof is missing"); continue; }
+                Id(r.id, "roof");
+                if (!levels.Contains(r.level)) Bad("roof " + r.id + " is on no level");
+                if (!(r.thickness > 0f) || !(r.pitch >= 5f && r.pitch <= 70f) || !(r.overhang >= 0f) || !(r.gableThickness > 0f) || !Finite(r.raise)) Bad("roof " + r.id + " has a bad size");
+                switch (r.source)
+                {
+                    case OutlineSource.Independent: Loop(r.corners, "roof", r.id, true); break;
+                    case OutlineSource.FollowWall:
+                        var w = Wall(p, r.follow);
+                        if (w == null || !w.closed || w.corners.Count < 3) Bad("roof " + r.id + " follows no closed wall");
+                        Loop(r.corners, "roof", r.id, false);
+                        break;
+                    case OutlineSource.FollowRoom:
+                        if (!rooms.Contains(r.follow)) Bad("roof " + r.id + " follows no room");
+                        Loop(r.corners, "roof", r.id, false);
+                        break;
+                    default: Bad("roof " + r.id + " follows a kind of part this version does not have"); break;
+                }
             }
             return ok && (problems == null || problems.Count == before);
         }
@@ -285,10 +307,58 @@ namespace BasicBuilder
             return f.id;
         }
 
-        /// <summary>The floors that follow a part (a wall, a room).</summary>
+        /// <summary>The floors and roofs that follow a part (a wall, a room).</summary>
         public static void Followers(BuildingPlan p, PartId part, List<PartId> into)
         {
             foreach (var f in p.floors) if (f.source != OutlineSource.Independent && f.follow == part) into.Add(f.id);
+            foreach (var r in p.roofs) if (r.source != OutlineSource.Independent && r.follow == part) into.Add(r.id);
+        }
+
+        // ------------------------------------------------------------------ roofs
+
+        public static PlanRoof Roof(BuildingPlan p, PartId id) => p.roofs.Find(r => r.id == id);
+
+        /// <summary>A roof over corners of its own, at the top of its level.</summary>
+        public static PartId AddRoof(BuildingPlan p, PartId level, IList<Vector2> points, RoofType type = RoofType.Gable)
+        {
+            if (points == null || points.Count < 3 || p.levels.FindIndex(l => l.id == level) < 0) return PartId.None;
+            var r = new PlanRoof { id = PartId.New(), level = level, source = OutlineSource.Independent, corners = Corners(points), type = type };
+            p.roofs.Add(r);
+            return r.id;
+        }
+
+        /// <summary>A roof on a closed wall, to its outer face, following it.</summary>
+        public static PartId AddRoofOn(BuildingPlan p, PartId wall, RoofType type = RoofType.Gable)
+        {
+            var w = Wall(p, wall);
+            if (w == null || !w.closed || w.corners.Count < 3) return PartId.None;
+            var r = new PlanRoof { id = PartId.New(), level = w.level, source = OutlineSource.FollowWall, follow = wall, type = type };
+            p.roofs.Add(r);
+            return r.id;
+        }
+
+        /// <summary>A roof over a room, to its walls' outer faces, following them.</summary>
+        public static PartId AddRoofOver(BuildingPlan p, PartId room, RoofType type = RoofType.Gable)
+        {
+            var rm = Room(p, room);
+            if (rm == null) return PartId.None;
+            var r = new PlanRoof { id = PartId.New(), level = rm.level, source = OutlineSource.FollowRoom, follow = room, type = type };
+            p.roofs.Add(r);
+            return r.id;
+        }
+
+        public static bool RemoveRoof(BuildingPlan p, PartId id) => p.roofs.RemoveAll(r => r.id == id) > 0;
+
+        /// <summary>A roof that follows something gets its outline now as corners of its own (and its walls' thickness for its gables).</summary>
+        public static bool UnlinkRoof(BuildingPlan p, PartId roof, IList<Vector2> outline, float gableThickness)
+        {
+            var r = Roof(p, roof);
+            if (r == null || r.source == OutlineSource.Independent || outline == null || outline.Count < 3) return false;
+            r.corners = Corners(outline);
+            r.gableThickness = Mathf.Max(0.02f, gableThickness);
+            r.source = OutlineSource.Independent;
+            r.follow = PartId.None;
+            return true;
         }
 
         /// <summary>Deletes a wall and the openings on it (named in <paramref name="removed"/>).</summary>

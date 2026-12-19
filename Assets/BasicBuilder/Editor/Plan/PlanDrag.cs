@@ -33,6 +33,7 @@ namespace BasicBuilder.EditorTools
         readonly PlanOpening[] openings;
         readonly float wallHeight;
         readonly List<int> followers = new List<int>(2); // floors that follow the wall dragged (places)
+        readonly List<int> roofs = new List<int>(1); // sloped roofs that follow it: they must keep their square corners
         readonly List<int> scratch = new List<int>(8);
         bool startFits;
 
@@ -42,6 +43,7 @@ namespace BasicBuilder.EditorTools
             this.target = target;
             preview = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(data.Plan));
             openings = preview.openings.ToArray();
+            if (target.IsRoof) { corners = holeCorners = new PlanCorner[0]; return; } // selected, not dragged: it moves with its walls
             if (target.IsFloor)
             {
                 var f = preview.floors[target.floor];
@@ -68,6 +70,8 @@ namespace BasicBuilder.EditorTools
             }
             for (int i = 0; i < preview.floors.Count; i++)
                 if (PlanGeometry.Follows(preview, preview.floors[i], w.id)) followers.Add(i);
+            for (int i = 0; i < preview.roofs.Count; i++)
+                if (PlanGeometry.Follows(preview, preview.roofs[i], w.id) && PlanGeometry.RoofFits(preview, i)) roofs.Add(i);
             // a plan that came in broken (an older scene) is not held to the rules it already breaks
             startFits = BuildingPlanOps.Fits(preview, target.wall, wallHeight) && FollowersFit();
         }
@@ -75,6 +79,7 @@ namespace BasicBuilder.EditorTools
         bool FollowersFit()
         {
             foreach (int i in followers) if (!PlanGeometry.FloorFits(preview, i)) return false;
+            foreach (int i in roofs) if (!PlanGeometry.RoofFits(preview, i)) return false;
             return true;
         }
 
@@ -87,7 +92,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Moves to <paramref name="want"/> (from the press), or as far towards it as everything fits. True when the preview changed.</summary>
         public bool Move(Vector2 want, bool snap)
         {
-            if (target.kind == DragKind.Floor) return false; // a floor is selected, not dragged (one that follows a wall moves with it)
+            if (target.kind == DragKind.Floor || target.IsRoof) return false; // selected, not dragged (what follows a wall moves with it)
             if (snap) want = new Vector2(Snap(want.x), Snap(want.y));
             if (!Planar(target.kind)) want.y = 0f;
             if (want == Delta) return false;

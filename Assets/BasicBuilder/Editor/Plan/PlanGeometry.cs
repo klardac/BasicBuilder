@@ -150,11 +150,7 @@ namespace BasicBuilder.EditorTools
             {
                 var w = BuildingPlanOps.Wall(p, f.follow);
                 if (w == null || w.corners.Count < 3) return new List<PlanPoint>();
-                float t = Mathf.Max(0.01f, w.thickness), centre = PlanOps.CenterOffset(w.alignment, t);
-                var pts = Points(w);
-                var a = PlanOps.OffsetLoop(pts, centre + t * 0.5f);
-                var b = PlanOps.OffsetLoop(pts, centre - t * 0.5f);
-                r = Mathf.Abs(PlanOps.Area(a)) > Mathf.Abs(PlanOps.Area(b)) ? a : b;
+                r = OuterFace(w);
             }
             else if (f.source == OutlineSource.FollowRoom)
             {
@@ -170,11 +166,22 @@ namespace BasicBuilder.EditorTools
             return r;
         }
 
+        // a closed wall's outer face (the side with the larger area), as 2.43 puts a floor or roof under or on a wall
+        static List<PlanPoint> OuterFace(PlanWall w)
+        {
+            float t = Mathf.Max(0.01f, w.thickness), centre = PlanOps.CenterOffset(w.alignment, t);
+            var pts = Points(w);
+            var a = PlanOps.OffsetLoop(pts, centre + t * 0.5f);
+            var b = PlanOps.OffsetLoop(pts, centre - t * 0.5f);
+            return Mathf.Abs(PlanOps.Area(a)) > Mathf.Abs(PlanOps.Area(b)) ? a : b;
+        }
+
         /// <summary>
-        /// A room's boundary, anticlockwise: each side's wall face (the edge's line, out to the room's side by half the wall),
-        /// one corner where each face meets the next. A wall shared by two rooms gives each its own face.
+        /// A room's boundary, anticlockwise: each side's wall face (the edge's line, out to the room's side by half the wall;
+        /// <paramref name="outer"/>: the face away from the room), one corner where each face meets the next. A wall shared by
+        /// two rooms gives each its own face.
         /// </summary>
-        public static List<PlanPoint> RoomOutline(BuildingPlan p, PlanRoom room)
+        public static List<PlanPoint> RoomOutline(BuildingPlan p, PlanRoom room, bool outer = false)
         {
             int n = room.sides.Count;
             var at = new Vector2[n];
@@ -188,7 +195,7 @@ namespace BasicBuilder.EditorTools
                 Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position;
                 var u = (b - a).normalized;
                 float t = Mathf.Max(0.01f, w.thickness), c = PlanOps.CenterOffset(w.alignment, t);
-                float d = s.left ? c - t * 0.5f : c + t * 0.5f; // + is to the right of travel
+                float d = s.left != outer ? c - t * 0.5f : c + t * 0.5f; // + is to the right of travel
                 at[i] = a + new Vector2(u.y, -u.x) * d;
                 dir[i] = u;
             }
@@ -201,15 +208,20 @@ namespace BasicBuilder.EditorTools
                 float k = ((at[i].x - at[j].x) * dir[i].y - (at[i].y - at[j].y) * dir[i].x) / cross;
                 r.Add(new PlanPoint(at[j] + dir[j] * k, 0f));
             }
+            if (PlanOps.Area(r) < 0) r.Reverse();
             return r;
         }
 
         /// <summary>Whether a floor's outline comes from a wall: the wall it follows, or one with a side of the room it follows.</summary>
-        public static bool Follows(BuildingPlan p, PlanFloor f, PartId wall)
+        public static bool Follows(BuildingPlan p, PlanFloor f, PartId wall) => Follows(p, f.source, f.follow, wall);
+
+        public static bool Follows(BuildingPlan p, PlanRoof r, PartId wall) => Follows(p, r.source, r.follow, wall);
+
+        static bool Follows(BuildingPlan p, OutlineSource source, PartId follow, PartId wall)
         {
-            if (f.source == OutlineSource.FollowWall) return f.follow == wall;
-            if (f.source != OutlineSource.FollowRoom) return false;
-            var room = BuildingPlanOps.Room(p, f.follow);
+            if (source == OutlineSource.FollowWall) return follow == wall;
+            if (source != OutlineSource.FollowRoom) return false;
+            var room = BuildingPlanOps.Room(p, follow);
             if (room == null) return false;
             foreach (var s in room.sides) if (s.wall == wall) return true;
             return false;
@@ -258,6 +270,112 @@ namespace BasicBuilder.EditorTools
         {
             var s = Floor(p, index);
             return s.outline.Count >= 3 && Shapes.HolesFit(s.outline, s.holes);
+        }
+
+        // ------------------------------------------------------------------ roofs
+
+        /// <summary>A roof's outline now, anticlockwise: its own corners, a followed wall's outer face, or a followed room's walls' outer faces.</summary>
+        public static List<PlanPoint> RoofOutline(BuildingPlan p, PlanRoof roof)
+        {
+            List<PlanPoint> r;
+            if (roof.source == OutlineSource.FollowWall)
+            {
+                var w = BuildingPlanOps.Wall(p, roof.follow);
+                r = w != null && w.corners.Count >= 3 ? OuterFace(w) : new List<PlanPoint>();
+            }
+            else if (roof.source == OutlineSource.FollowRoom)
+            {
+                var room = BuildingPlanOps.Room(p, roof.follow);
+                r = room != null ? RoomOutline(p, room, outer: true) : new List<PlanPoint>();
+            }
+            else
+            {
+                r = new List<PlanPoint>(roof.corners.Count);
+                foreach (var c in roof.corners) r.Add(new PlanPoint(c.position, 0f));
+            }
+            for (int i = 0; i < r.Count; i++) { var q = r[i]; q.radius = 0f; r[i] = q; }
+            if (PlanOps.Area(r) < 0) r.Reverse();
+            return r;
+        }
+
+        // the wall a roof sits on: the one it follows, or the first of its room's
+        static int RoofWall(BuildingPlan p, PlanRoof roof)
+        {
+            PartId id = roof.follow;
+            if (roof.source == OutlineSource.FollowRoom) { var room = BuildingPlanOps.Room(p, roof.follow); id = room != null && room.sides.Count > 0 ? room.sides[0].wall : PartId.None; }
+            else if (roof.source != OutlineSource.FollowWall) return -1;
+            return p.walls.FindIndex(w => w.id == id);
+        }
+
+        /// <summary>The height (building space) the roof's underside meets its outline: its walls' top, else its level's top; plus its raise.</summary>
+        public static float RoofBase(BuildingPlan p, PlanRoof roof)
+        {
+            int w = RoofWall(p, roof);
+            if (w >= 0) return Spec(p, w).top + roof.raise;
+            foreach (var l in p.levels) if (l.id == roof.level) return l.elevation + ClearHeight(p, l) + roof.raise;
+            return roof.raise;
+        }
+
+        /// <summary>The gable walls' thickness: the walls' it follows, else its own.</summary>
+        public static float RoofGableThickness(BuildingPlan p, PlanRoof roof)
+        {
+            int w = RoofWall(p, roof);
+            return Mathf.Max(0.02f, w >= 0 ? p.walls[w].thickness : roof.gableThickness);
+        }
+
+        public static RoofSpec Roof(BuildingPlan p, int index, out float bottom)
+        {
+            var r = p.roofs[index];
+            bottom = RoofBase(p, r);
+            return new RoofSpec
+            {
+                outline = PlanOps.ToNodes(RoofOutline(p, r), true),
+                type = r.type,
+                pitch = r.pitch,
+                overhang = Mathf.Max(0f, r.overhang),
+                thickness = Mathf.Max(0.02f, r.thickness),
+                gableThickness = RoofGableThickness(p, r),
+                turn = r.turn,
+                fillGables = r.fillGables,
+                ground = -bottom, // the building's origin, under the roof
+            };
+        }
+
+        /// <summary>The roof can be built as its type (a sloped one needs square corners; a shed one a rectangle).</summary>
+        public static bool RoofFits(BuildingPlan p, int index)
+        {
+            var r = p.roofs[index];
+            var outline = RoofOutline(p, r);
+            return outline.Count >= 3 && (r.type == RoofType.Flat || RoofMesher.CanSlope(PlanOps.ToNodes(outline, true), r.type));
+        }
+
+        /// <summary>Roof, underside, eaves, gables, gutters; empty ones as 2.43 fills them.</summary>
+        public static Material[] RoofMaterials(PlanRoof r)
+        {
+            var roof = r.roofMaterial != null ? r.roofMaterial : BuilderSystem.DefaultMaterial(null);
+            var eaves = r.edgeMaterial != null ? r.edgeMaterial : roof;
+            return new[] { roof, r.undersideMaterial ? r.undersideMaterial : roof, eaves,
+                r.gableMaterial ? r.gableMaterial : BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial), eaves };
+        }
+
+        /// <summary>The roof as 2.43's roof makes it, lifted to where it sits in the building.</summary>
+        public static void MeshRoof(MeshBuilder mb, RoofSpec s, float bottom)
+        {
+            RoofMesher.Build(mb, s);
+            mb.Move(0, Vector3.zero, Quaternion.identity, new Vector3(0f, bottom, 0f));
+        }
+
+        public static string RoofSignature(RoofSpec s, float bottom, Material[] mats)
+        {
+            var sb = new StringBuilder(256);
+            void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
+            sb.Append('R').Append((int)s.type).Append(s.turn ? 't' : '-').Append(s.fillGables ? 'g' : '-').Append(s.ceiling ? 'c' : '-')
+                .Append(s.gutters ? 'u' : '-').Append(s.downpipes ? 'd' : '-').Append(s.ridgeTiles ? 'r' : '-');
+            foreach (var n in s.outline) { F(n.p.x); F(n.p.y); sb.Append(n.hard ? 'h' : 's'); }
+            sb.Append('|'); F(s.pitch); F(s.overhang); F(s.thickness); F(s.gableThickness); F(s.parapet); F(s.ground); F(bottom);
+            Materials(sb, mats);
+            sb.Append(BuilderSystem.GeometryVersionId).Append(Version);
+            return sb.ToString();
         }
 
         public static string FloorSignature(FloorShape s, Material[] mats)

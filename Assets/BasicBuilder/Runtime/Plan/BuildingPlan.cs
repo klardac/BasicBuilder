@@ -23,6 +23,35 @@ namespace BasicBuilder
         public List<PlanFloor> floors = new List<PlanFloor>();
         /// <summary>Rooms: named groups of wall faces, with no geometry of their own (schema 2).</summary>
         public List<PlanRoom> rooms = new List<PlanRoom>();
+        /// <summary>Roofs (schema 2).</summary>
+        public List<PlanRoof> roofs = new List<PlanRoof>();
+    }
+
+    /// <summary>
+    /// A roof: flat, shed, gable or hip, over its own corners or following a closed wall's outer face or a room's walls by id,
+    /// so it moves with them. Its underside meets the outline at the top of the walls it follows (its own: the level's top),
+    /// raised by <see cref="raise"/>.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanRoof
+    {
+        public PartId id;
+        public PartId level;
+        public OutlineSource source;
+        public PartId follow;
+        /// <summary>The outline of an independent roof; empty while it follows something.</summary>
+        public List<PlanCorner> corners = new List<PlanCorner>();
+        public RoofType type = RoofType.Gable;
+        [Range(5f, 70f)] public float pitch = 30f;
+        [Min(0f)] public float overhang = 0.3f;
+        [Min(0.02f)] public float thickness = 0.15f;
+        /// <summary>Gable on a rectangle: the ridge across the short side. Shed: the slope the other way.</summary>
+        public bool turn;
+        public bool fillGables = true;
+        /// <summary>The gable walls' thickness, for an independent roof (one that follows takes its walls').</summary>
+        [Min(0.02f)] public float gableThickness = 0.2f;
+        public float raise;
+        public Material roofMaterial, undersideMaterial, edgeMaterial, gableMaterial;
     }
 
     /// <summary>

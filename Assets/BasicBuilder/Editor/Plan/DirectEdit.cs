@@ -162,7 +162,12 @@ namespace BasicBuilder.EditorTools
         {
             var p = d.Plan;
             PartId id;
-            if (t.IsFloor)
+            if (t.IsRoof)
+            {
+                if (t.roof < 0 || t.roof >= p.roofs.Count) return;
+                id = p.roofs[t.roof].id;
+            }
+            else if (t.IsFloor)
             {
                 if (t.floor < 0 || t.floor >= p.floors.Count) return;
                 var f = p.floors[t.floor];
@@ -198,11 +203,12 @@ namespace BasicBuilder.EditorTools
         internal static bool Selected(out BuildingData d, out PlanTarget t)
         {
             d = selected;
-            t = new PlanTarget { edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1 };
+            t = new PlanTarget { edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1 };
             if (d == null || !d.Usable || !d.TryFind(selectedPart, out var part)) return false;
             t.wall = part.wall;
             switch (part.kind)
             {
+                case PartKind.Roof: t.kind = DragKind.Roof; t.wall = -1; t.roof = part.index; return true;
                 case PartKind.Floor: t.kind = DragKind.Floor; t.wall = -1; t.floor = part.index; return true;
                 case PartKind.FloorCorner: t.kind = DragKind.FloorCorner; t.wall = -1; t.floor = part.wall; t.corner = part.index; return true;
                 case PartKind.FloorEdge: t.kind = DragKind.FloorEdge; t.wall = -1; t.floor = part.wall; t.edge = part.index; return true;
@@ -400,7 +406,19 @@ namespace BasicBuilder.EditorTools
                 var t = hovered;
                 var p = d.Plan;
                 var menu = new GenericMenu();
-                if (t.IsFloor)
+                if (t.IsRoof)
+                {
+                    var r = p.roofs[t.roof];
+                    var rid = r.id;
+                    foreach (RoofType type in System.Enum.GetValues(typeof(RoofType)))
+                    {
+                        var to = type;
+                        menu.AddItem(new GUIContent("Type/" + type), r.type == type, () => SetRoofType(d, rid, to));
+                    }
+                    if (r.source != OutlineSource.Independent) menu.AddItem(new GUIContent("Unlink Roof"), false, () => UnlinkRoof(d, rid));
+                    menu.AddItem(new GUIContent("Delete Roof"), false, () => { if (PlanEdits.Edit(d, "Delete Roof", q => BuildingPlanOps.RemoveRoof(q, rid))) ClearSelection(); PlanMeshes.Build(d); });
+                }
+                else if (t.IsFloor)
                 {
                     var f = p.floors[t.floor];
                     var fid = f.id;
@@ -420,11 +438,12 @@ namespace BasicBuilder.EditorTools
                     BuildingPlanOps.Followers(p, wid, followers);
                     if (w.closed && followers.Count == 0) menu.AddItem(new GUIContent("Add Floor"), false, () => AddFloorUnder(d, wid));
                     if (w.closed) menu.AddItem(new GUIContent("Add Room Inside"), false, () => AddRoomIn(d, wid));
+                    if (w.closed && !p.roofs.Exists(r => r.source == OutlineSource.FollowWall && r.follow == wid)) menu.AddItem(new GUIContent("Add Roof"), false, () => AddRoofOn(d, wid));
                     menu.AddItem(new GUIContent("Delete Wall"), false, () =>
                     {
                         int linked = Linked(d.Plan, wid, null, null);
                         bool unlink = linked > 0 && EditorUtility.DisplayDialog("Delete wall",
-                            $"{linked} floor(s) or room(s) depend on this wall. Unlink the floors (they keep their shape), drop the rooms on it, and delete the wall?",
+                            $"{linked} floor(s), roof(s) or room(s) depend on this wall. Unlink the floors and roofs (they keep their shape), drop the rooms on it, and delete the wall?",
                             "Unlink and delete", "Cancel");
                         if (linked == 0 || unlink) { if (DeleteWall(d, wid, unlink)) ClearSelection(); }
                     });
@@ -560,7 +579,8 @@ namespace BasicBuilder.EditorTools
             if (Linked(d.Plan, wall, floors, rooms) > 0 && !unlinkFollowers) return false;
             bool ok = PlanEdits.Edit(d, "Delete Wall", p =>
             {
-                foreach (var f in floors) if (!Unlink(p, f)) return false;
+                // roofs first: one that follows a room needs the room's walls to keep its shape
+                foreach (var f in floors) if (BuildingPlanOps.Roof(p, f) != null ? !UnlinkRoof(p, f) : !Unlink(p, f)) return false;
                 foreach (var r in rooms) BuildingPlanOps.RemoveRoom(p, r);
                 return BuildingPlanOps.RemoveWall(p, wall);
             });
@@ -574,8 +594,61 @@ namespace BasicBuilder.EditorTools
             floors ??= new List<PartId>();
             rooms ??= new List<PartId>();
             BuildingPlanOps.RoomsUsing(p, wall, rooms);
+            foreach (var r in p.roofs) if (PlanGeometry.Follows(p, r, wall)) floors.Add(r.id);
             foreach (var f in p.floors) if (PlanGeometry.Follows(p, f, wall)) floors.Add(f.id);
             return floors.Count + rooms.Count;
+        }
+
+        /// <summary>A roof on a closed wall, following it (gable where its corners are square, else flat).</summary>
+        internal static PartId AddRoofOn(BuildingData d, PartId wall)
+        {
+            PartId id = default;
+            PlanEdits.Edit(d, "Add Roof", p =>
+            {
+                id = BuildingPlanOps.AddRoofOn(p, wall);
+                if (id.IsNone) return false;
+                int i = p.roofs.Count - 1;
+                if (!PlanGeometry.RoofFits(p, i)) p.roofs[i].type = RoofType.Flat;
+                return true;
+            });
+            PlanMeshes.Build(d);
+            return id;
+        }
+
+        /// <summary>Changes a roof's type; refused when its outline cannot carry it.</summary>
+        internal static bool SetRoofType(BuildingData d, PartId roof, RoofType type)
+        {
+            bool ok = PlanEdits.Edit(d, "Roof Type", p =>
+            {
+                var r = BuildingPlanOps.Roof(p, roof);
+                if (r == null || r.type == type) return false;
+                r.type = type;
+                return PlanGeometry.RoofFits(p, p.roofs.IndexOf(r));
+            });
+            if (!ok) message = $"This roof's outline cannot carry a {type} roof.";
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
+        /// <summary>A roof that follows a wall or room gets the outline it has now as its own: it looks the same and stays when they move.</summary>
+        internal static bool UnlinkRoof(BuildingData d, PartId roof)
+        {
+            bool ok = PlanEdits.Edit(d, "Unlink Roof", p => UnlinkRoof(p, roof));
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
+        static bool UnlinkRoof(BuildingPlan p, PartId roof)
+        {
+            var r = BuildingPlanOps.Roof(p, roof);
+            if (r == null) return false;
+            float bottom = PlanGeometry.RoofBase(p, r), level = bottom - r.raise;
+            foreach (var l in p.levels) if (l.id == r.level) level = l.elevation + PlanGeometry.ClearHeight(p, l);
+            float gables = PlanGeometry.RoofGableThickness(p, r);
+            var pts = PlanGeometry.RoofOutline(p, r).ConvertAll(q => q.position);
+            if (!BuildingPlanOps.UnlinkRoof(p, roof, pts, gables)) return false;
+            r.raise = bottom - level; // it stays where it was: on its own it sits on its level's top
+            return true;
         }
 
         /// <summary>A room on the inside of a closed wall, with a floor following it.</summary>
@@ -609,6 +682,21 @@ namespace BasicBuilder.EditorTools
         static void Draw(BuildingData d, BuildingPlan p, PlanTarget t, List<int> misfits, Color color)
         {
             if (t.IsFloor) { DrawFloor(d, p, t, color); return; }
+            if (t.IsRoof)
+            {
+                if (t.roof < 0 || t.roof >= p.roofs.Count) return;
+                var r = p.roofs[t.roof];
+                float y = PlanGeometry.RoofBase(p, r) + 0.015f;
+                using (new Handles.DrawingScope(color, d.transform.localToWorldMatrix))
+                {
+                    loop.Clear();
+                    foreach (var q in PlanGeometry.RoofOutline(p, r)) loop.Add(new Vector3(q.position.x, y, q.position.y));
+                    if (loop.Count > 0) loop.Add(loop[0]);
+                    Handles.DrawAAPolyLine(4f, loop.ToArray());
+                    if (message != null) Handles.Label(new Vector3(t.local.x, y + 0.3f, t.local.z), message, EditorStyles.whiteBoldLabel);
+                }
+                return;
+            }
             if (t.wall < 0 || t.wall >= p.walls.Count) return;
             var w = p.walls[t.wall];
             float bottom = PlanPicking.WallBottom(p, w), top = bottom + PlanPicking.WallHeight(p, w) + 0.015f;

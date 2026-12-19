@@ -1,0 +1,205 @@
+using System.Collections.Generic;
+using BasicBuilder.EditorTools;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.Tests
+{
+    /// <summary>3.0 alpha A3.1c: flat, shed, gable and hip roofs, of their own or following a wall or a room.</summary>
+    public class PlanRoofTests
+    {
+        readonly List<Object> made = new List<Object>();
+
+        [SetUp]
+        public void SetUp() => Undo.ClearAll();
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var o in made) if (o) Object.DestroyImmediate(o);
+            made.Clear();
+            Undo.ClearAll();
+        }
+
+        T Keep<T>(T o) where T : Object { made.Add(o is Component c ? c.gameObject : o); return o; }
+
+        static readonly Vector2[] Box = { new Vector2(0, 0), new Vector2(6, 0), new Vector2(6, 4), new Vector2(0, 4) };
+
+        // a 6 x 4 closed wall with a floor under it and a roof on it, all following the wall
+        BuildingData House(RoofType type = RoofType.Gable)
+        {
+            var d = Keep(new GameObject("Roofed").AddComponent<BuildingData>());
+            d.SetPlan(BuildingPlanOps.New());
+            PartId wall = default;
+            Assert.IsTrue(PlanEdits.Edit(d, "House", p =>
+            {
+                wall = BuildingPlanOps.AddWall(p, p.levels[0].id, Box, true);
+                return !BuildingPlanOps.AddFloorUnder(p, wall).IsNone && !BuildingPlanOps.AddRoofOn(p, wall, type).IsNone;
+            }));
+            PlanMeshes.Build(d);
+            Undo.ClearAll();
+            return d;
+        }
+
+        static string Json(BuildingData d) => JsonUtility.ToJson(d.Plan);
+
+        static List<Vector2> Outline(BuildingData d, int roof = 0) => PlanGeometry.RoofOutline(d.Plan, d.Plan.roofs[roof]).ConvertAll(q => q.position);
+
+        static Mesh MeshOf(BuildingData d) { PlanMeshes.Build(d); return d.GetComponent<MeshFilter>().sharedMesh; }
+
+        static HashSet<Vector3> Rounded(Vector3[] vs)
+        {
+            var set = new HashSet<Vector3>();
+            foreach (var v in vs) set.Add(new Vector3(Mathf.Round(v.x * 1e4f), Mathf.Round(v.y * 1e4f), Mathf.Round(v.z * 1e4f)));
+            return set;
+        }
+
+        [TestCase(RoofType.Flat)]
+        [TestCase(RoofType.Shed)]
+        [TestCase(RoofType.Gable)]
+        [TestCase(RoofType.Hip)]
+        public void ARoofOnAWall_IsTheSameAs243(RoofType type)
+        {
+            var b = Keep(LevelOps.CreateBuilding("Old", Vector3.zero));
+            b.foundationDepth = 0f;
+            var level = b.GetLevels()[0];
+            var w = PartOps.CreateWall(System.Array.ConvertAll(Box, q => new PlanPoint(q.x, q.y)), true, level.transform, 0.2f);
+            BuilderSystem.Refresh(w, true);
+            var r = RoofOps.OnWall(w);
+            r.type = type;
+            BuilderSystem.Refresh(r, true);
+
+            var d = Keep(new GameObject("Plan").AddComponent<BuildingData>());
+            d.SetPlan(BuildingPlanOps.New());
+            Assert.IsTrue(PlanEdits.Edit(d, "House", p => !BuildingPlanOps.AddRoofOn(p, BuildingPlanOps.AddWall(p, p.levels[0].id, Box, true), type).IsNone));
+            PlanMeshes.Build(d);
+            PlanMeshTests.SameGeometry(new[]
+            {
+                (w.GetComponent<MeshFilter>().sharedMesh, w.transform.localToWorldMatrix, w.GetComponent<MeshRenderer>().sharedMaterials),
+                (r.GetComponent<MeshFilter>().sharedMesh, r.transform.localToWorldMatrix, r.GetComponent<MeshRenderer>().sharedMaterials),
+            }, d.GetComponent<MeshFilter>().sharedMesh, d.GetComponent<MeshRenderer>().sharedMaterials);
+        }
+
+        [Test]
+        public void WallFloorAndRoof_MoveTogether_InOneUndo_AndTheDragEqualsAFullBuild()
+        {
+            var d = House();
+            string before = Json(d);
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(6, 1, 2) });
+            Assert.IsTrue(drag.Move(new Vector2(1f, 0f), true));
+            drag.Show();
+            var shown = Rounded(d.GetComponent<MeshFilter>().sharedMesh.vertices);
+            int shownCount = d.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+            Assert.IsTrue(drag.Commit());
+            float maxX = float.MinValue; foreach (var q in Outline(d)) maxX = Mathf.Max(maxX, q.x);
+            Assert.AreEqual(7.1f, maxX, 1e-4f, "the roof reaches the moved wall's outer face");
+            float floorX = float.MinValue; foreach (var q in PlanGeometry.FloorOutline(d.Plan, d.Plan.floors[0])) floorX = Mathf.Max(floorX, q.position.x);
+            Assert.AreEqual(7.1f, floorX, 1e-4f, "and so does the floor");
+            var full = MeshOf(d);
+            Assert.AreEqual(full.vertexCount, shownCount, "the drag's partial update = a full rebuild");
+            CollectionAssert.AreEquivalent(Rounded(full.vertices), shown);
+            Undo.PerformUndo();
+            Assert.AreEqual(before, Json(d), "one Undo step: wall, floor and roof");
+        }
+
+        [Test]
+        public void ACornerDragThatWouldBreakAGableRoof_StopsAtTheLastValidState()
+        {
+            var d = House();
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Corner, wall = 0, corner = 2, edge = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(6, 1, 4) });
+            drag.Move(new Vector2(0.5f, 0.3f), true); // the corner off square: a gable cannot be built on it
+            Assert.IsTrue(drag.Stopped);
+            Assert.IsTrue(PlanGeometry.RoofFits(drag.preview, 0));
+            drag.Cancel();
+
+            // a flat roof takes any outline
+            Assert.IsTrue(DirectEdit.SetRoofType(d, d.Plan.roofs[0].id, RoofType.Flat));
+            drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Corner, wall = 0, corner = 2, edge = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(6, 1, 4) });
+            Assert.IsTrue(drag.Move(new Vector2(0.5f, 0.3f), true));
+            Assert.IsFalse(drag.Stopped);
+            Assert.IsTrue(drag.Commit());
+            Assert.IsFalse(DirectEdit.SetRoofType(d, d.Plan.roofs[0].id, RoofType.Hip), "not square any more: refused");
+            Assert.AreEqual(RoofType.Flat, d.Plan.roofs[0].type);
+        }
+
+        [Test]
+        public void Unlinking_KeepsTheRoof_AndItStaysWhenTheWallMoves()
+        {
+            var d = House(RoofType.Hip);
+            var m0 = MeshOf(d);
+            var v0 = m0.vertices;
+            var outline = Outline(d);
+            Assert.IsTrue(DirectEdit.UnlinkRoof(d, d.Plan.roofs[0].id));
+            Assert.AreEqual(OutlineSource.Independent, d.Plan.roofs[0].source);
+            var v1 = MeshOf(d).vertices;
+            Assert.AreEqual(v0.Length, v1.Length);
+            for (int i = 0; i < v0.Length; i++) Assert.That((v0[i] - v1[i]).sqrMagnitude, Is.LessThan(1e-10f), "nothing visible changes");
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(6, 1, 2) });
+            drag.Move(new Vector2(1f, 0f), true);
+            Assert.IsTrue(drag.Commit());
+            CollectionAssert.AreEqual(outline, Outline(d), "an unlinked roof does not follow the wall");
+        }
+
+        [Test]
+        public void DeletingAWallUnderARoof_IsRefused_UnlessTheRoofAndFloorAreUnlinked()
+        {
+            var d = House();
+            var wall = d.Plan.walls[0].id;
+            var outline = Outline(d);
+            string before = Json(d);
+            Assert.IsFalse(DirectEdit.DeleteWall(d, wall, false));
+            Assert.AreEqual(before, Json(d));
+            Assert.IsTrue(DirectEdit.DeleteWall(d, wall, true));
+            Assert.AreEqual(OutlineSource.Independent, d.Plan.roofs[0].source);
+            CollectionAssert.AreEqual(outline, Outline(d), "the roof keeps its shape");
+            Undo.PerformUndo();
+            Assert.AreEqual(before, Json(d));
+        }
+
+        [Test]
+        public void ARoofOverARoom_CoversItsWallsAndFollowsThem()
+        {
+            var d = DirectEdit.CreateRoomBox(); // 4 x 3 inside, walls 0.2
+            Keep(d);
+            PartId roof = default;
+            Assert.IsTrue(PlanEdits.Edit(d, "Roof", p => !(roof = BuildingPlanOps.AddRoofOver(p, p.rooms[0].id, RoofType.Hip)).IsNone));
+            var o = Outline(d);
+            Assert.AreEqual(-2.2f, Mathf.Min(o[0].x, o[2].x), 1e-4f); Assert.AreEqual(2.2f, Mathf.Max(o[0].x, o[2].x), 1e-4f);
+            Assert.AreEqual(-1.7f, Mathf.Min(o[0].y, o[2].y), 1e-4f); Assert.AreEqual(1.7f, Mathf.Max(o[0].y, o[2].y), 1e-4f);
+            Assert.AreEqual(PlanGeometry.Spec(d.Plan, 0).top, PlanGeometry.RoofBase(d.Plan, d.Plan.roofs[0]), 1e-5f, "on the walls' top");
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(2.1f, 1f, 0f) });
+            Assert.IsTrue(drag.Move(new Vector2(0.5f, 0f), true));
+            Assert.IsTrue(drag.Commit());
+            float maxX = float.MinValue; foreach (var q in Outline(d)) maxX = Mathf.Max(maxX, q.x);
+            Assert.AreEqual(2.7f, maxX, 1e-4f);
+        }
+
+        [Test]
+        public void Picking_TheRoofFromAbove_SelectsItAndDoesNotDragIt()
+        {
+            var d = House();
+            d.transform.position = Vector3.zero;
+            Assert.IsTrue(PlanPicking.Pick(new Ray(new Vector3(3f, 20f, 1f), Vector3.down), null, out var hit, out var t, out _));
+            Assert.AreSame(d, hit);
+            Assert.AreEqual(DragKind.Roof, t.kind);
+            Assert.AreEqual(0, t.roof);
+            var drag = new PlanDrag(d, t);
+            Assert.IsFalse(drag.Move(new Vector2(1f, 0f), true));
+            drag.Cancel();
+            DirectEdit.Select(d, t);
+            Assert.IsTrue(DirectEdit.Selected(out var sd, out var st));
+            Assert.AreSame(d, sd);
+            Assert.AreEqual(DragKind.Roof, st.kind);
+            DirectEdit.ClearSelection();
+        }
+
+        [Test]
+        public void SameRoofedHouses_ShareOneMesh()
+        {
+            var a = House();
+            var b = House();
+            Assert.AreSame(a.GetComponent<MeshFilter>().sharedMesh, b.GetComponent<MeshFilter>().sharedMesh);
+        }
+    }
+}

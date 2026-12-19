@@ -163,6 +163,16 @@ namespace BasicBuilder.EditorTools
                 piece.kind = PartKind.Floor; piece.index = i;
                 l.order.Add(piece);
             }
+            for (int i = 0; i < preview.roofs.Count; i++)
+            {
+                var r = preview.roofs[i];
+                bool remake = kind == PartKind.None || !moved.IsNone && PlanGeometry.Follows(preview, r, moved);
+                var piece = Dragged(l, r.id, remake, out bool fresh);
+                if (piece.mats == null) piece.mats = PlanGeometry.RoofMaterials(r);
+                if (fresh) { var spec = PlanGeometry.Roof(preview, i, out float bottom); PlanGeometry.MeshRoof(piece.mb, spec, bottom); }
+                piece.kind = PartKind.Roof; piece.index = i;
+                l.order.Add(piece);
+            }
             if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
             var mats = Combine(l.order, l.own, dragging: true);
             Release(l, keepOwn: true);
@@ -228,7 +238,7 @@ namespace BasicBuilder.EditorTools
         // returns the mesh key.
         static string Pieces(BuildingPlan p, Live l)
         {
-            var kept = new Dictionary<PartId, Piece>(p.walls.Count + p.floors.Count);
+            var kept = new Dictionary<PartId, Piece>(p.walls.Count + p.floors.Count + p.roofs.Count);
             var sb = new StringBuilder("U0#"); // no lightmap UVs: a mesh with them has another key
             l.order.Clear();
             for (int i = 0; i < p.walls.Count; i++)
@@ -259,6 +269,21 @@ namespace BasicBuilder.EditorTools
                 }
                 piece.kind = PartKind.Floor; piece.index = i;
                 kept[p.floors[i].id] = piece;
+                l.order.Add(piece);
+                sb.Append(sig).Append('#');
+            }
+            for (int i = 0; i < p.roofs.Count; i++)
+            {
+                var spec = PlanGeometry.Roof(p, i, out float bottom);
+                var mats = PlanGeometry.RoofMaterials(p.roofs[i]);
+                string sig = PlanGeometry.RoofSignature(spec, bottom, mats);
+                if (!l.parts.TryGetValue(p.roofs[i].id, out var piece) || piece.sig != sig)
+                {
+                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false }, mats = mats };
+                    PlanGeometry.MeshRoof(piece.mb, spec, bottom);
+                }
+                piece.kind = PartKind.Roof; piece.index = i;
+                kept[p.roofs[i].id] = piece;
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
             }

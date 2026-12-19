@@ -5,7 +5,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>What a press on a 3.0 building grabs.</summary>
-    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom, Floor, FloorEdge, FloorCorner, Hole }
+    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom, Floor, FloorEdge, FloorCorner, Hole, Roof }
 
     /// <summary>
     /// A part of a building under the mouse: which wall, which edge or corner (by place), which opening; or which floor
@@ -15,8 +15,9 @@ namespace BasicBuilder.EditorTools
     {
         public DragKind kind;
         public int wall, edge, corner, opening;
-        public int floor, floorHole;
-        public bool IsFloor => kind >= DragKind.Floor;
+        public int floor, floorHole, roof;
+        public bool IsFloor => kind >= DragKind.Floor && kind <= DragKind.Hole;
+        public bool IsRoof => kind == DragKind.Roof;
         /// <summary>The point hit, in the building's space.</summary>
         public Vector3 local;
         /// <summary>Hit in an opening's hole (no geometry there), not on the wall or the opening's sides.</summary>
@@ -88,7 +89,9 @@ namespace BasicBuilder.EditorTools
                 if (!solid && !hole || t >= distance) continue;
                 distance = t;
                 building = d;
-                target = kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local) : Classify(d.Plan, index, local);
+                target = kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
+                    : kind == PartKind.Roof ? new PlanTarget { kind = DragKind.Roof, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = index, local = local }
+                    : Classify(d.Plan, index, local);
                 target.hole = hole;
             }
             return building != null;
