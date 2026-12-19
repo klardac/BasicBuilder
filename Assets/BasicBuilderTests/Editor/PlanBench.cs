@@ -216,6 +216,166 @@ namespace BasicBuilder.Tests
             Debug.Log(sb.ToString());
         }
 
+        // the full A3.1 house: House() plus a floor under the outer wall with a stair hole and a gable roof with gutters, downpipes and ridge tiles
+        static BuildingPlan FullHouse(float width = 10f)
+        {
+            var p = House(width);
+            var outer = p.walls[0].id;
+            var floor = BuildingPlanOps.AddFloorUnder(p, outer);
+            BuildingPlanOps.AddHole(p, floor, new[] { new Vector2(2f, 2f), new Vector2(3.2f, 2f), new Vector2(3.2f, 4f), new Vector2(2f, 4f) });
+            var r = BuildingPlanOps.Roof(p, BuildingPlanOps.AddRoofOn(p, outer, RoofType.Gable));
+            r.gutters = true; r.downpipes = true; r.ridgeTiles = true;
+            return p;
+        }
+
+        // the same house in 2.43.1: a building with its level, walls, openings, floor, hole and roof as GameObjects
+        static (Building b, BuilderWall outer, BuilderRoof roof) OldHouse(float width, Vector3 at)
+        {
+            var b = LevelOps.CreateBuilding("Old house", at);
+            b.foundationDepth = 0f;
+            var level = b.GetLevels()[0];
+            var outer = PartOps.CreateWall(new[] { new PlanPoint(0, 0), new PlanPoint(width, 0), new PlanPoint(width, 6), new PlanPoint(0, 6) }, true, level.transform, 0.2f);
+            var part = PartOps.CreateWall(new[] { new PlanPoint(width * 0.5f, 0), new PlanPoint(width * 0.5f, 6) }, false, level.transform, 0.12f);
+            void Add(BuilderWall w, Vector3 pos, OpeningKind kind)
+            {
+                var go = new GameObject(kind.ToString()); go.transform.SetParent(w.transform, false); go.transform.localPosition = pos;
+                var o = go.AddComponent<BuilderOpening>(); o.kind = kind; if (kind == OpeningKind.Door) { o.width = 0.9f; o.height = 2.1f; }
+            }
+            Add(outer, new Vector3(2, 0.9f, 0), OpeningKind.Window); Add(outer, new Vector3(width - 2, 0.9f, 0), OpeningKind.Window);
+            Add(outer, new Vector3(width - 2, 0.9f, 6), OpeningKind.Window); Add(outer, new Vector3(2, 0.9f, 6), OpeningKind.Window);
+            Add(outer, new Vector3(width, 0, 3), OpeningKind.Door); Add(part, new Vector3(width * 0.5f, 0, 3), OpeningKind.Door);
+            BuilderSystem.Refresh(outer, true); BuilderSystem.Refresh(part, true);
+            var f = PartOps.FloorFromWall(outer);
+            var hole = new GameObject("Hole").AddComponent<BuilderFloorHole>();
+            hole.transform.SetParent(f.transform, false);
+            hole.transform.localPosition = new Vector3(2.6f, 0f, 3f);
+            hole.width = 1.2f; hole.depth = 2f;
+            BuilderSystem.Refresh(f, true);
+            var r = RoofOps.OnWall(outer);
+            r.gutters = true; r.downpipes = true; r.ridgeTiles = true;
+            BuilderSystem.Refresh(r, true);
+            return (b, outer, r);
+        }
+
+        static long MeshBytes(IEnumerable<MeshFilter> fs) => fs.Select(f => f.sharedMesh).Where(m => m != null).Distinct().Sum(m => Profiler.GetRuntimeMemorySizeLong(m));
+
+        [Test]
+        public void MeasureA31()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var sb = new StringBuilder("# 3.0 alpha A3.1: full house, 2.43.1 vs 3.0 (CPU, editor batch mode)\n\n");
+            sb.Append($"Unity {Application.unityVersion}, {SystemInfo.processorType}. The house: a 10 x 6 closed wall with 4 windows and a door, a partition with a door, a floor under the outer wall with a 1.2 x 2 m hole, a gable roof on the outer wall with gutters, downpipes and ridge tiles. 2.43.1 builds it as its parts (GameObjects); 3.0 as one plan and one mesh.\n\n");
+
+            // one house
+            var (ob, oouter, oroof) = OldHouse(10f, Vector3.zero);
+            var nd = new GameObject("New house").AddComponent<BuildingData>();
+            nd.SetPlan(FullHouse());
+            PlanMeshes.Build(nd);
+            sb.Append("## One house\n\n| | GameObjects | renderers | colliders | meshes | mesh memory (KB) | vertices | triangles |\n|---|---|---|---|---|---|---|---|\n");
+            void Row(string what, GameObject root)
+            {
+                var fs = root.GetComponentsInChildren<MeshFilter>(true);
+                var ms = fs.Select(f => f.sharedMesh).Where(m => m != null).Distinct().ToList();
+                sb.Append($"| {what} | {root.GetComponentsInChildren<Transform>(true).Length} | {root.GetComponentsInChildren<Renderer>(true).Length} | {root.GetComponentsInChildren<Collider>(true).Length} | {ms.Count} | {MeshBytes(fs) / 1024} | {ms.Sum(m => m.vertexCount)} | {ms.Sum(m => m.triangles.Length / 3)} |\n");
+            }
+            Row("2.43.1", ob.gameObject);
+            Row("3.0 alpha", nd.gameObject);
+
+            // build time from nothing, each house a little different (no shared mesh to reuse)
+            var oldBuild = new List<double>(); var newBuild = new List<double>();
+            for (int i = 0; i < 25; i++)
+            {
+                var sw = Stopwatch.StartNew();
+                var (b, _, _) = OldHouse(9f + i * 0.04f, new Vector3(0, 0, 40));
+                double t = sw.Elapsed.TotalMilliseconds;
+                Object.DestroyImmediate(b.gameObject);
+                var d = new GameObject("Built").AddComponent<BuildingData>();
+                sw.Restart();
+                d.SetPlan(FullHouse(9f + i * 0.04f));
+                PlanMeshes.Build(d);
+                double u = sw.Elapsed.TotalMilliseconds;
+                Object.DestroyImmediate(d.gameObject);
+                if (i >= 5) { oldBuild.Add(t); newBuild.Add(u); }
+            }
+            sb.Append("\n## Times\n\n| measure | n | median | P95 | max | unit |\n|---|---|---|---|---|---|\n");
+            Stats(oldBuild, sb, "2.43.1: make and build a house (different sizes)");
+            Stats(newBuild, sb, "3.0: make and build a house (different sizes)");
+
+            // dragging the outer wall's east edge: wall, floor and roof change
+            var oldDrag = new List<double>();
+            for (int i = 0; i < 80; i++)
+            {
+                float x = 10f + Mathf.Sin(i * 0.2f) * 1.2f;
+                var sw = Stopwatch.StartNew();
+                var q = new List<PlanPoint>(oouter.points);
+                for (int k = 1; k <= 2; k++) { var c = q[k]; c.position.x = x; q[k] = c; }
+                oouter.points = q;
+                BuilderSystem.Refresh(oouter);
+                BuilderSystem.Refresh(oroof); // follows the wall; 2.43.1's floor made from a wall does not follow it
+                if (i >= 20) oldDrag.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            Stats(oldDrag, sb, "2.43.1: east wall moved, wall and roof refreshed (floor does not follow), each move");
+            var target = new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(10f, 1f, 3f) };
+            var first = new List<double>(); var warm = new List<double>(); var up = new List<double>();
+            for (int g = 0; g < 15; g++)
+            {
+                var drag = new PlanDrag(nd, target);
+                var sw = Stopwatch.StartNew();
+                drag.Move(new Vector2(0.3f, 0f), false); drag.Show();
+                if (g >= 3) first.Add(sw.Elapsed.TotalMilliseconds);
+                for (int i = 0; i < 60; i++)
+                {
+                    sw.Restart();
+                    if (drag.Move(new Vector2(Mathf.Sin(i * 0.2f) * 1.2f, 0f), false)) drag.Show();
+                    if (g >= 3) warm.Add(sw.Elapsed.TotalMilliseconds);
+                }
+                sw.Restart();
+                drag.Commit();
+                up.Add(sw.Elapsed.TotalMilliseconds);
+                Undo.PerformUndo();
+                PlanMeshes.Build(nd);
+            }
+            Stats(first, sb, "3.0: first move of a gesture (east wall; wall, floor, roof)");
+            Stats(warm, sb, "3.0: warm move: Move + mesh shown (east wall; wall, floor, roof)");
+            Stats(up, sb, "3.0: MouseUp (one Undo, share a mesh again)");
+            Object.DestroyImmediate(ob.gameObject); Object.DestroyImmediate(nd.gameObject);
+            Undo.ClearAll();
+
+            // 100 same houses
+            sb.Append("\n## 100 same houses\n\n| | build all (ms) | GameObjects | renderers | colliders | meshes | mesh memory (KB) |\n|---|---|---|---|---|---|---|\n");
+            {
+                var roots = new List<GameObject>();
+                var sw = Stopwatch.StartNew();
+                for (int i = 0; i < 100; i++) roots.Add(OldHouse(10f, new Vector3(i % 10 * 15f, 0, i / 10 * 12f)).b.gameObject);
+                double ms = sw.Elapsed.TotalMilliseconds;
+                var fs = roots.SelectMany(r => r.GetComponentsInChildren<MeshFilter>(true)).ToList();
+                sb.Append($"| 2.43.1 | {Ms(ms)} | {roots.Sum(r => r.GetComponentsInChildren<Transform>(true).Length)} | {roots.Sum(r => r.GetComponentsInChildren<Renderer>(true).Length)} | {roots.Sum(r => r.GetComponentsInChildren<Collider>(true).Length)} | {fs.Select(f => f.sharedMesh).Distinct().Count()} | {MeshBytes(fs) / 1024} |\n");
+                foreach (var r in roots) Object.DestroyImmediate(r);
+            }
+            {
+                var json = JsonUtility.ToJson(FullHouse());
+                var all = new List<BuildingData>();
+                var sw = Stopwatch.StartNew();
+                for (int i = 0; i < 100; i++)
+                {
+                    var d = new GameObject("House " + i).AddComponent<BuildingData>();
+                    d.transform.position = new Vector3(i % 10 * 15f, 0, i / 10 * 12f);
+                    d.SetPlan(JsonUtility.FromJson<BuildingPlan>(json));
+                    PlanMeshes.Build(d);
+                    all.Add(d);
+                }
+                double ms = sw.Elapsed.TotalMilliseconds;
+                var fs = all.Select(d => d.GetComponent<MeshFilter>()).ToList();
+                sb.Append($"| 3.0 alpha | {Ms(ms)} | {all.Sum(d => d.GetComponentsInChildren<Transform>(true).Length)} | {all.Count} | 0 | {fs.Select(f => f.sharedMesh).Distinct().Count()} | {MeshBytes(fs) / 1024} |\n");
+                foreach (var d in all) Object.DestroyImmediate(d.gameObject);
+            }
+            sb.Append("\n3.0 alpha has no colliders yet (A4). 2.43.1's drag row is a lower bound: it leaves out its Scene View handles and Undo recording.\n");
+
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(Out)));
+            File.WriteAllText(Out, sb.ToString());
+            Debug.Log(sb.ToString());
+        }
+
         [Test]
         public void MeasureA3()
         {
