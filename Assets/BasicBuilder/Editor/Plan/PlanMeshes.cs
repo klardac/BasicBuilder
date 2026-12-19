@@ -99,6 +99,13 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Makes (or finds) the building's mesh for its plan as it is now.</summary>
+        /// <summary>Roofs left out of the meshes (and so of picking), to edit what is under them. An editor setting, not in the plan.</summary>
+        public static bool HideRoofs
+        {
+            get => UnityEditor.EditorPrefs.GetBool("BasicBuilder3.HideRoofs", false);
+            set => UnityEditor.EditorPrefs.SetBool("BasicBuilder3.HideRoofs", value);
+        }
+
         public static void Build(BuildingData d)
         {
             var l = Track(d);
@@ -166,7 +173,8 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < preview.roofs.Count; i++)
             {
                 var r = preview.roofs[i];
-                bool remake = kind == PartKind.None || !moved.IsNone && PlanGeometry.Follows(preview, r, moved);
+                if (HideRoofs) break;
+                bool remake = kind == PartKind.None || kind == PartKind.Roof && i == index || !moved.IsNone && PlanGeometry.Follows(preview, r, moved);
                 var piece = Dragged(l, r.id, remake, out bool fresh);
                 if (piece.mats == null) piece.mats = PlanGeometry.RoofMaterials(r);
                 if (fresh) { var spec = PlanGeometry.Roof(preview, i, out float bottom); PlanGeometry.MeshRoof(piece.mb, spec, bottom); }
@@ -272,7 +280,7 @@ namespace BasicBuilder.EditorTools
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
             }
-            for (int i = 0; i < p.roofs.Count; i++)
+            for (int i = 0; i < p.roofs.Count && !HideRoofs; i++)
             {
                 var spec = PlanGeometry.Roof(p, i, out float bottom);
                 var mats = PlanGeometry.RoofMaterials(p.roofs[i]);

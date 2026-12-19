@@ -5,7 +5,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>What a press on a 3.0 building grabs.</summary>
-    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom, Floor, FloorEdge, FloorCorner, Hole, Roof }
+    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom, Floor, FloorEdge, FloorCorner, Hole, Roof, HoleEdge, RoofEdge, RoofCorner }
 
     /// <summary>
     /// A part of a building under the mouse: which wall, which edge or corner (by place), which opening; or which floor
@@ -16,8 +16,8 @@ namespace BasicBuilder.EditorTools
         public DragKind kind;
         public int wall, edge, corner, opening;
         public int floor, floorHole, roof;
-        public bool IsFloor => kind >= DragKind.Floor && kind <= DragKind.Hole;
-        public bool IsRoof => kind == DragKind.Roof;
+        public bool IsFloor => kind >= DragKind.Floor && kind <= DragKind.Hole || kind == DragKind.HoleEdge;
+        public bool IsRoof => kind == DragKind.Roof || kind == DragKind.RoofEdge || kind == DragKind.RoofCorner;
         /// <summary>The point hit, in the building's space.</summary>
         public Vector3 local;
         /// <summary>Hit in an opening's hole (no geometry there), not on the wall or the opening's sides.</summary>
@@ -90,7 +90,7 @@ namespace BasicBuilder.EditorTools
                 distance = t;
                 building = d;
                 target = kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
-                    : kind == PartKind.Roof ? new PlanTarget { kind = DragKind.Roof, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = index, local = local }
+                    : kind == PartKind.Roof ? ClassifyRoof(d.Plan, index, local)
                     : Classify(d.Plan, index, local);
                 target.hole = hole;
             }
@@ -179,9 +179,13 @@ namespace BasicBuilder.EditorTools
             var f = p.floors[floorIndex];
             var r = new PlanTarget { kind = DragKind.Floor, wall = -1, edge = -1, corner = -1, opening = -1, floor = floorIndex, floorHole = -1, local = local };
             var at = new Vector2(local.x, local.z);
-            const float band = 0.3f;
+            const float band = 0.3f, holeEdge = 0.12f;
             for (int h = 0; h < f.holes.Count; h++)
-                if (Nearest(f.holes[h].corners, at, out _, out _, out _) < band || Inside(f.holes[h].corners, at)) { r.kind = DragKind.Hole; r.floorHole = h; return r; }
+            {
+                float near = Nearest(f.holes[h].corners, at, out int he, out _, out _);
+                if (near < holeEdge) { r.kind = DragKind.HoleEdge; r.floorHole = h; r.edge = he; return r; } // its rim: resize
+                if (near < band || Inside(f.holes[h].corners, at)) { r.kind = DragKind.Hole; r.floorHole = h; return r; }
+            }
             if (f.source != OutlineSource.Independent) return r;
             float dist = Nearest(f.corners, at, out int e, out float along, out float length);
             if (e < 0 || dist > band) return r;
@@ -189,6 +193,22 @@ namespace BasicBuilder.EditorTools
             r.kind = DragKind.FloorEdge;
             if (along < band) { r.kind = DragKind.FloorCorner; r.corner = e; }
             else if (along > length - band) { r.kind = DragKind.FloorCorner; r.corner = (e + 1) % f.corners.Count; }
+            return r;
+        }
+
+        /// <summary>Which part of a roof a point on it is on: an independent roof's edge or corner near its outline (out to its eaves), else the roof.</summary>
+        public static PlanTarget ClassifyRoof(BuildingPlan p, int roofIndex, Vector3 local)
+        {
+            var roof = p.roofs[roofIndex];
+            var r = new PlanTarget { kind = DragKind.Roof, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = roofIndex, local = local };
+            if (roof.source != OutlineSource.Independent) return r;
+            float band = Mathf.Max(0f, roof.overhang) + 0.3f;
+            float dist = Nearest(roof.corners, new Vector2(local.x, local.z), out int e, out float along, out float length);
+            if (e < 0 || dist > band) return r;
+            r.edge = e;
+            r.kind = DragKind.RoofEdge;
+            if (along < band) { r.kind = DragKind.RoofCorner; r.corner = e; }
+            else if (along > length - band) { r.kind = DragKind.RoofCorner; r.corner = (e + 1) % roof.corners.Count; }
             return r;
         }
 

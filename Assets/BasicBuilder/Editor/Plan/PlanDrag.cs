@@ -33,6 +33,8 @@ namespace BasicBuilder.EditorTools
         readonly PlanOpening[] openings;
         readonly float wallHeight;
         readonly List<int> followers = new List<int>(2); // floors that follow the wall dragged (places)
+        readonly float holeSpan;
+        public const float MinHole = 0.2f;
         readonly List<int> roofs = new List<int>(1); // sloped roofs that follow it: they must keep their square corners
         readonly List<int> scratch = new List<int>(8);
         bool startFits;
@@ -43,17 +45,34 @@ namespace BasicBuilder.EditorTools
             this.target = target;
             preview = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(data.Plan));
             openings = preview.openings.ToArray();
-            if (target.IsRoof) { corners = holeCorners = new PlanCorner[0]; return; } // selected, not dragged: it moves with its walls
+            if (target.IsRoof)
+            {
+                // a roof is only selected; an independent one's edges and corners drag like a floor's
+                var r = preview.roofs[target.roof];
+                holeCorners = new PlanCorner[0];
+                corners = target.kind == DragKind.Roof ? new PlanCorner[0] : r.corners.ToArray();
+                if (target.kind == DragKind.RoofEdge)
+                {
+                    Vector2 a = corners[target.edge].position, b = corners[(target.edge + 1) % corners.Length].position;
+                    var u = (b - a).normalized;
+                    axis = new Vector2(u.y, -u.x);
+                }
+                startFits = PlanGeometry.RoofFits(preview, target.roof);
+                return;
+            }
             if (target.IsFloor)
             {
                 var f = preview.floors[target.floor];
                 corners = f.corners.ToArray();
                 holeCorners = target.floorHole >= 0 ? f.holes[target.floorHole].corners.ToArray() : new PlanCorner[0];
-                if (target.kind == DragKind.FloorEdge)
+                if (target.kind == DragKind.FloorEdge || target.kind == DragKind.HoleEdge)
                 {
-                    Vector2 a = corners[target.edge].position, b = corners[(target.edge + 1) % corners.Length].position;
+                    var loop = target.kind == DragKind.HoleEdge ? holeCorners : corners;
+                    Vector2 a = loop[target.edge].position, b = loop[(target.edge + 1) % loop.Length].position;
                     var u = (b - a).normalized;
                     axis = new Vector2(u.y, -u.x);
+                    if (target.kind == DragKind.HoleEdge)
+                        foreach (var c in loop) holeSpan = Mathf.Max(holeSpan, Mathf.Abs(Vector2.Dot(c.position - a, axis))); // the hole's size across the edge
                 }
                 startFits = PlanGeometry.FloorFits(preview, target.floor);
                 return;
@@ -84,7 +103,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A move in the floor plane (x, z), not along one axis.</summary>
-        public static bool Planar(DragKind k) => k == DragKind.Corner || k == DragKind.FloorCorner || k == DragKind.Hole;
+        public static bool Planar(DragKind k) => k == DragKind.Corner || k == DragKind.FloorCorner || k == DragKind.Hole || k == DragKind.RoofCorner;
 
         public static float Snap(float v) => Mathf.Round(v / Grid) * Grid;
         static float Down(float v) => Mathf.Sign(v) * Mathf.Floor(Mathf.Abs(v) / Grid + 1e-4f) * Grid;
@@ -92,7 +111,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Moves to <paramref name="want"/> (from the press), or as far towards it as everything fits. True when the preview changed.</summary>
         public bool Move(Vector2 want, bool snap)
         {
-            if (target.kind == DragKind.Floor || target.IsRoof) return false; // selected, not dragged (what follows a wall moves with it)
+            if (target.kind == DragKind.Floor || target.kind == DragKind.Roof) return false; // selected, not dragged (what follows a wall moves with it)
             if (snap) want = new Vector2(Snap(want.x), Snap(want.y));
             if (!Planar(target.kind)) want.y = 0f;
             if (want == Delta) return false;
@@ -119,6 +138,8 @@ namespace BasicBuilder.EditorTools
             Restore();
             Apply(v);
             scratch.Clear();
+            if (target.IsRoof) return PlanGeometry.RoofFits(preview, target.roof) || !startFits;
+            if (target.kind == DragKind.HoleEdge && HoleSize(v.x) < MinHole - 1e-4f) return false;
             if (target.IsFloor) return PlanGeometry.FloorFits(preview, target.floor) || !startFits;
             bool ok = BuildingPlanOps.Fits(preview, target.wall, wallHeight, scratch) && FollowersFit();
             if (target.opening >= 0)
@@ -130,8 +151,25 @@ namespace BasicBuilder.EditorTools
             return ok || !startFits && target.opening < 0;
         }
 
+        // the hole's size across the dragged edge after a move along its axis (the axis points away from the rest of the hole)
+        float HoleSize(float v) => holeSpan + v * HoleSide();
+
+        float HoleSide()
+        {
+            Vector2 a = holeCorners[target.edge].position, mid = Vector2.zero;
+            foreach (var c in holeCorners) mid += c.position;
+            mid /= holeCorners.Length;
+            return Vector2.Dot(a - mid, axis) >= 0f ? 1f : -1f;
+        }
+
         void Restore()
         {
+            if (target.IsRoof)
+            {
+                var r = preview.roofs[target.roof];
+                for (int k = 0; k < corners.Length; k++) r.corners[k] = corners[k];
+                return;
+            }
             if (target.IsFloor)
             {
                 var f = preview.floors[target.floor];
@@ -146,6 +184,18 @@ namespace BasicBuilder.EditorTools
 
         void Apply(Vector2 v)
         {
+            if (target.IsRoof)
+            {
+                var r = preview.roofs[target.roof];
+                if (target.kind == DragKind.RoofEdge)
+                {
+                    int e1 = (target.edge + 1) % corners.Length;
+                    Move(r.corners, target.edge, corners[target.edge].position + axis * v.x);
+                    Move(r.corners, e1, corners[e1].position + axis * v.x);
+                }
+                else if (target.kind == DragKind.RoofCorner) Move(r.corners, target.corner, corners[target.corner].position + v);
+                return;
+            }
             if (target.IsFloor)
             {
                 var f = preview.floors[target.floor];
@@ -160,6 +210,12 @@ namespace BasicBuilder.EditorTools
                     case DragKind.Hole:
                         var hc = f.holes[target.floorHole].corners;
                         for (int k = 0; k < holeCorners.Length; k++) Move(hc, k, holeCorners[k].position + v);
+                        break;
+                    case DragKind.HoleEdge:
+                        var he = f.holes[target.floorHole].corners;
+                        int h1 = (target.edge + 1) % holeCorners.Length;
+                        Move(he, target.edge, holeCorners[target.edge].position + axis * v.x);
+                        Move(he, h1, holeCorners[h1].position + axis * v.x);
                         break;
                 }
                 return;
@@ -196,7 +252,8 @@ namespace BasicBuilder.EditorTools
         /// <summary>Shows the preview now.</summary>
         public void Show()
         {
-            if (target.IsFloor) PlanMeshes.Preview(data, preview, PartKind.Floor, target.floor);
+            if (target.IsRoof) PlanMeshes.Preview(data, preview, PartKind.Roof, target.roof);
+            else if (target.IsFloor) PlanMeshes.Preview(data, preview, PartKind.Floor, target.floor);
             else PlanMeshes.Preview(data, preview, PartKind.Wall, target.wall);
         }
 
@@ -209,6 +266,13 @@ namespace BasicBuilder.EditorTools
                 UnityEditor.Undo.IncrementCurrentGroup();
                 done = PlanEdits.Edit(data, label ?? Label(target.kind), p =>
                 {
+                    if (target.IsRoof)
+                    {
+                        var r = p.roofs[target.roof];
+                        var pr = preview.roofs[target.roof];
+                        for (int k = 0; k < pr.corners.Count; k++) r.corners[k] = pr.corners[k];
+                        return true;
+                    }
                     if (target.IsFloor)
                     {
                         var f = p.floors[target.floor];
@@ -240,6 +304,9 @@ namespace BasicBuilder.EditorTools
             DragKind.FloorEdge => "Move Floor Edge",
             DragKind.FloorCorner => "Move Floor Corner",
             DragKind.Hole => "Move Hole",
+            DragKind.HoleEdge => "Resize Hole",
+            DragKind.RoofEdge => "Move Roof Edge",
+            DragKind.RoofCorner => "Move Roof Corner",
             _ => "Resize Opening",
         };
     }

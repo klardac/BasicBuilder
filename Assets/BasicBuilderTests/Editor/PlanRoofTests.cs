@@ -250,6 +250,126 @@ namespace BasicBuilder.Tests
             DirectEdit.ClearSelection();
         }
 
+        // ------------------------------------------------------------------ A3.1e: independent roofs and holes edited directly
+
+        BuildingData IndependentRoof(RoofType type)
+        {
+            var d = Keep(new GameObject("Own roof").AddComponent<BuildingData>());
+            d.SetPlan(BuildingPlanOps.New());
+            Assert.IsTrue(PlanEdits.Edit(d, "Roof", p => !BuildingPlanOps.AddRoof(p, p.levels[0].id, Box, type).IsNone));
+            PlanMeshes.Build(d);
+            Undo.ClearAll();
+            return d;
+        }
+
+        static float MaxX(IEnumerable<Vector2> pts) { float m = float.MinValue; foreach (var q in pts) m = Mathf.Max(m, q.x); return m; }
+
+        [Test]
+        public void AnIndependentRoofsEdge_IsPickedAtItsEaves_AndDragsIn10cmSteps_AsOneUndo()
+        {
+            var d = IndependentRoof(RoofType.Hip);
+            string before = Json(d);
+            Assert.IsTrue(PlanPicking.Pick(new Ray(new Vector3(6.2f, 20f, 2f), Vector3.down), null, out var hit, out var t, out _));
+            Assert.AreSame(d, hit);
+            Assert.AreEqual(DragKind.RoofEdge, t.kind);
+            Assert.AreEqual(1, t.edge, "the east edge");
+            var drag = new PlanDrag(d, t);
+            Assert.IsTrue(drag.Move(new Vector2(0.73f, 0f), true));
+            drag.Show();
+            Assert.IsTrue(drag.Commit());
+            Assert.AreEqual(6.7f, MaxX(Outline(d)), 1e-4f);
+            Assert.IsTrue(PlanGeometry.RoofFits(d.Plan, 0), "still a hip roof");
+            Undo.PerformUndo();
+            Assert.AreEqual(before, Json(d), "one Undo step");
+        }
+
+        [Test]
+        public void AnIndependentRoofsCorner_StopsBeforeBreakingASlope_AndMovesFreelyOnAFlatRoof()
+        {
+            var d = IndependentRoof(RoofType.Hip);
+            Assert.IsTrue(PlanPicking.Pick(new Ray(new Vector3(6.1f, 20f, 4.1f), Vector3.down), null, out _, out var t, out _));
+            Assert.AreEqual(DragKind.RoofCorner, t.kind);
+            Assert.AreEqual(2, t.corner);
+            var drag = new PlanDrag(d, t);
+            drag.Move(new Vector2(0.5f, 0.3f), true);
+            Assert.IsTrue(drag.Stopped);
+            Assert.IsTrue(PlanGeometry.RoofFits(drag.preview, 0));
+            drag.Cancel();
+
+            Assert.IsTrue(DirectEdit.SetRoofType(d, d.Plan.roofs[0].id, RoofType.Flat));
+            drag = new PlanDrag(d, t);
+            Assert.IsTrue(drag.Move(new Vector2(0.5f, 0.3f), true));
+            Assert.IsFalse(drag.Stopped);
+            Assert.IsTrue(drag.Commit());
+            Assert.AreEqual(new Vector2(6.5f, 4.3f), d.Plan.roofs[0].corners[2].position);
+        }
+
+        [Test]
+        public void ALinkedRoof_IsNotEditedOnItsOwn_ItsEdgesBelongToItsWall()
+        {
+            var d = House(RoofType.Hip);
+            Assert.IsTrue(PlanPicking.Pick(new Ray(new Vector3(6.25f, 20f, 2f), Vector3.down), null, out _, out var t, out _));
+            Assert.AreEqual(DragKind.Roof, t.kind, "a roof that follows its wall is only selected");
+            Assert.IsFalse(new PlanDrag(d, t).Move(new Vector2(1f, 0f), true));
+            PlanMeshes.EndPreview(d);
+            Assert.AreEqual(OutlineSource.FollowWall, d.Plan.roofs[0].source, "never unlinked without the user");
+        }
+
+        [Test]
+        public void AHolesRim_ResizesIt_DownToItsSmallestSize_KeepingItsId_AsOneUndo()
+        {
+            var d = DirectEdit.CreateSample(); // a floor under the outer wall with a hole (2.4, 0.4) .. (3.6, 2.4)
+            Keep(d);
+            d.transform.position = Vector3.zero;
+            PlanMeshes.Build(d);
+            Undo.ClearAll();
+            string before = Json(d);
+            var hole = d.Plan.floors[0].holes[0].id;
+            Assert.IsTrue(PlanPicking.Pick(new Ray(new Vector3(3.65f, 5f, 1.4f), Vector3.down), null, out _, out var t, out _));
+            Assert.AreEqual(DragKind.HoleEdge, t.kind, "its rim");
+            var drag = new PlanDrag(d, t);
+            Assert.IsTrue(drag.Move(new Vector2(0.5f * Mathf.Sign(drag.axis.x), 0f), true));
+            Assert.IsTrue(drag.Commit());
+            Assert.AreEqual(4.1f, MaxX(d.Plan.floors[0].holes[0].corners.ConvertAll(c => c.position)), 1e-4f, "wider");
+            Assert.AreEqual(hole, d.Plan.floors[0].holes[0].id);
+            Undo.PerformUndo();
+            Assert.AreEqual(before, Json(d), "one Undo step");
+            PlanMeshes.Build(d);
+
+            drag = new PlanDrag(d, t);
+            drag.Move(new Vector2(-3f * Mathf.Sign(drag.axis.x), 0f), true); // past its other side
+            Assert.IsTrue(drag.Stopped);
+            float x = MaxX(drag.preview.floors[0].holes[0].corners.ConvertAll(c => c.position));
+            Assert.That(x, Is.InRange(2.4f + PlanDrag.MinHole - 1e-3f, 2.4f + PlanDrag.MinHole + 0.1f + 1e-3f), "no smaller than its smallest size");
+            drag.Cancel();
+        }
+
+        [Test]
+        public void HidingRoofs_LetsThePartsUnderThemBePicked_AndLeavesThePlanAlone()
+        {
+            var d = House();
+            string before = Json(d);
+            var ray = new Ray(new Vector3(3f, 20f, 1f), Vector3.down);
+            Assert.IsTrue(PlanPicking.Pick(ray, null, out _, out var t, out _));
+            Assert.AreEqual(DragKind.Roof, t.kind);
+            bool was = PlanMeshes.HideRoofs;
+            try
+            {
+                PlanMeshes.HideRoofs = true;
+                PlanMeshes.Build(d);
+                Assert.IsTrue(PlanPicking.Pick(ray, null, out _, out t, out _));
+                Assert.AreEqual(DragKind.Floor, t.kind, "the floor under the roof");
+                Assert.AreEqual(before, Json(d));
+            }
+            finally
+            {
+                PlanMeshes.HideRoofs = was;
+                PlanMeshes.Build(d);
+            }
+            Assert.IsTrue(PlanPicking.Pick(ray, null, out _, out t, out _));
+            Assert.AreEqual(DragKind.Roof, t.kind, "back");
+        }
+
         [Test]
         public void SameRoofedHouses_ShareOneMesh()
         {

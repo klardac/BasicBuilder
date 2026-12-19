@@ -165,7 +165,13 @@ namespace BasicBuilder.EditorTools
             if (t.IsRoof)
             {
                 if (t.roof < 0 || t.roof >= p.roofs.Count) return;
-                id = p.roofs[t.roof].id;
+                var r = p.roofs[t.roof];
+                id = t.kind switch
+                {
+                    DragKind.RoofCorner => r.corners[t.corner].id,
+                    DragKind.RoofEdge => r.corners[t.edge].edge,
+                    _ => r.id,
+                };
             }
             else if (t.IsFloor)
             {
@@ -175,7 +181,7 @@ namespace BasicBuilder.EditorTools
                 {
                     DragKind.FloorCorner => f.corners[t.corner].id,
                     DragKind.FloorEdge => f.corners[t.edge].edge,
-                    DragKind.Hole => f.holes[t.floorHole].id,
+                    DragKind.Hole or DragKind.HoleEdge => f.holes[t.floorHole].id,
                     _ => f.id,
                 };
             }
@@ -209,6 +215,8 @@ namespace BasicBuilder.EditorTools
             switch (part.kind)
             {
                 case PartKind.Roof: t.kind = DragKind.Roof; t.wall = -1; t.roof = part.index; return true;
+                case PartKind.RoofCorner: t.kind = DragKind.RoofCorner; t.wall = -1; t.roof = part.wall; t.corner = part.index; return true;
+                case PartKind.RoofEdge: t.kind = DragKind.RoofEdge; t.wall = -1; t.roof = part.wall; t.edge = part.index; return true;
                 case PartKind.Floor: t.kind = DragKind.Floor; t.wall = -1; t.floor = part.index; return true;
                 case PartKind.FloorCorner: t.kind = DragKind.FloorCorner; t.wall = -1; t.floor = part.wall; t.corner = part.index; return true;
                 case PartKind.FloorEdge: t.kind = DragKind.FloorEdge; t.wall = -1; t.floor = part.wall; t.edge = part.index; return true;
@@ -667,6 +675,25 @@ namespace BasicBuilder.EditorTools
             return id;
         }
 
+        const string HideRoofsMenu = Menu + "Hide roofs";
+
+        /// <summary>Roofs out of the meshes and of picking, to edit what is under them; Undo, the plans and the scene are not touched.</summary>
+        [MenuItem(HideRoofsMenu)]
+        internal static void ToggleHideRoofs()
+        {
+            PlanMeshes.HideRoofs = !PlanMeshes.HideRoofs;
+            ClearSelection();
+            foreach (var d in Object.FindObjectsByType<BuildingData>(FindObjectsSortMode.None)) if (d.Usable) PlanMeshes.Build(d);
+            SceneView.RepaintAll();
+        }
+
+        [MenuItem(HideRoofsMenu, true)]
+        static bool HideRoofsChecked()
+        {
+            UnityEditor.Menu.SetChecked(HideRoofsMenu, PlanMeshes.HideRoofs);
+            return true;
+        }
+
         [MenuItem(Menu + "Create room")]
         internal static BuildingData CreateRoomBox()
         {
@@ -696,10 +723,23 @@ namespace BasicBuilder.EditorTools
                 float y = PlanGeometry.RoofBase(p, r) + 0.015f;
                 using (new Handles.DrawingScope(color, d.transform.localToWorldMatrix))
                 {
-                    loop.Clear();
-                    foreach (var q in PlanGeometry.RoofOutline(p, r)) loop.Add(new Vector3(q.position.x, y, q.position.y));
-                    if (loop.Count > 0) loop.Add(loop[0]);
-                    Handles.DrawAAPolyLine(4f, loop.ToArray());
+                    if (t.kind == DragKind.RoofEdge)
+                    {
+                        Vector2 a = r.corners[t.edge].position, b = r.corners[(t.edge + 1) % r.corners.Count].position;
+                        Handles.DrawAAPolyLine(6f, new Vector3(a.x, y, a.y), new Vector3(b.x, y, b.y));
+                    }
+                    else if (t.kind == DragKind.RoofCorner)
+                    {
+                        var c = r.corners[t.corner].position;
+                        Handles.DrawWireDisc(new Vector3(c.x, y, c.y), Vector3.up, 0.3f);
+                    }
+                    else
+                    {
+                        loop.Clear();
+                        foreach (var q in PlanGeometry.RoofOutline(p, r)) loop.Add(new Vector3(q.position.x, y, q.position.y));
+                        if (loop.Count > 0) loop.Add(loop[0]);
+                        Handles.DrawAAPolyLine(4f, loop.ToArray());
+                    }
                     if (message != null) Handles.Label(new Vector3(t.local.x, y + 0.3f, t.local.z), message, EditorStyles.whiteBoldLabel);
                 }
                 return;
@@ -755,6 +795,14 @@ namespace BasicBuilder.EditorTools
                         break;
                     case DragKind.Hole:
                         if (t.floorHole < f.holes.Count) Loop(f.holes[t.floorHole].corners, y);
+                        break;
+                    case DragKind.HoleEdge:
+                        if (t.floorHole < f.holes.Count)
+                        {
+                            var hc = f.holes[t.floorHole].corners;
+                            Vector2 ha = hc[t.edge].position, hb = hc[(t.edge + 1) % hc.Count].position;
+                            Handles.DrawAAPolyLine(6f, new Vector3(ha.x, y, ha.y), new Vector3(hb.x, y, hb.y));
+                        }
                         break;
                     default:
                         loop.Clear();
