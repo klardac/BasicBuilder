@@ -20,10 +20,10 @@ namespace BasicBuilder.Tests
     {
         static string Out => System.Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/alpha-a6-bench.md";
         static string Ms(double v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-        static double Pct(List<double> s, double q) { var x = s.OrderBy(v => v).ToList(); return x[Mathf.Clamp(Mathf.CeilToInt((float)(q * x.Count)) - 1, 0, x.Count - 1)]; }
+        internal static double Pct(List<double> s, double q) { var x = s.OrderBy(v => v).ToList(); return x[Mathf.Clamp(Mathf.CeilToInt((float)(q * x.Count)) - 1, 0, x.Count - 1)]; }
         const float Spacing = 20f;
 
-        static List<BuildingData> Town(int n)
+        internal static List<BuildingData> Town(int n)
         {
             int side = Mathf.CeilToInt(Mathf.Sqrt(n));
             var all = new List<BuildingData>(n);
@@ -74,7 +74,7 @@ namespace BasicBuilder.Tests
         }
 
         // offscreen frames of the whole town from above, each waited for (a pixel read back), median of 20
-        static double Render(Vector3 centre, float extent)
+        internal static double Render(Vector3 centre, float extent)
         {
             var go = new GameObject("Bench camera");
             var cam = go.AddComponent<Camera>();
