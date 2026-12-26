@@ -19,7 +19,7 @@ namespace BasicBuilder.EditorTools
     [InitializeOnLoad]
     internal static class DirectEdit
     {
-        const string Menu = "Tools/Basic Builder 3 Alpha/";
+        internal const string Menu = "Tools/Basic Builder 3 Alpha/";
         static readonly int Hint = "BasicBuilder3.DirectEdit".GetHashCode();
         static readonly Color Accent = new Color(0.05f, 0.88f, 0.68f), Soft = new Color(0.05f, 0.88f, 0.68f, 0.45f), Wrong = new Color(1f, 0.25f, 0.2f);
 

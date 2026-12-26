@@ -151,6 +151,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         public static void Preview(BuildingData d, BuildingPlan preview, PartKind kind = PartKind.None, int index = -1)
         {
+            Anchors.Preview(d, preview);
             var l = Track(d);
             l.order.Clear();
             for (int i = 0; i < preview.walls.Count; i++)
@@ -212,6 +213,7 @@ namespace BasicBuilder.EditorTools
             uvOf.Clear();
             l.revision = int.MinValue;
             Build(d);
+            Anchors.EndPreview(d);
         }
 
         // Whether wall i may join wall `changed`, where that one is now or where it was: an open wall (a closed one takes no

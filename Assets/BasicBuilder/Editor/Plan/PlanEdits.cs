@@ -21,11 +21,17 @@ namespace BasicBuilder.EditorTools
             }
             BuildingIds.Claim(data);
             string before = JsonUtility.ToJson(data.Plan);
+            Anchors.BeforeEdit(data);
             Undo.RecordObject(data, label);
             bool ok = change(data.Plan) && BuildingPlanOps.Validate(data.Plan);
             if (!ok) JsonUtility.FromJsonOverwrite(before, data.Plan);
             data.Changed();
-            if (ok) EditorUtility.SetDirty(data);
+            if (ok)
+            {
+                EditorUtility.SetDirty(data);
+                int lost = Anchors.Follow(data, data.Plan, true);
+                if (lost > 0) Debug.LogWarning($"{data.name}: {lost} anchored object(s) lost their part and stay where they are.", data);
+            }
             return ok;
         }
     }
