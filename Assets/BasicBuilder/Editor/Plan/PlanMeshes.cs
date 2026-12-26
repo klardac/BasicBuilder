@@ -123,7 +123,7 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             string key = Pieces(d.Plan, l);
-            if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh) { Show(mf, mr, same.mesh, l.materials); return; }
+            if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh) { Show(mf, mr, same.mesh, l.materials); PlanColliders.Sync(d, key, same.mesh); return; }
             if (!shared.TryGetValue(key, out var s))
             {
                 var mesh = new Mesh { name = "Basic Builder 3 • " + d.name, hideFlags = HideFlags.HideAndDontSave };
@@ -135,6 +135,7 @@ namespace BasicBuilder.EditorTools
             Release(l);
             l.key = key;
             Show(mf, mr, s.mesh, l.materials);
+            PlanColliders.Sync(d, key, s.mesh);
         }
 
         /// <summary>The picking data of the building's shared mesh; none while it is dragged or not built.</summary>

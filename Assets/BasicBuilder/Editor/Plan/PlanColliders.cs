@@ -1,0 +1,276 @@
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// A 3.0 building's colliders, under its "Colliders" child, made from its plan as 2.43 makes its parts' colliders:
+    /// <list type="bullet">
+    /// <item>walls: boxes round their openings (an opening is never closed by a collider);</item>
+    /// <item>floors: boxes when their sides meet square, else few convex pieces, round their holes;</item>
+    /// <item>railings: a box along each straight piece;</item>
+    /// <item>roofs, chimneys and stairs (a smooth ramp over each flight): one mesh collider.</item>
+    /// </list>
+    /// Made again when the building's mesh key changes, after an edit or a drag's release (never during a drag). The child's
+    /// layer and <see cref="BuildingColliders"/> settings (trigger, physics material) stay, as does the building itself.
+    /// </summary>
+    internal static class PlanColliders
+    {
+        public const string HolderName = "Colliders";
+        static readonly int[] One = new int[16]; // every submesh into one
+
+        // the collider meshes (solid parts, convex floor pieces) of each collider key, and the holders using them
+        static readonly Dictionary<string, (List<Mesh> meshes, HashSet<int> users)> meshes = new Dictionary<string, (List<Mesh>, HashSet<int>)>();
+
+        /// <summary>Colliders made since the editor started (to check they are not made during a drag).</summary>
+        internal static int Made { get; private set; }
+
+        /// <summary>Brings the building's colliders up to its plan (<paramref name="key"/>: its mesh key; <paramref name="render"/>: its mesh).</summary>
+        public static void Sync(BuildingData d, string key, Mesh render)
+        {
+            var p = d.Plan;
+            var holder = d.transform.Find(HolderName);
+            if (p.colliders == PartCollider.None)
+            {
+                if (holder != null) Clear(holder);
+                if (holder != null && holder.TryGetComponent(out BuildingColliders off)) Leave(off);
+                return;
+            }
+            string want = p.colliders + "|" + key;
+            BuildingColliders settings;
+            if (holder == null)
+            {
+                var go = new GameObject(HolderName) { layer = d.gameObject.layer };
+                go.transform.SetParent(d.transform, false);
+                settings = go.AddComponent<BuildingColliders>();
+                holder = go.transform;
+            }
+            else if (!holder.TryGetComponent(out settings)) settings = holder.gameObject.AddComponent<BuildingColliders>();
+            if (settings.key == want && Whole(holder, render))
+            {
+                if (meshes.TryGetValue(want, out var e)) e.users.Add(settings.GetInstanceID()); // a copy of a building uses them too
+                return;
+            }
+            Leave(settings);
+            Clear(holder);
+            if (p.colliders == PartCollider.Mesh) Add<MeshCollider>(holder, "Mesh").sharedMesh = render;
+            else Simple(p, holder, want, settings);
+            foreach (var c in holder.GetComponentsInChildren<Collider>(true))
+            {
+                c.isTrigger = settings.isTrigger;
+                c.sharedMaterial = settings.material;
+                c.gameObject.layer = holder.gameObject.layer;
+            }
+            settings.key = want;
+            Made++;
+        }
+
+        // every mesh collider still has its mesh (meshes are not saved: after a reload they are made again)
+        static bool Whole(Transform holder, Mesh render)
+        {
+            foreach (var mc in holder.GetComponentsInChildren<MeshCollider>(true))
+                if (mc.sharedMesh == null || mc.name == "Mesh" && mc.sharedMesh != render) return false;
+            return true;
+        }
+
+        static void Clear(Transform holder)
+        {
+            for (int i = holder.childCount - 1; i >= 0; i--) Object.DestroyImmediate(holder.GetChild(i).gameObject);
+        }
+
+        // the holder no longer uses its key's meshes: they go when no holder does
+        static void Leave(BuildingColliders settings)
+        {
+            if (string.IsNullOrEmpty(settings.key) || !meshes.TryGetValue(settings.key, out var e)) { settings.key = ""; return; }
+            e.users.Remove(settings.GetInstanceID());
+            if (e.users.Count == 0)
+            {
+                foreach (var m in e.meshes) if (m != null) Object.DestroyImmediate(m);
+                meshes.Remove(settings.key);
+            }
+            settings.key = "";
+        }
+
+        static T Add<T>(Transform holder, string name) where T : Collider
+        {
+            var go = new GameObject(name) { layer = holder.gameObject.layer };
+            go.transform.SetParent(holder, false);
+            return go.AddComponent<T>();
+        }
+
+        static void Box(Transform holder, Vector3 centre, Quaternion rotation, Vector3 size)
+        {
+            var b = Add<BoxCollider>(holder, "Box");
+            b.transform.localPosition = centre;
+            b.transform.localRotation = rotation;
+            b.size = size;
+        }
+
+        static void Simple(BuildingPlan p, Transform holder, string key, BuildingColliders settings)
+        {
+            // made again when not there, or lost (after a reload); the holders using them stay listed
+            bool made = !meshes.TryGetValue(key, out var e) || e.meshes.Exists(m => m == null);
+            if (made) e = (new List<Mesh>(), e.users ?? new HashSet<int>());
+            int next = 0;
+            Mesh MeshOf(System.Action<MeshBuilder> build)
+            {
+                // the same key: the same meshes, in the same order
+                if (!made) return next < e.meshes.Count ? e.meshes[next++] : null;
+                var mb = new MeshBuilder { keepPrimitives = false };
+                build(mb);
+                var m = mb.ToMesh("Basic Builder 3 Collider", null, false);
+                m.hideFlags = HideFlags.HideAndDontSave;
+                e.meshes.Add(m);
+                next++;
+                return m;
+            }
+
+            for (int i = 0; i < p.walls.Count; i++) Walls(holder, PlanGeometry.Spec(p, i));
+            for (int i = 0; i < p.floors.Count; i++) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
+            foreach (var rl in p.railings) Railing(holder, PlanGeometry.Railing(p, rl, out var turn, out var at), turn, at);
+
+            bool solid = p.roofs.Count > 0 || p.stairs.Count > 0;
+            if (solid)
+            {
+                var mesh = MeshOf(mb =>
+                {
+                    for (int i = 0; i < p.roofs.Count; i++)
+                    {
+                        var spec = PlanGeometry.Roof(p, i, out float bottom);
+                        int from = mb.VertexCount;
+                        var part = new MeshBuilder { keepPrimitives = false };
+                        PlanGeometry.MeshRoof(part, spec, bottom);
+                        mb.Append(part, One);
+                        RoofMesher.Surface surface = null;
+                        foreach (var rp in p.roofs[i].parts)
+                        {
+                            if (rp.kind != RoofPartKind.Chimney) continue; // windows and panels lie on the roof
+                            surface ??= new RoofMesher.Surface(spec);
+                            var c = new MeshBuilder { keepPrimitives = false };
+                            if (PlanGeometry.MeshRoofPart(c, surface, bottom, rp)) mb.Append(c, One);
+                        }
+                    }
+                    foreach (var st in p.stairs)
+                    {
+                        // a smooth ramp over each flight, easy for a character to walk (2.43's Ramp collider)
+                        var r = new MeshBuilder { keepPrimitives = false };
+                        StairMesher.Build(r, PlanGeometry.Stairs(p, st), true);
+                        r.Move(0, Vector3.zero, PlanGeometry.StairsTurn(st), PlanGeometry.StairsOrigin(p, st));
+                        mb.Append(r, One);
+                    }
+                });
+                if (mesh != null && mesh.vertexCount > 0) Add<MeshCollider>(holder, "Roofs and Stairs").sharedMesh = mesh;
+            }
+            if (made) meshes[key] = e;
+            e.users.Add(settings.GetInstanceID());
+        }
+
+        // 2.43's wall boxes: each straight piece split round its openings (niches are not holes), lengthened at corners
+        static void Walls(Transform holder, WallSpec spec)
+        {
+            var path = new WallPath(spec.path, spec.closed, spec.startCap, spec.endCap);
+            float bottom = spec.bottom, top = spec.top, t = Mathf.Max(0.01f, spec.thickness), x = spec.offset;
+            var through = spec.openings.FindAll(o => o.kind != OpeningKind.Niche);
+            var st = path.stations;
+            for (int p = 0; p + 1 < st.Length; p++)
+            {
+                float s0 = st[p], s1 = st[p + 1];
+                if (s1 - s0 < 1e-3f) continue;
+                var xs = new List<float> { s0, s1 };
+                var ys = new List<float> { bottom, top };
+                var here = through.FindAll(o => o.s1 > s0 + 1e-4f && o.s0 < s1 - 1e-4f);
+                foreach (var o in here)
+                {
+                    xs.Add(Mathf.Clamp(o.s0, s0, s1)); xs.Add(Mathf.Clamp(o.s1, s0, s1));
+                    ys.Add(Mathf.Clamp(o.v0, bottom, top)); ys.Add(Mathf.Clamp(o.v1, bottom, top));
+                }
+                xs = Distinct(xs); ys = Distinct(ys);
+                var solid = new bool[xs.Count - 1, ys.Count - 1];
+                for (int i = 0; i + 1 < xs.Count; i++)
+                    for (int j = 0; j + 1 < ys.Count; j++)
+                    {
+                        float cx = (xs[i] + xs[i + 1]) * 0.5f, cy = (ys[j] + ys[j + 1]) * 0.5f;
+                        solid[i, j] = !here.Exists(o => cx > o.s0 && cx < o.s1 && cy > o.v0 && cy < o.v1);
+                    }
+                bool cornerA = path.closed || p > 0, cornerB = path.closed || p + 2 < st.Length;
+                foreach (var (a, b, lo, hi) in SimpleColliders.Cover(xs, ys, solid))
+                {
+                    Vector3 p0 = path.Position(a, x, (lo + hi) * 0.5f), p1 = path.Position(b, x, (lo + hi) * 0.5f);
+                    var d = p1 - p0;
+                    var dir = new Vector3(d.x, 0f, d.z).normalized;
+                    float ea = cornerA && a <= s0 + 1e-4f ? t * 0.5f : 0f, eb = cornerB && b >= s1 - 1e-4f ? t * 0.5f : 0f;
+                    Box(holder, (p0 + p1) * 0.5f + dir * ((eb - ea) * 0.5f), Quaternion.FromToRotation(Vector3.right, dir), new Vector3(d.magnitude + ea + eb, hi - lo, t));
+                }
+            }
+        }
+
+        static List<float> Distinct(List<float> l)
+        {
+            l.Sort();
+            var r = new List<float>();
+            foreach (float v in l) if (r.Count == 0 || v - r[r.Count - 1] > 1e-4f) r.Add(v);
+            return r;
+        }
+
+        // 2.43's floor colliders: boxes for square sides, else convex pieces (a box when one is a rectangle)
+        static void Floor(Transform holder, PlanGeometry.FloorShape s, System.Func<System.Action<MeshBuilder>, Mesh> meshOf)
+        {
+            var outline = s.outline.ConvertAll(n => n.p);
+            var holes = s.holes.ConvertAll(h => h.ConvertAll(n => n.p));
+            float bottom = s.bottom, top = s.top;
+            void B(Vector2 c, Vector2 size, Vector2 axis) => Box(holder, new Vector3(c.x, (bottom + top) * 0.5f, c.y),
+                Quaternion.FromToRotation(Vector3.right, new Vector3(axis.x, 0f, axis.y)), new Vector3(size.x, top - bottom, size.y));
+            var pieces = SimpleColliders.Rectilinear(outline, holes) ? null : SimpleColliders.ConvexPieces(outline, holes);
+            if (pieces == null || pieces.Count == 0)
+            {
+                foreach (var (c, size, axis) in SimpleColliders.FloorRects(outline, holes)) B(c, size, axis);
+                return;
+            }
+            foreach (var piece in pieces)
+            {
+                if (SimpleColliders.Rectangle(piece, out var c, out var size, out var axis)) { B(c, size, axis); continue; }
+                var mesh = meshOf(mb => Prism(mb, piece, bottom, top));
+                var mc = Add<MeshCollider>(holder, "Piece");
+                mc.convex = true;
+                mc.sharedMesh = mesh;
+            }
+        }
+
+        static void Prism(MeshBuilder mb, List<Vector2> outline, float bottom, float top)
+        {
+            int n = outline.Count;
+            for (int i = 0; i < n; i++) mb.AddVertex(new Vector3(outline[i].x, bottom, outline[i].y), Vector3.down, Vector2.zero);
+            for (int i = 0; i < n; i++) mb.AddVertex(new Vector3(outline[i].x, top, outline[i].y), Vector3.up, Vector2.zero);
+            for (int i = 1; i + 1 < n; i++) { mb.AddTriangle(0, i + 1, i, 0); mb.AddTriangle(n, n + i, n + i + 1, 0); }
+            for (int i = 0; i < n; i++)
+            {
+                int j = (i + 1) % n;
+                mb.AddTriangle(i, j, n + j, 0); mb.AddTriangle(i, n + j, n + i, 0);
+            }
+        }
+
+        // 2.43's railing boxes: one along each straight piece, as high as the rail, tilted with a flight
+        static void Railing(Transform holder, RailingSpec spec, Quaternion turn, Vector3 at)
+        {
+            var path = spec.path;
+            int n = path.Count, segments = spec.closed && n >= 3 ? n : n - 1;
+            float width = Mathf.Max(spec.postSize, spec.railWidth, spec.panelThickness);
+            float h = Mathf.Max(0.3f, spec.height);
+            for (int i = 0; i < segments; i++)
+            {
+                if (path[i].breakAfter) continue;
+                Vector3 a = at + turn * path[i].p, b = at + turn * path[(i + 1) % n].p, d = b - a;
+                float len = d.magnitude;
+                if (len < 0.01f) continue;
+                Vector3 dir = d / len;
+                Vector3 right = Vector3.Cross(Vector3.up, dir);
+                if (right.sqrMagnitude < 1e-8f) continue;
+                right.Normalize();
+                Vector3 up = Vector3.Cross(dir, right);
+                float cos = Mathf.Max(0.2f, Vector3.Dot(up, Vector3.up));
+                Box(holder, (a + b) * 0.5f + Vector3.up * (h * 0.5f), Quaternion.LookRotation(dir, up), new Vector3(width, h * cos, len + spec.postSize));
+            }
+        }
+    }
+}

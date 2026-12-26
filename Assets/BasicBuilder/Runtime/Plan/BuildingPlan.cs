@@ -30,6 +30,8 @@ namespace BasicBuilder
         /// <summary>Stairs and railings (A4.2).</summary>
         public List<PlanStairs> stairs = new List<PlanStairs>();
         public List<PlanRailing> railings = new List<PlanRailing>();
+        /// <summary>The building's colliders (A4.3): boxes and few convex pieces (Simple), its exact mesh (Mesh), or none.</summary>
+        public PartCollider colliders = PartCollider.Simple;
     }
 
     /// <summary>
