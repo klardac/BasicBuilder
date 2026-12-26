@@ -4,6 +4,7 @@
     "references": [
         "BasicBuilder.Runtime",
         "BasicBuilder.Editor",
+        "BasicBuilder.TestPlayer",
         "UnityEngine.TestRunner",
         "UnityEditor.TestRunner"
     ],

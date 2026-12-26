@@ -74,6 +74,17 @@ namespace BasicBuilder.EditorTools
             BuildingData.Disabled += Drop;
             EditorApplication.update += Update;
             AssemblyReloadEvents.beforeAssemblyReload += Clear;
+            // a building's static flags changed (Contribute GI: lightmap UVs): its mesh is made again
+            ObjectChangeEvents.changesPublished += (ref ObjectChangeEventStream stream) =>
+            {
+                for (int i = 0; i < stream.length; i++)
+                {
+                    if (stream.GetEventType(i) != ObjectChangeKind.ChangeGameObjectOrComponentProperties) continue;
+                    stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var e);
+                    if (EditorUtility.InstanceIDToObject(e.instanceId) is GameObject go && go.TryGetComponent(out BuildingData d) && live.TryGetValue(d, out var l))
+                        l.revision = int.MinValue;
+                }
+            };
             EditorApplication.delayCall += () =>
             {
                 foreach (var d in Object.FindObjectsByType<BuildingData>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
@@ -122,13 +133,14 @@ namespace BasicBuilder.EditorTools
                 mf.sharedMesh = null;
                 return;
             }
-            string key = Pieces(d.Plan, l);
+            bool lightmap = Lightmapped(d);
+            string key = Pieces(d.Plan, l, lightmap);
             if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh) { Show(mf, mr, same.mesh, l.materials); PlanColliders.Sync(d, key, same.mesh); return; }
             if (!shared.TryGetValue(key, out var s))
             {
                 var mesh = new Mesh { name = "Basic Builder 3 • " + d.name, hideFlags = HideFlags.HideAndDontSave };
                 s = shared[key] = new Shared { mesh = mesh };
-                Combine(l.order, mesh);
+                Combine(l.order, mesh, lightmap: lightmap);
                 s.picking = PickingOf(l.order, mesh);
             }
             s.users++; // before the old one is let go, so a mesh kept is never made again
@@ -288,11 +300,17 @@ namespace BasicBuilder.EditorTools
 
         // The parts' pieces in plan order, walls then floors, into l.order (each made again only when its signature changed);
         // returns the mesh key.
-        static string Pieces(BuildingPlan p, Live l)
+        /// <summary>
+        /// A building that takes part in baked lighting (Contribute GI) gets lightmap UVs; no other does, and none while it is
+        /// dragged (A3: no UV2 in the editor's edits).
+        /// </summary>
+        internal static bool Lightmapped(BuildingData d) => (GameObjectUtility.GetStaticEditorFlags(d.gameObject) & StaticEditorFlags.ContributeGI) != 0;
+
+        static string Pieces(BuildingPlan p, Live l, bool lightmap = false)
         {
             var kept = new Dictionary<PartId, Piece>(p.walls.Count + p.floors.Count + p.roofs.Count);
             int roofPart = 0;
-            var sb = new StringBuilder("U0#"); // no lightmap UVs: a mesh with them has another key
+            var sb = new StringBuilder(lightmap ? "U1#" : "U0#"); // a mesh with lightmap UVs has another key
             l.order.Clear();
             for (int i = 0; i < p.walls.Count; i++)
             {
@@ -399,7 +417,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The pieces in one mesh, one submesh per distinct material; returns the materials in submesh order (a list kept for the next call).</summary>
-        static List<Material> Combine(List<Piece> pieces, Mesh into, bool dragging = false)
+        static List<Material> Combine(List<Piece> pieces, Mesh into, bool dragging = false, bool lightmap = false)
         {
             LayOut(pieces, distinct);
             all.Clear();
@@ -412,7 +430,7 @@ namespace BasicBuilder.EditorTools
                 if (!uvOf.TryGetValue(m, out var uv)) uvOf[m] = uv = SurfaceUv.For(m);
                 surfaces.Add(uv);
             }
-            all.ToMesh(null, surfaces, false, into); // null: keeps the mesh's name (reading it makes a string)
+            all.ToMesh(null, surfaces, lightmap && !dragging, into); // null: keeps the mesh's name (reading it makes a string)
             return distinct;
         }
 

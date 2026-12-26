@@ -1,0 +1,16 @@
+{
+    "name": "BasicBuilder.TestPlayer",
+    "rootNamespace": "BasicBuilder.Tests",
+    "references": [
+        "BasicBuilder.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
