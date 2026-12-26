@@ -1,0 +1,284 @@
+using System.Collections.Generic;
+using BasicBuilder.EditorTools;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.Tests
+{
+    /// <summary>3.0 alpha A5: a 2.43 building to a 3.0 one: analysis first, a checked backup, one Undo, nothing lost.</summary>
+    public class PlanConvertTests
+    {
+        readonly List<GameObject> made = new List<GameObject>();
+        readonly List<string> backups = new List<string>();
+
+        [SetUp]
+        public void SetUp() { Undo.ClearAll(); PlanMeshes.HideRoofs = false; }
+
+        [TearDown]
+        public void TearDown()
+        {
+            foreach (var go in made) if (go) Object.DestroyImmediate(go);
+            made.Clear();
+            Undo.ClearAll();
+            foreach (var path in backups) if (path != null) AssetDatabase.DeleteAsset(path);
+            backups.Clear();
+        }
+
+        T Keep<T>(T o) where T : Component { made.Add(o.gameObject); return o; }
+
+        static readonly Vector2[] Box = { new Vector2(0, 0), new Vector2(10, 0), new Vector2(10, 6), new Vector2(0, 6) };
+
+        static BuilderOpening OldOpening(BuilderWall w, Vector3 at, OpeningKind kind)
+        {
+            var go = new GameObject(kind.ToString());
+            go.transform.SetParent(w.transform, false);
+            go.transform.localPosition = at;
+            var o = go.AddComponent<BuilderOpening>();
+            o.kind = kind;
+            if (kind == OpeningKind.Door) { o.width = 0.9f; o.height = 2.1f; }
+            return o;
+        }
+
+        sealed class Old
+        {
+            public Building b;
+            public BuilderWall wall;
+            public BuilderOpening window, door;
+            public BuilderRoof roof;
+            public BuilderChimney chimney;
+        }
+
+        // a 2.43 house: a 10 x 6 room with a window and a door, a gable roof with a chimney
+        Old OldHouse(string name = "Old", float x = 0f)
+        {
+            var o = new Old { b = Keep(LevelOps.CreateBuilding(name, new Vector3(x, 0f, 0f))) };
+            o.b.foundationDepth = 0f;
+            var level = o.b.GetLevels()[0];
+            o.wall = PartOps.CreateWall(System.Array.ConvertAll(Box, q => new PlanPoint(q.x, q.y)), true, level.transform, 0.2f);
+            o.window = OldOpening(o.wall, new Vector3(3f, 0.9f, 0f), OpeningKind.Window);
+            o.door = OldOpening(o.wall, new Vector3(10f, 0f, 2.5f), OpeningKind.Door);
+            BuilderSystem.Refresh(o.wall, true);
+            o.roof = RoofOps.OnWall(o.wall);
+            var go = new GameObject("Chimney");
+            go.transform.SetParent(o.roof.transform, false);
+            go.transform.position = new Vector3(x + 7f, 6f, 4.4f);
+            o.chimney = go.AddComponent<BuilderChimney>();
+            BuilderSystem.Refresh(o.roof, true);
+            BuilderSystem.Refresh(o.chimney, true);
+            return o;
+        }
+
+        BuildingData Convert(Building b)
+        {
+            var d = PlanConvert.Convert(b, out var r);
+            backups.Add(r.backup);
+            Assert.IsNotNull(d, r.ToMarkdown());
+            Assert.IsTrue(r.converted);
+            return d;
+        }
+
+        static (Mesh, Matrix4x4, Material[]) Copy(Component c, Transform root) =>
+            (Object.Instantiate(c.GetComponent<MeshFilter>().sharedMesh), root.worldToLocalMatrix * c.transform.localToWorldMatrix, c.GetComponent<MeshRenderer>().sharedMaterials);
+
+        [Test]
+        public void AHouse_BecomesTheSame3Building_InPlace_WithABackup()
+        {
+            var o = OldHouse();
+            var root = o.b.gameObject;
+            root.tag = "EditorOnly";
+            root.layer = 4;
+            var old = new[] { Copy(o.wall, root.transform), Copy(o.roof, root.transform), Copy(o.chimney, root.transform) };
+            var report = PlanConvert.Analyze(o.b);
+            Assert.IsTrue(report.Supported, report.ToMarkdown());
+            Assert.AreEqual((1, 1, 2, 1, 1), (report.levels, report.walls, report.openings, report.roofs, report.roofParts));
+            Assert.IsNotNull(o.wall, "analysing changes nothing");
+
+            var d = Convert(o.b);
+            Assert.AreSame(root, d.gameObject, "the same object: what refers to it still does");
+            Assert.AreEqual(("EditorOnly", 4), (root.tag, root.layer));
+            Assert.IsNull(root.GetComponent<Building>());
+            Assert.AreEqual(0, root.GetComponentsInChildren<BuilderWall>(true).Length, "no 2.x part left");
+            Assert.IsTrue(d.Usable);
+            Assert.AreEqual(1, d.Plan.walls.Count);
+            Assert.AreEqual(2, d.Plan.openings.Count);
+            Assert.AreEqual(1, d.Plan.roofs[0].parts.Count);
+            PlanMeshes.Build(d);
+            PlanMeshTests.SameGeometry(old, d.GetComponent<MeshFilter>().sharedMesh, d.GetComponent<MeshRenderer>().sharedMaterials);
+
+            var saved = AssetDatabase.LoadAssetAtPath<GameObject>(backups[0]);
+            Assert.IsNotNull(saved, "the backup");
+            Assert.AreEqual(1, saved.GetComponentsInChildren<BuilderWall>(true).Length);
+            Assert.AreEqual(2, saved.GetComponentsInChildren<BuilderOpening>(true).Length);
+        }
+
+        [Test]
+        public void Converting_IsOneUndoStep_AndUndoRedoUndo_LosesNothing()
+        {
+            var o = OldHouse();
+            var root = o.b.gameObject;
+            Undo.ClearAll();
+            var d = Convert(o.b);
+            string plan = JsonUtility.ToJson(d.Plan);
+
+            Undo.PerformUndo();
+            Assert.IsNotNull(root.GetComponent<Building>(), "Undo: the 2.x building is back");
+            Assert.IsNull(root.GetComponent<BuildingData>());
+            Assert.IsNull(root.GetComponent<MeshRenderer>());
+            Assert.AreEqual(1, root.GetComponentsInChildren<BuilderWall>(true).Length);
+            Assert.AreEqual(2, root.GetComponentsInChildren<BuilderOpening>(true).Length);
+            Assert.AreEqual(1, root.GetComponentsInChildren<BuilderChimney>(true).Length);
+
+            Undo.PerformRedo();
+            var back = root.GetComponent<BuildingData>();
+            Assert.IsNotNull(back, "Redo");
+            Assert.IsNull(root.GetComponent<Building>());
+            Assert.AreEqual(plan, JsonUtility.ToJson(back.Plan));
+
+            Undo.PerformUndo();
+            Assert.IsNotNull(root.GetComponent<Building>());
+            Assert.AreEqual(1, root.GetComponentsInChildren<BuilderWall>(true).Length);
+        }
+
+        [Test]
+        public void WhatIt_CannotHold_Blocks_AndTheBuildingIsLeftAsItIs()
+        {
+            var o = OldHouse();
+            ColumnOps.Create(ColumnSection.Rectangle, ColumnPreset.Plain, o.b.GetLevels()[0].transform, new Vector3(5f, 0f, 3f));
+            int before = o.b.GetComponentsInChildren<Component>(true).Length;
+            var report = PlanConvert.Analyze(o.b);
+            Assert.IsFalse(report.Supported);
+            StringAssert.Contains("column", string.Join("\n", report.blockers));
+            Assert.IsNull(PlanConvert.Convert(o.b, out var r));
+            Assert.IsNull(r.backup, "nothing written either");
+            Assert.AreEqual(before, o.b.GetComponentsInChildren<Component>(true).Length, "nothing changed");
+            Assert.IsNull(o.b.GetComponent<BuildingData>());
+        }
+
+        [Test]
+        public void AReferenceFromOutside_ToAPart_Blocks()
+        {
+            var o = OldHouse();
+            var other = OldHouse("Other", 30f);
+            other.roof.wall = o.wall; // a part of another building refers to this one's wall
+            var report = PlanConvert.Analyze(o.b);
+            Assert.IsFalse(report.Supported);
+            StringAssert.Contains("refers to Wall", string.Join("\n", report.blockers));
+        }
+
+        [Test]
+        public void AWindowModel_AndTheUsersObjects_AreKept_TheModelFollowingItsOpening()
+        {
+            var o = OldHouse();
+            OpeningOps.AddModel(o.window);
+            int vertices = o.window.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+            var plant = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            plant.name = "Plant";
+            plant.transform.SetParent(o.b.GetLevels()[0].transform, false);
+            plant.transform.localPosition = new Vector3(5f, 0.5f, 3f);
+            var sign = new GameObject("Sign");
+            sign.transform.SetParent(o.door.transform, false);
+            sign.transform.localPosition = new Vector3(0f, 2.3f, 0.15f);
+
+            var root = o.b.gameObject;
+            var d = Convert(o.b);
+            Assert.AreEqual(root.transform, plant.transform.parent, "kept, under the building");
+            Assert.AreEqual(new Vector3(5f, 0.5f, 3f), plant.transform.position);
+
+            var anchors = root.transform.Find("Anchors");
+            Assert.IsNotNull(anchors);
+            var model = anchors.Find("Window");
+            Assert.IsNotNull(model, "the window model");
+            Assert.IsNull(model.GetComponent<BuilderOpeningModel>(), "a plain object now");
+            var mesh = model.GetComponent<MeshFilter>().sharedMesh;
+            Assert.AreEqual(vertices, mesh.vertexCount);
+            Assert.AreEqual(HideFlags.None, mesh.hideFlags, "saved with the scene");
+            Assert.AreEqual(new Vector3(3f, 0.9f, 0f), model.position);
+            Assert.AreEqual(anchors.Find("Door"), sign.transform.parent, "what was in the door goes with it");
+
+            Assert.IsTrue(PlanEdits.Edit(d, "Move window", p => { var x = p.openings[0]; x.along = 5f; p.openings[0] = x; return true; }));
+            Assert.AreEqual(5f, model.position.x, 1e-4f, "it follows its opening");
+            Assert.IsFalse(model.GetComponent<BuildingAnchor>().Lost);
+        }
+
+        [Test]
+        public void AFloorStairsAndTheirRailing_AreConverted()
+        {
+            var o = OldHouse();
+            var level = o.b.GetLevels()[0];
+            PartOps.FloorFromWall(o.wall);
+            var st = StairOps.Create(StairPreset.Straight, level.transform, new Vector3(1f, 0f, 1f));
+            st.autoRise = false; st.rise = 2.8f;
+            BuilderSystem.Refresh(st, true);
+            var rl = RailingOps.ForStairs(st, RailingSide.Left);
+            BuilderSystem.Refresh(rl, true);
+
+            var d = Convert(o.b);
+            Assert.AreEqual((1, 1, 1), (d.Plan.floors.Count, d.Plan.stairs.Count, d.Plan.railings.Count));
+            Assert.AreEqual(d.Plan.stairs[0].id, d.Plan.railings[0].stairs, "the railing follows its stairs");
+            Assert.AreEqual(new Vector2(1f, 1f), d.Plan.stairs[0].position);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+        }
+
+        /// <summary>
+        /// The houses 2.43's generator makes (1 to 3 storeys, a rectangle and an L), analysed and converted: the report says
+        /// what each has, what blocks it and what changes (written to BB_BENCH_OUT when set).
+        /// </summary>
+        [Test]
+        public void TheGeneratorsHouses_AreAnalysed_AndThoseWithNothingBlocking_Convert()
+        {
+            var sb = new System.Text.StringBuilder("# 3.0 alpha A5: 2.43 generator houses\n\n");
+            int converted = 0, total = 0;
+            var shapes = new[]
+            {
+                ("rectangle", new List<Vector2> { new Vector2(-5, -4), new Vector2(5, -4), new Vector2(5, 4), new Vector2(-5, 4) }),
+                ("L", new List<Vector2> { new Vector2(-5, -4), new Vector2(5, -4), new Vector2(5, 0), new Vector2(0, 0), new Vector2(0, 4), new Vector2(-5, 4) }),
+            };
+            foreach (var (shape, outline) in shapes)
+                for (int floors = 1; floors <= 3; floors++)
+                {
+                    var h = HouseOps.Create(new Vector3(total * 30f, 0f, 0f), outline, floors, 0.2f, null, HouseSide.MinusZ);
+                    var b = Keep(h.GetComponent<Building>());
+                    b.name = $"{shape}, {floors} storey(s)";
+                    total++;
+                    var analysis = PlanConvert.Analyze(b);
+                    if (!analysis.Supported) { sb.Append(analysis.ToMarkdown()).Append('\n'); continue; }
+                    var d = PlanConvert.Convert(b, out var r);
+                    backups.Add(r.backup);
+                    sb.Append(r.ToMarkdown()).Append('\n');
+                    if (d != null)
+                    {
+                        converted++;
+                        Assert.IsTrue(d.Usable);
+                        Assert.AreEqual(0, r.kept, "a generator's house has nothing of the user's: " + r.ToMarkdown());
+                        Assert.AreEqual(0, d.GetComponentsInChildren<Transform>(true).Length - 1 - CountOf(d.transform, PlanColliders.HolderName) - CountOf(d.transform, "Anchors"), "nothing of 2.x left under it");
+                    }
+                }
+            sb.Insert(0, $"{converted} of {total} converted.\n\n");
+            Debug.Log(sb.ToString());
+            var path = System.Environment.GetEnvironmentVariable("BB_BENCH_OUT");
+            if (!string.IsNullOrEmpty(path)) System.IO.File.WriteAllText(path, sb.ToString());
+            Assert.Greater(converted, 0, sb.ToString());
+        }
+
+        static int CountOf(Transform root, string holder)
+        {
+            var h = root.Find(holder);
+            return h == null ? 0 : h.GetComponentsInChildren<Transform>(true).Length;
+        }
+
+        [Test]
+        public void A2xAnd3Building_AreBothEditedInOneScene()
+        {
+            var a = OldHouse();
+            var b = OldHouse("Still 2.x", 30f);
+            var d = Convert(a.b);
+            Assert.IsTrue(PlanEdits.Edit(d, "Thicker", p => { p.walls[0].thickness = 0.3f; return true; }));
+            var before = b.wall.GetComponent<MeshFilter>().sharedMesh.bounds;
+            b.wall.thickness = 0.3f;
+            BuilderSystem.Refresh(b.wall, true);
+            Assert.AreNotEqual(before.size, b.wall.GetComponent<MeshFilter>().sharedMesh.bounds.size, "the 2.x one is still made by 2.x");
+            Assert.IsNotNull(b.b.GetComponent<Building>());
+        }
+    }
+}
