@@ -38,6 +38,38 @@ namespace BasicBuilder.EditorTools
         readonly List<int> roofs = new List<int>(1); // sloped roofs that follow it: they must keep their square corners
         readonly List<int> scratch = new List<int>(8);
         bool startFits;
+        readonly Vector2[] partStart; // a part moved whole: where its point(s) were
+
+        // the point(s) of a part moved whole: a roof part's middle, stairs' foot, a railing's own corners
+        static List<Vector2> Points(BuildingPlan p, PartId id)
+        {
+            var rp = BuildingPlanOps.RoofPart(p, id, out _);
+            if (rp != null) return new List<Vector2> { rp.at };
+            var st = BuildingPlanOps.Stairs(p, id);
+            if (st != null) return new List<Vector2> { st.position };
+            var rl = BuildingPlanOps.Railing(p, id);
+            return rl != null && rl.stairs.IsNone ? new List<Vector2>(rl.points) : new List<Vector2>();
+        }
+
+        static void SetPoints(BuildingPlan p, PartId id, IList<Vector2> to)
+        {
+            if (to.Count == 0) return;
+            var rp = BuildingPlanOps.RoofPart(p, id, out _);
+            if (rp != null) { rp.at = to[0]; return; }
+            var st = BuildingPlanOps.Stairs(p, id);
+            if (st != null) { st.position = to[0]; return; }
+            var rl = BuildingPlanOps.Railing(p, id);
+            if (rl != null) for (int k = 0; k < to.Count && k < rl.points.Count; k++) rl.points[k] = to[k];
+        }
+
+        // a roof part stays over its roof
+        bool PartFits()
+        {
+            var rp = BuildingPlanOps.RoofPart(preview, target.part, out var roof);
+            if (rp == null) return true;
+            var spec = PlanGeometry.Roof(preview, preview.roofs.IndexOf(roof), out _);
+            return new RoofMesher.Surface(spec).At(rp.at, out _, out _, out _);
+        }
 
         public PlanDrag(BuildingData data, PlanTarget target)
         {
@@ -45,6 +77,14 @@ namespace BasicBuilder.EditorTools
             this.target = target;
             preview = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(data.Plan));
             openings = preview.openings.ToArray();
+            if (target.kind == DragKind.Part)
+            {
+                // moved whole in plan: a roof part on its roof, stairs (their railings with them), a railing of its own
+                corners = holeCorners = new PlanCorner[0];
+                partStart = Points(preview, target.part).ToArray();
+                startFits = PartFits();
+                return;
+            }
             if (target.IsRoof)
             {
                 // a roof is only selected; an independent one's edges and corners drag like a floor's
@@ -103,7 +143,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A move in the floor plane (x, z), not along one axis.</summary>
-        public static bool Planar(DragKind k) => k == DragKind.Corner || k == DragKind.FloorCorner || k == DragKind.Hole || k == DragKind.RoofCorner;
+        public static bool Planar(DragKind k) => k == DragKind.Corner || k == DragKind.FloorCorner || k == DragKind.Hole || k == DragKind.RoofCorner || k == DragKind.Part;
 
         public static float Snap(float v) => Mathf.Round(v / Grid) * Grid;
         static float Down(float v) => Mathf.Sign(v) * Mathf.Floor(Mathf.Abs(v) / Grid + 1e-4f) * Grid;
@@ -138,6 +178,7 @@ namespace BasicBuilder.EditorTools
             Restore();
             Apply(v);
             scratch.Clear();
+            if (target.kind == DragKind.Part) return PartFits() || !startFits;
             if (target.IsRoof) return PlanGeometry.RoofFits(preview, target.roof) || !startFits;
             if (target.kind == DragKind.HoleEdge && HoleSize(v.x) < MinHole - 1e-4f) return false;
             if (target.IsFloor) return PlanGeometry.FloorFits(preview, target.floor) || !startFits;
@@ -164,6 +205,7 @@ namespace BasicBuilder.EditorTools
 
         void Restore()
         {
+            if (target.kind == DragKind.Part) { SetPoints(preview, target.part, partStart); return; }
             if (target.IsRoof)
             {
                 var r = preview.roofs[target.roof];
@@ -184,6 +226,13 @@ namespace BasicBuilder.EditorTools
 
         void Apply(Vector2 v)
         {
+            if (target.kind == DragKind.Part)
+            {
+                var moved = new Vector2[partStart.Length];
+                for (int k = 0; k < moved.Length; k++) moved[k] = partStart[k] + v;
+                SetPoints(preview, target.part, moved);
+                return;
+            }
             if (target.IsRoof)
             {
                 var r = preview.roofs[target.roof];
@@ -252,6 +301,13 @@ namespace BasicBuilder.EditorTools
         /// <summary>Shows the preview now.</summary>
         public void Show()
         {
+            if (target.kind == DragKind.Part)
+            {
+                var kind = BuildingPlanOps.RoofPart(preview, target.part, out var roof) != null ? PartKind.RoofPart
+                    : BuildingPlanOps.Stairs(preview, target.part) != null ? PartKind.Stairs : PartKind.Railing;
+                PlanMeshes.Preview(data, preview, kind, roof != null ? preview.roofs.IndexOf(roof) : -1, target.part);
+                return;
+            }
             if (target.IsRoof) PlanMeshes.Preview(data, preview, PartKind.Roof, target.roof);
             else if (target.IsFloor) PlanMeshes.Preview(data, preview, PartKind.Floor, target.floor);
             else PlanMeshes.Preview(data, preview, PartKind.Wall, target.wall);
@@ -266,6 +322,7 @@ namespace BasicBuilder.EditorTools
                 UnityEditor.Undo.IncrementCurrentGroup();
                 done = PlanEdits.Edit(data, label ?? Label(target.kind), p =>
                 {
+                    if (target.kind == DragKind.Part) { SetPoints(p, target.part, Points(preview, target.part)); return true; }
                     if (target.IsRoof)
                     {
                         var r = p.roofs[target.roof];
@@ -305,6 +362,7 @@ namespace BasicBuilder.EditorTools
             DragKind.FloorCorner => "Move Floor Corner",
             DragKind.Hole => "Move Hole",
             DragKind.HoleEdge => "Resize Hole",
+            DragKind.Part => "Move Part",
             DragKind.RoofEdge => "Move Roof Edge",
             DragKind.RoofCorner => "Move Roof Corner",
             _ => "Resize Opening",

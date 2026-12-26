@@ -10,7 +10,7 @@ namespace BasicBuilder.EditorTools
     /// A 3.0 plan to the wall mesher's input, with no GameObject: the same <see cref="WallSpec"/> 2.43 makes from its wall
     /// components, joins included, in the building's own space. Mesh, picking, colliders and bake all start from here.
     /// </summary>
-    internal static class PlanGeometry
+    internal static partial class PlanGeometry
     {
         /// <summary>Bumped when plan meshes change for the same plan.</summary>
         internal const string Version = "p1";
@@ -392,7 +392,7 @@ namespace BasicBuilder.EditorTools
         {
             var r = p.roofs[index];
             bottom = RoofBase(p, r);
-            return new RoofSpec
+            var spec = new RoofSpec
             {
                 outline = PlanOps.ToNodes(RoofOutline(p, r), true),
                 type = r.type,
@@ -409,6 +409,11 @@ namespace BasicBuilder.EditorTools
                 parapet = r.parapet,
                 ground = -bottom, // the building's origin, under the roof
             };
+            if (r.parts != null)
+                foreach (var rp in r.parts)
+                    if (rp.kind == RoofPartKind.Window) // its hole in the roof, as 2.43's
+                        spec.windows.Add(new RoofSpec.Window { name = rp.id.ToString(), middle = rp.at, width = rp.width, height = rp.depth });
+            return spec;
         }
 
         /// <summary>The roof can be built as its type (a sloped one needs square corners; a shed one a rectangle).</summary>
@@ -448,6 +453,7 @@ namespace BasicBuilder.EditorTools
                 .Append(s.gutters ? 'u' : '-').Append(s.downpipes ? 'd' : '-').Append(s.ridgeTiles ? 'r' : '-');
             foreach (var n in s.outline) { F(n.p.x); F(n.p.y); sb.Append(n.hard ? 'h' : 's'); }
             sb.Append('|'); F(s.pitch); F(s.overhang); F(s.thickness); F(s.gableThickness); F(s.parapet); F(s.ground); F(bottom);
+            foreach (var w in s.windows) { sb.Append('W'); F(w.middle.x); F(w.middle.y); F(w.width); F(w.height); }
             Materials(sb, mats);
             sb.Append(BuilderSystem.GeometryVersionId).Append(Version);
             return sb.ToString();

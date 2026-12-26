@@ -27,6 +27,9 @@ namespace BasicBuilder
         public List<PlanRoof> roofs = new List<PlanRoof>();
         /// <summary>The building's materials: every part takes its material from here wherever it has none of its own (A3.2).</summary>
         public BuildingTheme theme;
+        /// <summary>Stairs and railings (A4.2).</summary>
+        public List<PlanStairs> stairs = new List<PlanStairs>();
+        public List<PlanRailing> railings = new List<PlanRailing>();
     }
 
     /// <summary>
@@ -60,6 +63,97 @@ namespace BasicBuilder
         /// <summary>Height of the wall round a flat roof (0: none).</summary>
         [Min(0f)] public float parapet;
         public Material roofMaterial, undersideMaterial, edgeMaterial, gableMaterial, gutterMaterial;
+        /// <summary>Roof windows, chimneys and solar panels on it (A4.2), placed by their plan point on its surface.</summary>
+        public List<PlanRoofPart> parts = new List<PlanRoofPart>();
+    }
+
+    public enum RoofPartKind { Window = 0, Chimney = 1, Solar = 2 }
+
+    /// <summary>
+    /// A part on a roof: a roof window (cuts its hole in the roof, lies on the slope), a chimney (upright, from in the roof
+    /// to over its ridge) or solar panels (on the slope; on a flat roof tilted up). It sits where its plan point
+    /// <see cref="at"/> meets the roof's surface, so it goes with the roof when the roof changes, as 2.43's do.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanRoofPart
+    {
+        public PartId id;
+        public RoofPartKind kind;
+        /// <summary>Its middle in the building's plan (x, z).</summary>
+        public Vector2 at;
+        /// <summary>A chimney's or flat-roof panels' turn about the vertical (degrees).</summary>
+        public float turn;
+        /// <summary>Window: across (along the eaves) and up the slope. Chimney: along its x and z.</summary>
+        [Min(0.1f)] public float width = 0.8f, depth = 1.2f;
+        [Min(0.06f)] public float frameWidth = 0.1f;
+        [Min(0f)] public float overRidge = 0.6f, down;
+        [Range(0, 4)] public int pots = 2;
+        public SolarKind solar;
+        [Range(1, 12)] public int columns = 3;
+        [Range(1, 6)] public int rows = 1;
+        [Min(0.3f)] public float panelWidth = 1.05f, panelLength = 1.7f;
+        [Range(0f, 60f)] public float tilt = 30f;
+        /// <summary>Window: frame, glass. Chimney: stack, cap. Solar: panels, frames, tank. Empty ones as 2.43 fills them.</summary>
+        public Material material, second, third;
+    }
+
+    /// <summary>Stairs on a level, as 2.43's (flights and landings), standing at <see cref="position"/> turned by <see cref="rotation"/> degrees.</summary>
+    [Serializable]
+    public sealed class PlanStairs
+    {
+        public PartId id;
+        public PartId level;
+        public Vector2 position;
+        public float rotation;
+        public float baseOffset;
+        public List<StairModule> modules = new List<StairModule> { StairModule.Flight(16) };
+        [Min(0.3f)] public float width = 1f;
+        [Min(0.1f)] public float going = 0.28f;
+        /// <summary>Rise up to the next level's floor; else <see cref="rise"/>.</summary>
+        public bool autoRise = true;
+        [Min(0.05f)] public float rise = 3f;
+        public bool autoSteps = true;
+        [Min(0.05f)] public float targetRiser = 0.175f;
+        public StairStyle style;
+        [Min(0.02f)] public float slabThickness = 0.15f;
+        [Min(0f)] public float nosing = 0.02f;
+        [Min(0.005f)] public float nosingThickness = 0.03f;
+        [Min(0f)] public float uTurnGap = 0.1f;
+        public Material stepMaterial, sideMaterial, undersideMaterial;
+    }
+
+    /// <summary>
+    /// A railing on a level, as 2.43's: along its own <see cref="points"/>, or along stairs of the plan (<see cref="stairs"/>,
+    /// on their <see cref="side"/>), going with them when they change.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanRailing
+    {
+        public PartId id;
+        public PartId level;
+        public List<Vector2> points = new List<Vector2>();
+        public bool closed;
+        /// <summary>Its foot over the level (m), when it does not follow stairs.</summary>
+        public float baseOffset;
+        public PartId stairs;
+        public RailingSide side;
+        [Min(0f)] public float inset = 0.05f;
+        [Min(0.3f)] public float height = 1f;
+        public RailingShape railShape;
+        [Min(0.01f)] public float railWidth = 0.06f, railHeight = 0.05f;
+        public bool bottomRail = true;
+        [Min(0f)] public float bottomRailHeight = 0.1f;
+        [Min(0.01f)] public float postSize = 0.08f;
+        public PostCap postCap;
+        public bool turnedBalusters;
+        [Min(0.3f)] public float postSpacing = 1.5f;
+        public RailingInfill infill;
+        public RailingShape balusterShape;
+        [Min(0.005f)] public float balusterSize = 0.025f;
+        [Min(0.03f)] public float balusterGap = 0.11f;
+        [Min(0.005f)] public float panelThickness = 0.02f;
+        [Min(1)] public int barCount = 4;
+        public Material railMaterial, postMaterial, infillMaterial;
     }
 
     /// <summary>

@@ -27,6 +27,9 @@ namespace BasicBuilder
             p.rooms ??= new List<PlanRoom>();
             p.roofs ??= new List<PlanRoof>();
             foreach (var w in p.walls) if (w != null) w.zones ??= new List<MaterialZone>(); // A3.2: not in older schema 2 plans
+            p.stairs ??= new List<PlanStairs>(); // A4.2
+            p.railings ??= new List<PlanRailing>();
+            foreach (var r in p.roofs) if (r != null) r.parts ??= new List<PlanRoofPart>();
             return true;
         }
 
@@ -137,6 +140,34 @@ namespace BasicBuilder
                         break;
                     default: Bad("roof " + r.id + " follows a kind of part this version does not have"); break;
                 }
+                if (r.parts == null) { Bad("roof " + r.id + " has no part list"); continue; }
+                foreach (var rp in r.parts)
+                {
+                    if (rp == null) { Bad("a roof part is missing"); continue; }
+                    Id(rp.id, "roof part");
+                    if (!Finite(rp.at.x) || !Finite(rp.at.y) || !Finite(rp.turn) || !(rp.width > 0f) || !(rp.depth > 0f) || !(rp.frameWidth > 0f) || !(rp.overRidge >= 0f) || !(rp.down >= 0f)
+                        || rp.columns < 1 || rp.rows < 1 || !(rp.panelWidth > 0f) || !(rp.panelLength > 0f) || !Finite(rp.tilt) || (int)rp.kind < 0 || (int)rp.kind > 2) Bad("roof part " + rp.id + " has a bad size");
+                }
+            }
+            if (p.stairs == null || p.railings == null) { Bad("the stairs or railing list is missing"); return false; }
+            var stairs = new HashSet<PartId>();
+            foreach (var st in p.stairs)
+            {
+                if (st == null || st.modules == null) { Bad("stairs are missing"); continue; }
+                Id(st.id, "stairs");
+                stairs.Add(st.id);
+                if (!levels.Contains(st.level)) Bad("stairs " + st.id + " are on no level");
+                if (!st.modules.Exists(m => m.kind == StairModuleKind.Flight)) Bad("stairs " + st.id + " have no flight");
+                if (!Finite(st.position.x) || !Finite(st.position.y) || !Finite(st.rotation) || !Finite(st.baseOffset) || !(st.width > 0f) || !(st.going > 0f) || !(st.rise > 0f) || !(st.targetRiser > 0f)) Bad("stairs " + st.id + " have a bad size");
+            }
+            foreach (var rl in p.railings)
+            {
+                if (rl == null || rl.points == null) { Bad("a railing is missing"); continue; }
+                Id(rl.id, "railing");
+                if (!levels.Contains(rl.level)) Bad("railing " + rl.id + " is on no level");
+                if (!rl.stairs.IsNone ? !stairs.Contains(rl.stairs) : rl.points.Count < 2) Bad("railing " + rl.id + " has no stairs and too few corners");
+                foreach (var q in rl.points) if (!Finite(q.x) || !Finite(q.y)) Bad("a corner of railing " + rl.id + " is not a number");
+                if (!(rl.height > 0f) || !(rl.postSpacing > 0f) || !(rl.balusterGap > 0f) || rl.barCount < 1 || !Finite(rl.baseOffset)) Bad("railing " + rl.id + " has a bad size");
             }
             return ok && (problems == null || problems.Count == before);
         }
@@ -357,6 +388,68 @@ namespace BasicBuilder
         }
 
         public static bool RemoveRoof(BuildingPlan p, PartId id) => p.roofs.RemoveAll(r => r.id == id) > 0;
+
+        // ------------------------------------------------------------------ roof parts, stairs, railings (A4.2)
+
+        /// <summary>A roof window, chimney or solar panels on a roof, its middle at <paramref name="at"/> in plan.</summary>
+        public static PartId AddRoofPart(BuildingPlan p, PartId roof, RoofPartKind kind, Vector2 at)
+        {
+            var r = Roof(p, roof);
+            if (r == null) return PartId.None;
+            var part = new PlanRoofPart { id = PartId.New(), kind = kind, at = at };
+            if (kind == RoofPartKind.Chimney) part.depth = 0.6f;
+            r.parts.Add(part);
+            return part.id;
+        }
+
+        public static PlanRoofPart RoofPart(BuildingPlan p, PartId id, out PlanRoof roof)
+        {
+            foreach (var r in p.roofs)
+                foreach (var part in r.parts)
+                    if (part.id == id) { roof = r; return part; }
+            roof = null;
+            return null;
+        }
+
+        public static bool RemoveRoofPart(BuildingPlan p, PartId id)
+        {
+            foreach (var r in p.roofs) if (r.parts.RemoveAll(x => x.id == id) > 0) return true;
+            return false;
+        }
+
+        public static PartId AddStairs(BuildingPlan p, PartId level, Vector2 position, float rotation = 0f)
+        {
+            if (!p.levels.Exists(l => l.id == level)) return PartId.None;
+            var st = new PlanStairs { id = PartId.New(), level = level, position = position, rotation = rotation };
+            p.stairs.Add(st);
+            return st.id;
+        }
+
+        public static PlanStairs Stairs(BuildingPlan p, PartId id) => p.stairs.Find(s => s.id == id);
+
+        /// <summary>Removes stairs and the railings that follow them (their ids in <paramref name="removed"/>): a railing never stays on stairs that are gone.</summary>
+        public static bool RemoveStairs(BuildingPlan p, PartId id, List<PartId> removed = null)
+        {
+            if (p.stairs.RemoveAll(s => s.id == id) == 0) return false;
+            foreach (var rl in p.railings) if (rl.stairs == id) removed?.Add(rl.id);
+            p.railings.RemoveAll(rl => rl.stairs == id);
+            return true;
+        }
+
+        /// <summary>A railing along its own corners, or along stairs when <paramref name="stairs"/> is given.</summary>
+        public static PartId AddRailing(BuildingPlan p, PartId level, IList<Vector2> points, bool closed = false, PartId stairs = default, RailingSide side = RailingSide.Right)
+        {
+            if (!p.levels.Exists(l => l.id == level)) return PartId.None;
+            if (stairs.IsNone ? points == null || points.Count < 2 : Stairs(p, stairs) == null) return PartId.None;
+            var rl = new PlanRailing { id = PartId.New(), level = level, closed = closed, stairs = stairs, side = side };
+            if (points != null) rl.points.AddRange(points);
+            p.railings.Add(rl);
+            return rl.id;
+        }
+
+        public static PlanRailing Railing(BuildingPlan p, PartId id) => p.railings.Find(r => r.id == id);
+
+        public static bool RemoveRailing(BuildingPlan p, PartId id) => p.railings.RemoveAll(r => r.id == id) > 0;
 
         /// <summary>A roof that follows something gets its outline now as corners of its own (and its walls' thickness for its gables).</summary>
         public static bool UnlinkRoof(BuildingPlan p, PartId roof, IList<Vector2> outline, float gableThickness)

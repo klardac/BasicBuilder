@@ -149,9 +149,10 @@ namespace BasicBuilder.EditorTools
         /// reaches are made again: for a wall (<paramref name="kind"/> Wall, its place <paramref name="index"/>), the walls that
         /// may join it before or after the move and the floors that follow it; for a floor, that floor. None: every part.
         /// </summary>
-        public static void Preview(BuildingData d, BuildingPlan preview, PartKind kind = PartKind.None, int index = -1)
+        public static void Preview(BuildingData d, BuildingPlan preview, PartKind kind = PartKind.None, int index = -1, PartId dragged = default)
         {
             Anchors.Preview(d, preview);
+            int roofPart = 0;
             var l = Track(d);
             l.order.Clear();
             for (int i = 0; i < preview.walls.Count; i++)
@@ -179,11 +180,47 @@ namespace BasicBuilder.EditorTools
             {
                 var r = preview.roofs[i];
                 if (HideRoofs) break;
-                bool remake = kind == PartKind.None || kind == PartKind.Roof && i == index || !moved.IsNone && PlanGeometry.Follows(preview, r, moved);
+                bool remake = kind == PartKind.None || kind == PartKind.Roof && i == index || !moved.IsNone && PlanGeometry.Follows(preview, r, moved)
+                    || kind == PartKind.RoofPart && i == index; // a part moved on it: a window's hole moves
                 var piece = Dragged(l, r.id, remake, out bool fresh);
                 if (piece.mats == null) piece.mats = PlanGeometry.RoofMaterials(preview, r);
-                if (fresh) { var spec = PlanGeometry.Roof(preview, i, out float bottom); PlanGeometry.MeshRoof(piece.mb, spec, bottom); }
+                RoofSpec spec = null; float bottom = 0f;
+                if (fresh) { spec = PlanGeometry.Roof(preview, i, out bottom); PlanGeometry.MeshRoof(piece.mb, spec, bottom); }
                 piece.kind = PartKind.Roof; piece.index = i;
+                l.order.Add(piece);
+                RoofMesher.Surface surface = null;
+                foreach (var rp in r.parts)
+                {
+                    // a roof made again takes its parts with it; a part moved on its own is made again alone
+                    var part = Dragged(l, rp.id, fresh || kind == PartKind.RoofPart && rp.id == dragged, out bool again);
+                    if (part.mats == null) part.mats = PlanGeometry.RoofPartMaterials(preview, rp);
+                    if (again)
+                    {
+                        spec ??= PlanGeometry.Roof(preview, i, out bottom);
+                        surface ??= new RoofMesher.Surface(spec);
+                        PlanGeometry.MeshRoofPart(part.mb, surface, bottom, rp);
+                    }
+                    part.kind = PartKind.RoofPart; part.index = roofPart++;
+                    l.order.Add(part);
+                }
+            }
+            for (int i = 0; i < preview.stairs.Count; i++)
+            {
+                var st = preview.stairs[i];
+                var piece = Dragged(l, st.id, kind == PartKind.None || kind == PartKind.Stairs && st.id == dragged, out bool fresh);
+                if (piece.mats == null) piece.mats = PlanGeometry.StairsMaterials(preview, st);
+                if (fresh) PlanGeometry.MeshStairs(piece.mb, preview, st);
+                piece.kind = PartKind.Stairs; piece.index = i;
+                l.order.Add(piece);
+            }
+            for (int i = 0; i < preview.railings.Count; i++)
+            {
+                var rl = preview.railings[i];
+                bool remake = kind == PartKind.None || kind == PartKind.Railing && rl.id == dragged || kind == PartKind.Stairs && rl.stairs == dragged && !dragged.IsNone;
+                var piece = Dragged(l, rl.id, remake, out bool fresh);
+                if (piece.mats == null) piece.mats = PlanGeometry.RailingMaterials(preview, rl);
+                if (fresh) { var rs = PlanGeometry.Railing(preview, rl, out var turn, out var at); if (rs.path.Count >= 2) PlanGeometry.MeshRailing(piece.mb, rs, turn, at); }
+                piece.kind = PartKind.Railing; piece.index = i;
                 l.order.Add(piece);
             }
             if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
@@ -253,6 +290,7 @@ namespace BasicBuilder.EditorTools
         static string Pieces(BuildingPlan p, Live l)
         {
             var kept = new Dictionary<PartId, Piece>(p.walls.Count + p.floors.Count + p.roofs.Count);
+            int roofPart = 0;
             var sb = new StringBuilder("U0#"); // no lightmap UVs: a mesh with them has another key
             l.order.Clear();
             for (int i = 0; i < p.walls.Count; i++)
@@ -303,6 +341,20 @@ namespace BasicBuilder.EditorTools
                 kept[p.roofs[i].id] = piece;
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
+                RoofParts(p, i, spec, bottom, sig, l, kept, sb, ref roofPart);
+            }
+            for (int i = 0; i < p.stairs.Count; i++)
+            {
+                var st = p.stairs[i];
+                var mats = PlanGeometry.StairsMaterials(p, st);
+                Extra(l, kept, sb, st.id, PartKind.Stairs, i, PlanGeometry.StairsSignature(p, st, mats), mats, mb => PlanGeometry.MeshStairs(mb, p, st));
+            }
+            for (int i = 0; i < p.railings.Count; i++)
+            {
+                var spec = PlanGeometry.Railing(p, p.railings[i], out var turn, out var at);
+                if (spec.path.Count < 2) continue;
+                var mats = PlanGeometry.RailingMaterials(p, p.railings[i]);
+                Extra(l, kept, sb, p.railings[i].id, PartKind.Railing, i, PlanGeometry.RailingSignature(spec, turn, at, mats), mats, mb => PlanGeometry.MeshRailing(mb, spec, turn, at));
             }
             l.parts = kept;
             // which of the parts' slots share a material: the submesh layout, the only thing of the materials in the key
@@ -310,6 +362,39 @@ namespace BasicBuilder.EditorTools
             sb.Append('L');
             foreach (var piece in l.order) { for (int s = 0; s < piece.mb.SubmeshCount; s++) sb.Append(piece.slotOf[s]).Append(','); sb.Append(';'); }
             return Hash128.Compute(sb.ToString()).ToString();
+        }
+
+        // a part made by one call: kept while its signature is the same
+        static void Extra(Live l, Dictionary<PartId, Piece> kept, StringBuilder sb, PartId id, PartKind kind, int index, string sig, Material[] mats, System.Action<MeshBuilder> make)
+        {
+            if (!l.parts.TryGetValue(id, out var piece) || piece.sig != sig)
+            {
+                piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
+                make(piece.mb);
+            }
+            piece.mats = mats;
+            piece.kind = kind; piece.index = index;
+            kept[id] = piece;
+            l.order.Add(piece);
+            sb.Append(sig).Append('#');
+        }
+
+        // the windows, chimneys and solar panels on roof i; their index counts them over all roofs (see PlanPicking)
+        static void RoofParts(BuildingPlan p, int i, RoofSpec spec, float bottom, string roofSig, Live l, Dictionary<PartId, Piece> kept, StringBuilder sb, ref int counted)
+        {
+            var parts = p.roofs[i].parts;
+            if (parts.Count == 0) return;
+            RoofMesher.Surface surface = null;
+            foreach (var rp in parts)
+            {
+                var mats = PlanGeometry.RoofPartMaterials(p, rp);
+                var part = rp;
+                Extra(l, kept, sb, rp.id, PartKind.RoofPart, counted++, PlanGeometry.RoofPartSignature(roofSig, rp, mats), mats, mb =>
+                {
+                    surface ??= new RoofMesher.Surface(spec);
+                    PlanGeometry.MeshRoofPart(mb, surface, bottom, part);
+                });
+            }
         }
 
         /// <summary>The pieces in one mesh, one submesh per distinct material; returns the materials in submesh order (a list kept for the next call).</summary>

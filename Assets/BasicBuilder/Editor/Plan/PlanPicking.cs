@@ -5,7 +5,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>What a press on a 3.0 building grabs.</summary>
-    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom, Floor, FloorEdge, FloorCorner, Hole, Roof, HoleEdge, RoofEdge, RoofCorner }
+    internal enum DragKind { None, Edge, Corner, Opening, OpeningLeft, OpeningRight, OpeningTop, OpeningBottom, Floor, FloorEdge, FloorCorner, Hole, Roof, HoleEdge, RoofEdge, RoofCorner, Part }
 
     /// <summary>
     /// A part of a building under the mouse: which wall, which edge or corner (by place), which opening; or which floor
@@ -16,6 +16,8 @@ namespace BasicBuilder.EditorTools
         public DragKind kind;
         public int wall, edge, corner, opening;
         public int floor, floorHole, roof;
+        /// <summary>A part that moves whole in plan (<see cref="DragKind.Part"/>): a roof window, chimney, solar panels, stairs or a railing.</summary>
+        public PartId part;
         public bool IsFloor => kind >= DragKind.Floor && kind <= DragKind.Hole || kind == DragKind.HoleEdge;
         public bool IsRoof => kind == DragKind.Roof || kind == DragKind.RoofEdge || kind == DragKind.RoofCorner;
         /// <summary>The point hit, in the building's space.</summary>
@@ -90,12 +92,28 @@ namespace BasicBuilder.EditorTools
                 if (!solid && !hole || t >= distance) continue;
                 distance = t;
                 building = d;
-                target = kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
+                target = kind == PartKind.RoofPart || kind == PartKind.Stairs || kind == PartKind.Railing ? Whole(d.Plan, kind, index, local)
+                    : kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
                     : kind == PartKind.Roof ? ClassifyRoof(d.Plan, index, local)
                     : Classify(d.Plan, index, local);
                 target.hole = hole;
             }
             return building != null;
+        }
+
+        // a part that is selected and moved whole: its id (a roof part's index counts the parts over all roofs, in order)
+        static PlanTarget Whole(BuildingPlan p, PartKind kind, int index, Vector3 local)
+        {
+            var t = new PlanTarget { kind = DragKind.Part, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1, local = local };
+            if (kind == PartKind.Stairs) t.part = p.stairs[index].id;
+            else if (kind == PartKind.Railing) t.part = p.railings[index].id;
+            else
+                for (int r = 0; r < p.roofs.Count; r++)
+                {
+                    if (index < p.roofs[r].parts.Count) { t.part = p.roofs[r].parts[index].id; t.roof = r; break; }
+                    index -= p.roofs[r].parts.Count;
+                }
+            return t;
         }
 
         /// <summary>

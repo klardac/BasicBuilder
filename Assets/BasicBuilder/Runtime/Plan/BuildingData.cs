@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace BasicBuilder
 {
-    public enum PartKind { None = 0, Building, Level, Wall, Corner, Edge, Opening, Floor, FloorCorner, FloorEdge, Hole, Room, Roof, RoofCorner, RoofEdge }
+    public enum PartKind { None = 0, Building, Level, Wall, Corner, Edge, Opening, Floor, FloorCorner, FloorEdge, Hole, Room, Roof, RoofCorner, RoofEdge, RoofPart, Stairs, Railing }
 
     /// <summary>Where a part is in its plan's lists, found from its id: valid until the plan changes.</summary>
     public readonly struct PlanPart
@@ -109,7 +109,10 @@ namespace BasicBuilder
                         index[roof.corners[c].id] = new PlanPart(PartKind.RoofCorner, c, r);
                         index[roof.corners[c].edge] = new PlanPart(PartKind.RoofEdge, c, r);
                     }
+                    if (roof.parts != null) for (int k = 0; k < roof.parts.Count; k++) index[roof.parts[k].id] = new PlanPart(PartKind.RoofPart, k, r);
                 }
+            if (plan.stairs != null) for (int i = 0; i < plan.stairs.Count; i++) index[plan.stairs[i].id] = new PlanPart(PartKind.Stairs, i);
+            if (plan.railings != null) for (int i = 0; i < plan.railings.Count; i++) index[plan.railings[i].id] = new PlanPart(PartKind.Railing, i);
             return index;
         }
     }

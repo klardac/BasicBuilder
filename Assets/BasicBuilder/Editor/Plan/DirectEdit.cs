@@ -191,7 +191,8 @@ namespace BasicBuilder.EditorTools
         {
             var p = d.Plan;
             PartId id;
-            if (t.IsRoof)
+            if (t.kind == DragKind.Part) id = t.part;
+            else if (t.IsRoof)
             {
                 if (t.roof < 0 || t.roof >= p.roofs.Count) return;
                 var r = p.roofs[t.roof];
@@ -244,6 +245,9 @@ namespace BasicBuilder.EditorTools
             switch (part.kind)
             {
                 case PartKind.Roof: t.kind = DragKind.Roof; t.wall = -1; t.roof = part.index; return true;
+                case PartKind.RoofPart: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; t.roof = part.wall; return true;
+                case PartKind.Stairs:
+                case PartKind.Railing: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; return true;
                 case PartKind.RoofCorner: t.kind = DragKind.RoofCorner; t.wall = -1; t.roof = part.wall; t.corner = part.index; return true;
                 case PartKind.RoofEdge: t.kind = DragKind.RoofEdge; t.wall = -1; t.roof = part.wall; t.edge = part.index; return true;
                 case PartKind.Floor: t.kind = DragKind.Floor; t.wall = -1; t.floor = part.index; return true;
@@ -458,10 +462,19 @@ namespace BasicBuilder.EditorTools
                 var t = hovered;
                 var p = d.Plan;
                 var menu = new GenericMenu();
-                if (t.IsRoof)
+                if (t.kind == DragKind.Part)
+                {
+                    var pid = t.part;
+                    menu.AddItem(new GUIContent("Delete"), false, () => { if (RemovePart(d, pid)) ClearSelection(); });
+                }
+                else if (t.IsRoof)
                 {
                     var r = p.roofs[t.roof];
                     var rid = r.id;
+                    var on = new Vector2(t.local.x, t.local.z);
+                    menu.AddItem(new GUIContent("Add/Roof Window"), false, () => AddRoofPart(d, rid, RoofPartKind.Window, on));
+                    menu.AddItem(new GUIContent("Add/Chimney"), false, () => AddRoofPart(d, rid, RoofPartKind.Chimney, on));
+                    menu.AddItem(new GUIContent("Add/Solar Panels"), false, () => AddRoofPart(d, rid, RoofPartKind.Solar, on));
                     foreach (RoofType type in System.Enum.GetValues(typeof(RoofType)))
                     {
                         var to = type;
@@ -482,6 +495,8 @@ namespace BasicBuilder.EditorTools
                     var f = p.floors[t.floor];
                     var fid = f.id;
                     var at = new Vector2(t.local.x, t.local.z);
+                    var level = f.level;
+                    menu.AddItem(new GUIContent("Add Stairs Here"), false, () => AddStairs(d, level, at));
                     if (t.kind == DragKind.Hole) { var hid = f.holes[t.floorHole].id; menu.AddItem(new GUIContent("Remove Hole"), false, () => RemoveHole(d, hid)); }
                     else menu.AddItem(new GUIContent("Add Hole Here"), false, () => AddHole(d, fid, at));
                     if (f.source != OutlineSource.Independent) menu.AddItem(new GUIContent("Unlink Floor"), false, () => UnlinkFloor(d, fid));
@@ -666,6 +681,36 @@ namespace BasicBuilder.EditorTools
             return floors.Count + rooms.Count;
         }
 
+        /// <summary>A roof window, chimney or solar panels on a roof at a plan point, one Undo step.</summary>
+        internal static PartId AddRoofPart(BuildingData d, PartId roof, RoofPartKind kind, Vector2 at)
+        {
+            var id = PartId.None;
+            PlanEdits.Edit(d, "Add " + kind, p => !(id = BuildingPlanOps.AddRoofPart(p, roof, kind, at)).IsNone);
+            PlanMeshes.Build(d);
+            return id;
+        }
+
+        /// <summary>Stairs at a plan point of a level, with a railing on their right, one Undo step.</summary>
+        internal static PartId AddStairs(BuildingData d, PartId level, Vector2 at)
+        {
+            var id = PartId.None;
+            PlanEdits.Edit(d, "Add Stairs", p =>
+            {
+                id = BuildingPlanOps.AddStairs(p, level, at);
+                return !id.IsNone && !BuildingPlanOps.AddRailing(p, level, null, false, id).IsNone;
+            });
+            PlanMeshes.Build(d);
+            return id;
+        }
+
+        /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>
+        internal static bool RemovePart(BuildingData d, PartId id)
+        {
+            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id));
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
         /// <summary>Turns an opening's trim and sill on or off (2.43's sizes), one Undo step.</summary>
         internal static bool SetTrim(BuildingData d, PartId opening, bool trim, bool sill)
         {
@@ -784,6 +829,16 @@ namespace BasicBuilder.EditorTools
 
         static void Draw(BuildingData d, BuildingPlan p, PlanTarget t, List<int> misfits, Color color)
         {
+            if (t.kind == DragKind.Part)
+            {
+                if (!PlanGeometry.PartPoint(p, t.part, out var at)) return;
+                using (new Handles.DrawingScope(color, d.transform.localToWorldMatrix))
+                {
+                    Handles.DrawWireDisc(at + Vector3.up * 0.02f, Vector3.up, 0.6f, 4f);
+                    Handles.DrawAAPolyLine(4f, at, at + Vector3.up * 0.8f);
+                }
+                return;
+            }
             if (t.IsFloor) { DrawFloor(d, p, t, color); return; }
             if (t.IsRoof)
             {
