@@ -108,13 +108,28 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         internal static void Pair(IReadOnlyList<D2> pts, List<int> tris, out List<int> quads, out List<int> singles)
         {
+            quads = new List<int>();
+            singles = new List<int>();
+            Pair(pts, tris, quads, singles);
+        }
+
+        // A6: what one pairing needs, kept for the next (a drag fills many cells a move); main thread only
+        static readonly Dictionary<(int, int), int> edgeOwner = new Dictionary<(int, int), int>();
+        static readonly List<(double score, int t1, int t2, int i, int l, int j, int k)> candidates = new List<(double, int, int, int, int, int, int)>();
+        static bool[] used = new bool[16];
+
+        /// <summary>As above, into <paramref name="quads"/> and <paramref name="singles"/> (cleared first).</summary>
+        internal static void Pair(IReadOnlyList<D2> pts, List<int> tris, List<int> quads, List<int> singles)
+        {
             int tc = tris.Count / 3;
-            var edgeOwner = new Dictionary<(int, int), int>();
+            quads.Clear();
+            singles.Clear();
+            edgeOwner.Clear();
             for (int t = 0; t < tc; t++)
                 for (int j = 0; j < 3; j++)
                     edgeOwner[(tris[t * 3 + j], tris[t * 3 + (j + 1) % 3])] = t;
 
-            var candidates = new List<(double score, int t1, int t2, int i, int l, int j, int k)>();
+            candidates.Clear();
             for (int t = 0; t < tc; t++)
                 for (int e = 0; e < 3; e++)
                 {
@@ -133,22 +148,22 @@ namespace BasicBuilder.EditorTools
                     candidates.Add((score, t, o, i, l, j, k));
                 }
             candidates.Sort((x, y) => x.score.CompareTo(y.score));
-            var used = new bool[tc];
-            quads = new List<int>();
+            if (used.Length < tc) used = new bool[Math.Max(tc, used.Length * 2)];
+            Array.Clear(used, 0, tc);
             foreach (var c in candidates)
             {
                 if (used[c.t1] || used[c.t2]) continue;
                 used[c.t1] = used[c.t2] = true;
                 quads.Add(c.i); quads.Add(c.l); quads.Add(c.j); quads.Add(c.k);
             }
-            singles = new List<int>();
             for (int t = 0; t < tc; t++)
                 if (!used[t]) { singles.Add(tris[t * 3]); singles.Add(tris[t * 3 + 1]); singles.Add(tris[t * 3 + 2]); }
         }
 
         /// <summary>Largest deviation of a corner from 90 degrees; -1 when the quad is not convex.</summary>
-        static double Score(IReadOnlyList<D2> pts, params int[] q)
+        static double Score(IReadOnlyList<D2> pts, int q0, int q1, int q2, int q3)
         {
+            Span<int> q = stackalloc int[4] { q0, q1, q2, q3 };
             double worst = 0;
             for (int m = 0; m < 4; m++)
             {

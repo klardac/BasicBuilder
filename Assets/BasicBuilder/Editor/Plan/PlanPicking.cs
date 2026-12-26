@@ -81,10 +81,11 @@ namespace BasicBuilder.EditorTools
             var vis = SceneVisibilityManager.instance;
             foreach (var d in PlanMeshes.Buildings)
             {
-                if (d == null || !d.isActiveAndEnabled || !d.Usable || !stage.Contains(d.gameObject)) continue;
+                // the ray against its box first: in a town of thousands, most are passed over here (A6)
+                if (d == null || !d.TryGetComponent(out MeshRenderer r) || !r.bounds.IntersectRay(ray)) continue;
+                if (!d.isActiveAndEnabled || !d.Usable || !r.enabled || r.forceRenderingOff || !stage.Contains(d.gameObject)) continue;
                 if (camera != null && (camera.cullingMask & (1 << d.gameObject.layer)) == 0) continue;
                 if (vis.IsHidden(d.gameObject, false) || vis.IsPickingDisabled(d.gameObject, false)) continue;
-                if (!d.TryGetComponent(out MeshRenderer r) || !r.enabled || r.forceRenderingOff || !r.bounds.IntersectRay(ray)) continue;
                 bool solid = Raycast(d, ray, out float t, out var kind, out int index, out var local);
                 bool hole = Hole(d, ray, out float th, out int hw, out var hl) && th < t;
                 if (hole) { t = th; kind = PartKind.Wall; index = hw; local = hl; }

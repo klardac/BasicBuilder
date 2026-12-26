@@ -217,7 +217,7 @@ namespace BasicBuilder.Tests
         }
 
         // the full A3.1 house: House() plus a floor under the outer wall with a stair hole and a gable roof with gutters, downpipes and ridge tiles
-        static BuildingPlan FullHouse(float width = 10f)
+        internal static BuildingPlan FullHouse(float width = 10f)
         {
             var p = House(width);
             var outer = p.walls[0].id;

@@ -99,11 +99,28 @@ namespace BasicBuilder.EditorTools
             return go.AddComponent<T>();
         }
 
+        // A6: boxes turned the same way share one object (a town of thousands keeps few GameObjects). A box turned a quarter
+        // about the vertical is the same box with its sides swapped, so the boxes of square-cornered walls all go on one.
         static void Box(Transform holder, Vector3 centre, Quaternion rotation, Vector3 size)
         {
-            var b = Add<BoxCollider>(holder, "Box");
-            b.transform.localPosition = centre;
-            b.transform.localRotation = rotation;
+            var e = rotation.eulerAngles;
+            bool upright = Mathf.Abs(Mathf.DeltaAngle(e.x, 0f)) < 1e-3f && Mathf.Abs(Mathf.DeltaAngle(e.z, 0f)) < 1e-3f;
+            int quarter = Mathf.RoundToInt(e.y / 90f);
+            if (upright && Mathf.Abs(Mathf.DeltaAngle(e.y, quarter * 90f)) < 1e-3f)
+            {
+                if ((quarter & 1) == 1) size = new Vector3(size.z, size.y, size.x);
+                rotation = Quaternion.identity;
+            }
+            string name = rotation == Quaternion.identity ? "Boxes" : "Boxes " + rotation.ToString("F5");
+            var group = holder.Find(name);
+            if (group == null)
+            {
+                group = new GameObject(name) { layer = holder.gameObject.layer }.transform;
+                group.SetParent(holder, false);
+                group.localRotation = rotation;
+            }
+            var b = group.gameObject.AddComponent<BoxCollider>();
+            b.center = Quaternion.Inverse(rotation) * centre;
             b.size = size;
         }
 

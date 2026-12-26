@@ -98,17 +98,104 @@ namespace BasicBuilder.EditorTools
             return l;
         }
 
-        static void Update()
+        /// <summary>
+        /// A6: the time (ms) the editor gives building geometry each frame; at least one building is made a frame. Those made
+        /// again after an edit come first, then the selected, then the nearest to the Scene view's camera; one not made yet
+        /// shows its proxy, a box round its plan.
+        /// </summary>
+        internal static double BudgetMs = 2.0;
+        /// <summary>Buildings waiting for their geometry (for benches and tests).</summary>
+        internal static int Waiting { get; private set; }
+
+        static readonly List<BuildingData> stale = new List<BuildingData>();
+        // the order they are made in, sorted only when a building comes to wait that is not in it (an edit, a scene opened)
+        static readonly List<(int rank, float far, BuildingData d)> queue = new List<(int, float, BuildingData)>();
+        static readonly HashSet<BuildingData> queued = new HashSet<BuildingData>();
+        static int head;
+        static (int active, int count) selected; // when the selection changes, the selected go first
+        static readonly System.Diagnostics.Stopwatch watch = new System.Diagnostics.Stopwatch();
+
+        internal static void Update()
         {
-            List<BuildingData> stale = null, gone = null;
+            List<BuildingData> gone = null;
+            stale.Clear();
+            bool fresh = false;
             foreach (var kv in live)
             {
                 if (kv.Key == null) (gone ??= new List<BuildingData>()).Add(kv.Key);
-                else if (kv.Value.revision != kv.Key.Revision && kv.Value.own == null) (stale ??= new List<BuildingData>()).Add(kv.Key);
+                else if (kv.Value.revision != kv.Key.Revision && kv.Value.own == null) { stale.Add(kv.Key); fresh |= !queued.Contains(kv.Key); }
             }
             if (gone != null) foreach (var d in gone) Drop(d);
-            if (stale != null) foreach (var d in stale) Build(d);
+            Waiting = stale.Count;
+            if (stale.Count == 0) { queue.Clear(); queued.Clear(); head = 0; return; }
+            if (stale.Count == 1) { Build(stale[0]); Waiting = 0; queue.Clear(); queued.Clear(); head = 0; return; }
+
+            var now = (Selection.activeInstanceID, Selection.count);
+            if (fresh || now != selected || head >= queue.Count)
+            {
+                selected = now;
+                var view = SceneView.lastActiveSceneView;
+                Vector3 eye = view != null && view.camera != null ? view.camera.transform.position : Vector3.zero;
+                queue.Clear(); queued.Clear(); head = 0;
+                foreach (var d in stale)
+                {
+                    int rank = live[d].key != null ? 0 : Selection.Contains(d.gameObject) ? 1 : 2;
+                    queue.Add((rank, (d.transform.position - eye).sqrMagnitude, d));
+                    queued.Add(d);
+                    if (rank == 2 && d.TryGetComponent(out MeshFilter mf) && mf.sharedMesh == null) Proxy(d, mf);
+                }
+                queue.Sort((a, b) => a.rank != b.rank ? a.rank.CompareTo(b.rank) : a.far.CompareTo(b.far));
+            }
+            watch.Restart();
+            int made = 0;
+            while (head < queue.Count && (made == 0 || watch.Elapsed.TotalMilliseconds < BudgetMs))
+            {
+                var d = queue[head++].d;
+                if (d == null || !live.TryGetValue(d, out var l) || l.revision == d.Revision || l.own != null) continue; // made, gone or dragged meanwhile
+                Build(d);
+                queued.Remove(d); // waiting again later (edited), it is sorted in again
+                made++;
+            }
+            Waiting = stale.Count - made;
+            if (Waiting > 0) SceneView.RepaintAll();
         }
+
+        // ------------------------------------------------------------------ proxies
+        static readonly Dictionary<(int, int, int, int, int, int), Mesh> proxies = new Dictionary<(int, int, int, int, int, int), Mesh>();
+        static Material proxyMaterial;
+
+        /// <summary>Until its geometry is made: a box round the building's plan (shared by those of its size), not pickable.</summary>
+        static void Proxy(BuildingData d, MeshFilter mf)
+        {
+            var p = d.Plan;
+            if (p == null || !d.Usable) return;
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = -min;
+            foreach (var w in p.walls) foreach (var c in w.corners) { min = Vector2.Min(min, c.position); max = Vector2.Max(max, c.position); }
+            foreach (var f in p.floors) foreach (var c in f.corners) { min = Vector2.Min(min, c.position); max = Vector2.Max(max, c.position); }
+            if (min.x > max.x) return;
+            float bottom = float.MaxValue, top = float.MinValue;
+            foreach (var l in p.levels) { bottom = Mathf.Min(bottom, l.elevation); top = Mathf.Max(top, l.elevation + l.height); }
+            var lo = new Vector3(min.x, bottom, min.y);
+            var hi = new Vector3(max.x, top, max.y);
+            static int Cm(float v) => Mathf.RoundToInt(v * 100f);
+            var key = (Cm(lo.x), Cm(lo.y), Cm(lo.z), Cm(hi.x), Cm(hi.y), Cm(hi.z));
+            if (!proxies.TryGetValue(key, out var mesh))
+            {
+                mesh = new Mesh { name = "Basic Builder 3 • proxy", hideFlags = HideFlags.HideAndDontSave };
+                var v = new Vector3[8];
+                for (int i = 0; i < 8; i++) v[i] = new Vector3((i & 1) == 0 ? lo.x : hi.x, (i & 2) == 0 ? lo.y : hi.y, (i & 4) == 0 ? lo.z : hi.z);
+                mesh.vertices = v;
+                mesh.triangles = new[] { 0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5 };
+                mesh.RecalculateNormals();
+                proxies[key] = mesh;
+            }
+            if (proxyMaterial == null) proxyMaterial = BuilderSystem.DefaultMaterial(null);
+            mf.sharedMesh = mesh;
+            d.GetComponent<MeshRenderer>().sharedMaterial = proxyMaterial;
+        }
+
+        /// <summary>Whether the building shows its proxy (its geometry not made yet).</summary>
+        internal static bool ShowsProxy(BuildingData d) => d.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null && proxies.ContainsValue(mf.sharedMesh);
 
         /// <summary>Makes (or finds) the building's mesh for its plan as it is now.</summary>
         /// <summary>
@@ -318,11 +405,7 @@ namespace BasicBuilder.EditorTools
                 var mats = slots.ToArray();
                 string sig = PlanGeometry.Signature(spec, mats);
                 if (!l.parts.TryGetValue(p.walls[i].id, out var piece) || piece.sig != sig)
-                {
-                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
-                    WallMesher.Build(piece.mb, spec);
-                    WallsMeshed++;
-                }
+                    piece = new Piece { sig = sig, mb = Geometry(sig, mb => { WallMesher.Build(mb, spec); WallsMeshed++; }) };
                 piece.mats = mats; // a mesh kept may now have other materials
                 piece.kind = PartKind.Wall; piece.index = i;
                 kept[p.walls[i].id] = piece;
@@ -335,10 +418,7 @@ namespace BasicBuilder.EditorTools
                 var mats = PlanGeometry.FloorMaterials(p, p.floors[i]);
                 string sig = PlanGeometry.FloorSignature(shape, mats);
                 if (!l.parts.TryGetValue(p.floors[i].id, out var piece) || piece.sig != sig)
-                {
-                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
-                    PlanGeometry.MeshFloor(piece.mb, shape);
-                }
+                    piece = new Piece { sig = sig, mb = Geometry(sig, mb => PlanGeometry.MeshFloor(mb, shape)) };
                 piece.mats = mats;
                 piece.kind = PartKind.Floor; piece.index = i;
                 kept[p.floors[i].id] = piece;
@@ -351,10 +431,7 @@ namespace BasicBuilder.EditorTools
                 var mats = PlanGeometry.RoofMaterials(p, p.roofs[i]);
                 string sig = PlanGeometry.RoofSignature(spec, bottom, mats);
                 if (!l.parts.TryGetValue(p.roofs[i].id, out var piece) || piece.sig != sig)
-                {
-                    piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
-                    PlanGeometry.MeshRoof(piece.mb, spec, bottom);
-                }
+                    piece = new Piece { sig = sig, mb = Geometry(sig, mb => PlanGeometry.MeshRoof(mb, spec, bottom)) };
                 piece.mats = mats;
                 piece.kind = PartKind.Roof; piece.index = i;
                 kept[p.roofs[i].id] = piece;
@@ -383,14 +460,39 @@ namespace BasicBuilder.EditorTools
             return Hash128.Compute(sb.ToString()).ToString();
         }
 
+        // A6: a part's geometry by its signature (which holds all it is made from), shared by every building that has it, so a
+        // town of the same houses meshes each part once. Weak: kept while a building's piece holds it. Never changed once made
+        // (a drag makes its own, see Dragged).
+        static readonly Dictionary<string, System.WeakReference<MeshBuilder>> geometry = new Dictionary<string, System.WeakReference<MeshBuilder>>();
+        static int pruneAt = 1024;
+        /// <summary>Parts' geometry made, and found made already (for benches).</summary>
+        internal static int GeometryMade, GeometryFound;
+        /// <summary>For benches only: off makes every building's parts again, as before A6.</summary>
+        internal static bool ShareGeometry = true;
+
+        static MeshBuilder Geometry(string sig, System.Action<MeshBuilder> make)
+        {
+            if (ShareGeometry && geometry.TryGetValue(sig, out var weak) && weak.TryGetTarget(out var found)) { GeometryFound++; return found; }
+            var mb = new MeshBuilder { keepPrimitives = false };
+            make(mb);
+            GeometryMade++;
+            if (!ShareGeometry) return mb;
+            geometry[sig] = new System.WeakReference<MeshBuilder>(mb);
+            if (geometry.Count > pruneAt)
+            {
+                var dead = new List<string>();
+                foreach (var kv in geometry) if (!kv.Value.TryGetTarget(out _)) dead.Add(kv.Key);
+                foreach (var k in dead) geometry.Remove(k);
+                pruneAt = Mathf.Max(1024, geometry.Count * 2);
+            }
+            return mb;
+        }
+
         // a part made by one call: kept while its signature is the same
         static void Extra(Live l, Dictionary<PartId, Piece> kept, StringBuilder sb, PartId id, PartKind kind, int index, string sig, Material[] mats, System.Action<MeshBuilder> make)
         {
             if (!l.parts.TryGetValue(id, out var piece) || piece.sig != sig)
-            {
-                piece = new Piece { sig = sig, mb = new MeshBuilder { keepPrimitives = false } };
-                make(piece.mb);
-            }
+                piece = new Piece { sig = sig, mb = Geometry(sig, make) };
             piece.mats = mats;
             piece.kind = kind; piece.index = index;
             kept[id] = piece;
@@ -499,12 +601,15 @@ namespace BasicBuilder.EditorTools
             live.Remove(d);
         }
 
-        static void Clear()
+        internal static void Clear()
         {
             foreach (var l in live.Values) Release(l);
             live.Clear();
             foreach (var s in shared.Values) Object.DestroyImmediate(s.mesh);
             shared.Clear();
+            geometry.Clear();
+            foreach (var m in proxies.Values) Object.DestroyImmediate(m);
+            proxies.Clear();
         }
 
         /// <summary>Every building's geometry now (tests, and after a setting changed).</summary>

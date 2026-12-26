@@ -147,6 +147,18 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        // A6: a face's cells and what filling them needs, lent and given back (a drag remakes its walls on every move); main
+        // thread only. What is made is the same as with new lists each time.
+        static readonly List<List<Vector2>> cells = new List<List<Vector2>>();
+        static readonly Stack<List<Vector2>> spare = new Stack<List<Vector2>>();
+        static readonly List<Vector2> conformVerts = new List<Vector2>(), conformOut = new List<Vector2>(), clean = new List<Vector2>();
+        static readonly HashSet<(long, long)> conformSeen = new HashSet<(long, long)>();
+        static readonly List<(float, Vector2)> conformIns = new List<(float, Vector2)>();
+        static readonly List<int> ring = new List<int>(), clipped = new List<int>(), quadsOut = new List<int>(), trisOut = new List<int>();
+        static readonly List<D2> d2 = new List<D2>();
+
+        static List<Vector2> Cell() { var l = spare.Count > 0 ? spare.Pop() : new List<Vector2>(8); l.Clear(); return l; }
+
         public static Result Build(MeshBuilder mb, WallSpec spec)
         {
             var res = new Result();
@@ -186,9 +198,10 @@ namespace BasicBuilder.EditorTools
             var ctx = new Ctx { mb = mb, path = path, t = t, top = top, bottom = bottom, xF = xF, xB = xB, offset = spec.offset, zones = spec.zones };
 
             // front and back faces
-            foreach (int side in new[] { 1, -1 })
+            for (int side = 1; side >= -1; side -= 2)
             {
-                var polys = new List<List<Vector2>>();
+                var polys = cells;
+                polys.Clear();
                 for (int i = 0; i + 1 < us.Count; i++)
                     for (int j = 0; j + 1 < vs.Count; j++)
                     {
@@ -197,10 +210,9 @@ namespace BasicBuilder.EditorTools
                         foreach (var h in holes)
                             if (h.Affects(side) && (h.InRect(c) || h.InRing(c))) { skip = true; break; }
                         if (skip) continue;
-                        polys.Add(new List<Vector2>
-                        {
-                            new Vector2(us[i], vs[j]), new Vector2(us[i + 1], vs[j]), new Vector2(us[i + 1], vs[j + 1]), new Vector2(us[i], vs[j + 1]),
-                        });
+                        var quad = Cell();
+                        quad.Add(new Vector2(us[i], vs[j])); quad.Add(new Vector2(us[i + 1], vs[j])); quad.Add(new Vector2(us[i + 1], vs[j + 1])); quad.Add(new Vector2(us[i], vs[j + 1]));
+                        polys.Add(quad);
                     }
                 foreach (var h in holes)
                 {
@@ -212,7 +224,8 @@ namespace BasicBuilder.EditorTools
                     for (int k = 0; k < n; k++)
                     {
                         int k1 = (k + 1) % a.Count;
-                        var cell = new List<Vector2> { a[k], b[k] };
+                        var cell = Cell();
+                        cell.Add(a[k]); cell.Add(b[k]);
                         // the box's corners between the two rays (a free outline does not always reach them)
                         if (h.poly != null) cell.AddRange(h.CornersBetween(b[k], b[k1]));
                         cell.Add(b[k1]);
@@ -223,6 +236,8 @@ namespace BasicBuilder.EditorTools
                 Conform(polys);
                 var face = new SideFace(ctx, side);
                 foreach (var poly in polys) face.Fill(poly);
+                foreach (var poly in polys) spare.Push(poly);
+                polys.Clear();
             }
 
             TopAndBottom(ctx, us, holes);
@@ -374,15 +389,18 @@ namespace BasicBuilder.EditorTools
         /// <summary>Inserts every polygon vertex that lies on another polygon's edge into that edge (no T-junctions).</summary>
         static void Conform(List<List<Vector2>> polys)
         {
-            var verts = new List<Vector2>();
-            var seen = new HashSet<(long, long)>();
+            var verts = conformVerts;
+            var seen = conformSeen;
+            verts.Clear();
+            seen.Clear();
             foreach (var p in polys)
                 foreach (var v in p)
                     if (seen.Add(Key(v))) verts.Add(v);
             for (int pi = 0; pi < polys.Count; pi++)
             {
                 var p = polys[pi];
-                var o = new List<Vector2>(p.Count);
+                var o = conformOut;
+                o.Clear();
                 for (int i = 0; i < p.Count; i++)
                 {
                     Vector2 a = p[i], b = p[(i + 1) % p.Count];
@@ -391,7 +409,8 @@ namespace BasicBuilder.EditorTools
                     float len2 = ab.sqrMagnitude;
                     if (len2 < 1e-12f) continue;
                     Vector2 min = Vector2.Min(a, b) - Vector2.one * Eps, max = Vector2.Max(a, b) + Vector2.one * Eps;
-                    List<(float, Vector2)> ins = null;
+                    var ins = conformIns;
+                    ins.Clear();
                     foreach (var v in verts)
                     {
                         if (v.x < min.x || v.y < min.y || v.x > max.x || v.y > max.y) continue;
@@ -399,13 +418,14 @@ namespace BasicBuilder.EditorTools
                         if (tt <= 1e-5f || tt >= 1f - 1e-5f) continue;
                         float dist = Mathf.Abs(ab.x * (v.y - a.y) - ab.y * (v.x - a.x)) / Mathf.Sqrt(len2);
                         if (dist > Eps) continue;
-                        (ins ??= new List<(float, Vector2)>()).Add((tt, v));
+                        ins.Add((tt, v));
                     }
-                    if (ins == null) continue;
+                    if (ins.Count == 0) continue;
                     ins.Sort((x, y) => x.Item1.CompareTo(y.Item1));
                     foreach (var x in ins) o.Add(x.Item2);
                 }
-                polys[pi] = o;
+                p.Clear();
+                p.AddRange(o); // into the same list (it is lent)
             }
         }
 
@@ -481,7 +501,8 @@ namespace BasicBuilder.EditorTools
 
         static List<Vector2> Clean(List<Vector2> poly)
         {
-            var r = new List<Vector2>(poly.Count);
+            var r = clean; // used at once by the caller, before the next
+            r.Clear();
             foreach (var p in poly)
                 if (r.Count == 0 || (r[r.Count - 1] - p).sqrMagnitude > 1e-12f) r.Add(p);
             while (r.Count > 1 && (r[0] - r[r.Count - 1]).sqrMagnitude <= 1e-12f) r.RemoveAt(r.Count - 1);
@@ -497,15 +518,16 @@ namespace BasicBuilder.EditorTools
             int n = pts.Count;
             double area = 0;
             for (int i = 0; i < n; i++) area += (double)pts[i].x * pts[(i + 1) % n].y - (double)pts[(i + 1) % n].x * pts[i].y;
-            var ring = new List<int>(n);
+            ring.Clear();
             for (int i = 0; i < n; i++) ring.Add(area >= 0 ? i : n - 1 - i);
-            var d2 = new List<D2>(n);
+            d2.Clear();
             foreach (var p in pts) d2.Add(new D2(p.x, p.y));
 
             double Cross(int a, int b, int c) =>
                 (pts[b].x - pts[a].x) * (double)(pts[c].y - pts[a].y) - (pts[b].y - pts[a].y) * (double)(pts[c].x - pts[a].x);
 
-            var result = new List<int>();
+            var result = clipped;
+            result.Clear();
             while (ring.Count > 3)
             {
                 // clip the corner that makes the best-shaped triangle
@@ -541,7 +563,9 @@ namespace BasicBuilder.EditorTools
             {
                 result.Add(ring[0]); result.Add(ring[1]); result.Add(ring[2]);
             }
-            PlanarFill.Pair(d2, result, out quads, out tris);
+            PlanarFill.Pair(d2, result, quadsOut, trisOut);
+            quads = quadsOut; // used at once by the caller, before the next
+            tris = trisOut;
         }
 
         static void EmitQuad(Ctx c, int a, int b, int d, int e, int slot)
