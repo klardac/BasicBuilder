@@ -18,18 +18,18 @@ namespace BasicBuilder.EditorTools
         /// <summary>Where the doors and windows come from (the tests use a library of their own).</summary>
         internal static string LibraryFolder = Library.Folder;
 
-        const float Eps = 1e-3f;
+        internal const float Eps = 1e-3f;
         /// <summary>The narrowest room between wall centre lines (m).</summary>
-        const float MinRoom = 2.6f;
+        internal const float MinRoom = 2.6f;
         /// <summary>Space between the front wall and the bottom step of stairs in the hall (m).</summary>
-        const float Entry = 1.6f;
+        internal const float Entry = 1.6f;
         /// <summary>How high the treads over a door under the stairs are (m): a 2.1 m door, its frame and the flight's depth.</summary>
-        const float UnderStairsHeadroom = 2.75f;
+        internal const float UnderStairsHeadroom = 2.75f;
 
-        static float Grid(float x) => Mathf.Round(x / 0.05f) * 0.05f;
+        internal static float Grid(float x) => Mathf.Round(x / 0.05f) * 0.05f;
 
         /// <summary>Plan of a house seen from its front: u along the front (left to right), v from the front back.</summary>
-        sealed class Frame
+        internal sealed class Frame
         {
             public float w, d; // along the front, front to back
             public Vector2 c; // the middle of the outline in the building's plan
@@ -111,7 +111,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The doors and windows of a theme: front door, front windows, other windows, inside doors.</summary>
-        static (string door, string front, string window, string inside) Styles(BuildingTheme theme) => (theme != null ? theme.name : "") switch
+        internal static (string door, string front, string window, string inside) Styles(BuildingTheme theme) => (theme != null ? theme.name : "") switch
         {
             "Modern" => ("Glass Door", "Floor To Ceiling Window", "Modern Slim Window", "Interior Door"),
             "Rustic" => ("Arched Front Door", "Shuttered Window", "Cottage Window", "Interior Door"),
@@ -196,7 +196,7 @@ namespace BasicBuilder.EditorTools
             Mathf.Max(Mathf.Min(a.y, b.y), Mathf.Min(c.y, d.y)) <= Mathf.Min(Mathf.Max(a.y, b.y), Mathf.Max(c.y, d.y)) + Eps;
 
         /// <summary>An outline without repeated corners or corners in a straight side.</summary>
-        static List<Vector2> Simplify(List<Vector2> outline)
+        internal static List<Vector2> Simplify(List<Vector2> outline)
         {
             var p = new List<Vector2>();
             foreach (var q in outline) if (p.Count == 0 || (p[p.Count - 1] - q).magnitude > Eps) p.Add(q);
@@ -335,7 +335,7 @@ namespace BasicBuilder.EditorTools
         /// Plans a house on the centre lines of its outer walls: the wings, a hall from the front door back through the main
         /// wing (when it is wide enough), a corridor into each other wing (joined to the hall), and rooms in what is left.
         /// </summary>
-        internal static Layout Plan(List<Vector2> poly, float t, bool storeys)
+        internal static Layout Plan(List<Vector2> poly, float t, bool storeys, System.Random vary = null)
         {
             var plan = new Layout { poly = poly };
             // the front door's side: the front-most side facing the front, the longest of them
@@ -361,7 +361,9 @@ namespace BasicBuilder.EditorTools
             var corridor = new Dictionary<Area, (Area hall, bool alongV)>();
             if (main.W >= hw + MinRoom && main.H >= 3.5f)
             {
-                float u0 = main.W >= hw + 2f * MinRoom ? Grid(Mathf.Clamp(main.U - hw * 0.5f, main.u0 + MinRoom, main.u1 - MinRoom - hw)) : main.u0;
+                // a seed (3.0's House Generator) moves the hall a little either way, within the same limits
+                float shift = vary != null ? Grid(((float)vary.NextDouble() * 2f - 1f) * 1.2f) : 0f;
+                float u0 = main.W >= hw + 2f * MinRoom ? Grid(Mathf.Clamp(main.U - hw * 0.5f + shift, main.u0 + MinRoom, main.u1 - MinRoom - hw)) : main.u0;
                 plan.spine = new Area { name = "Hall", hall = true, u0 = u0, u1 = u0 + hw, v0 = main.v0, v1 = main.v1 };
                 plan.halls.Add(plan.spine);
                 corridor[main] = (plan.spine, true);
@@ -447,21 +449,23 @@ namespace BasicBuilder.EditorTools
                         if (next.Count > 0) plan.links.Add((next[0], band));
                         continue;
                     }
-                    plan.rooms.AddRange(Split(band, plan.halls));
+                    plan.rooms.AddRange(Split(band, plan.halls, vary));
                 }
             }
             return plan;
         }
 
         /// <summary>A strip cut into rooms of about 4 m along the side where it meets a hall, each still meeting it.</summary>
-        static IEnumerable<Area> Split(Area band, List<Area> halls)
+        static IEnumerable<Area> Split(Area band, List<Area> halls, System.Random vary = null)
         {
             bool alongU = true;
             float lo = 0f, hi = 0f;
             foreach (var h in halls)
                 if (Shared(band, h, out bool au, out _, out float l, out float r) && r - l > hi - lo) { alongU = au; lo = l; hi = r; }
             float len = alongU ? band.W : band.H, start = alongU ? band.u0 : band.v0;
-            int n = hi - lo > Eps && len > 6f ? Mathf.Clamp(Mathf.RoundToInt(len / 4f), 1, 6) : 1;
+            // a seed may make the rooms a little longer or shorter (3.5 to 4.5 m)
+            float each = vary != null ? 3.5f + (float)vary.NextDouble() : 4f;
+            int n = hi - lo > Eps && len > 6f ? Mathf.Clamp(Mathf.RoundToInt(len / each), 1, 6) : 1;
             for (; n > 1; n--)
             {
                 bool ok = true;
@@ -496,7 +500,7 @@ namespace BasicBuilder.EditorTools
         static readonly Unity.Profiling.ProfilerMarker buildMarker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Build House");
 
         /// <summary>How the stairs up to a third storey are tried, in this order.</summary>
-        enum UpperWay
+        internal enum UpperWay
         {
             /// <summary>Over the first ones, the same way.</summary>
             Stacked,
@@ -823,7 +827,7 @@ namespace BasicBuilder.EditorTools
             return missing.Count == 0 ? null : string.Join(", ", missing.Select(m => $"{levels[m.level].name} / {RoomName(levels[m.level], m.a, f)}"));
         }
 
-        static Rect Grow(Rect r, float by) => new Rect(r.x - by, r.y - by, r.width + 2f * by, r.height + 2f * by);
+        internal static Rect Grow(Rect r, float by) => new Rect(r.x - by, r.y - by, r.width + 2f * by, r.height + 2f * by);
 
         /// <summary>
         /// The areas (on their levels) a person 0.3 m round cannot walk to from the front door. Each area's floor, less the
@@ -968,13 +972,16 @@ namespace BasicBuilder.EditorTools
             if (LastProblem != null) SceneView.lastActiveSceneView?.ShowNotification(new GUIContent(LastProblem), 6.0);
         }
 
-        static bool Private(Area a) => a.kind == RoomKind.Bedroom || a.kind == RoomKind.Bathroom || a.kind == RoomKind.Ensuite;
+        internal static bool Private(Area a) => a.kind == RoomKind.Bedroom || a.kind == RoomKind.Bathroom || a.kind == RoomKind.Ensuite;
 
         /// <summary>Which rooms a door to another room is put on first: the hall, the living room, other rooms, the kitchen last.</summary>
-        static int PassOrder(Area a) => a.kind == RoomKind.Hall ? 0 : a.kind == RoomKind.Living ? 1 : a.kind == RoomKind.Kitchen ? 3 : 2;
+        internal static int PassOrder(Area a) => a.kind == RoomKind.Hall ? 0 : a.kind == RoomKind.Living ? 1 : a.kind == RoomKind.Kitchen ? 3 : 2;
 
         /// <summary>The area a point of the front's plan lies in, or null.</summary>
-        static Area AreaAt(List<Area> areas, Vector2 p) => areas.FirstOrDefault(a => p.x > a.u0 - Eps && p.x < a.u1 + Eps && p.y > a.v0 - Eps && p.y < a.v1 + Eps);
+        /// <summary>The index of the area a point of the front's plan lies in, or -1.</summary>
+        internal static int AreaAtIndex(List<Area> areas, Vector2 p) => areas.IndexOf(AreaAt(areas, p));
+
+        internal static Area AreaAt(List<Area> areas, Vector2 p) => areas.FirstOrDefault(a => p.x > a.u0 - Eps && p.x < a.u1 + Eps && p.y > a.v0 - Eps && p.y < a.v1 + Eps);
 
         /// <summary>
         /// Where one steps off the stairs at the top (world): straight on, else to the left or the right of the top step (stairs
@@ -1020,13 +1027,13 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The inside of a rectangle (between its walls' faces).</summary>
-        static Rect Inside(Area a, float t) => new Rect(a.u0 + t * 0.5f, a.v0 + t * 0.5f, a.W - t, a.H - t);
+        internal static Rect Inside(Area a, float t) => new Rect(a.u0 + t * 0.5f, a.v0 + t * 0.5f, a.W - t, a.H - t);
 
         /// <summary>
         /// The rooms' names: downstairs the living room at the front, the kitchen at the back, the hall; upstairs the
         /// bedrooms, a bathroom (the smallest of three or more rooms) and the landing.
         /// </summary>
-        static void Name(Layout plan, bool ground, List<Area> walkedThrough = null)
+        internal static void Name(Layout plan, bool ground, List<Area> walkedThrough = null)
         {
             walkedThrough ??= new List<Area>();
             int k = 0;
@@ -1103,7 +1110,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A rectangle's sides on the outer walls: where along, at what, and whether it faces the front.</summary>
-        static IEnumerable<(bool alongU, float at, float lo, float hi, bool front)> Outside(Area a, List<Vector2> poly)
+        internal static IEnumerable<(bool alongU, float at, float lo, float hi, bool front)> Outside(Area a, List<Vector2> poly)
         {
             for (int i = 0; i < poly.Count; i++)
             {

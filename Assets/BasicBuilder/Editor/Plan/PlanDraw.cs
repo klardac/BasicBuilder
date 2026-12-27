@@ -70,15 +70,25 @@ namespace BasicBuilder.EditorTools
         public static PartId Room(DrawTarget t, Vector3 a, Vector3 b, float thickness, WallStyle style, Material front, bool roof) =>
             Write(t, "Draw Room", (a + b) * 0.5f, (q, d, level) =>
             {
-                Refusal = null;
                 var c = Plan(d, new[] { a, b });
                 float th = style != null ? style.thickness : thickness;
                 // the walls' centre lines: half a thickness inside the corners clicked
                 var box = new[] { Mathf.Min(c[0].x, c[1].x) + th * 0.5f, Mathf.Min(c[0].y, c[1].y) + th * 0.5f, Mathf.Max(c[0].x, c[1].x) - th * 0.5f, Mathf.Max(c[0].y, c[1].y) - th * 0.5f };
+                return RoomOn(q, level, box, th, style, front, roof, "Room", out Refusal);
+            });
+
+        /// <summary>
+        /// A room on a level of a plan by its walls' centre lines (<paramref name="box"/>: x0, z0, x1, z1): its sides along
+        /// walls already there use them (M2.5/M2.5b), the rest are its own walls; a floor following it, a roof over it if
+        /// asked for. None, and why in <paramref name="refusal"/>, when it cannot be made (the plan may then be half changed:
+        /// call it inside an edit that is thrown away on failure).
+        /// </summary>
+        public static PartId RoomOn(BuildingPlan q, PartId level, float[] box, float th, WallStyle style, Material front, bool roof, string name, out string refusal, bool floor = true)
+        {
                 var segments = new List<Segment>();
-                Refusal = Share(q, level, th, box, segments);
-                if (Refusal != null) return PartId.None;
-                if (box[2] - box[0] < th + 0.3f || box[3] - box[1] < th + 0.3f) { Refusal = "The room is too small inside its walls."; return PartId.None; }
+                refusal = Share(q, level, th, box, segments);
+                if (refusal != null) return PartId.None;
+                if (box[2] - box[0] < th + 0.3f || box[3] - box[1] < th + 0.3f) { refusal = "The room is too small inside its walls."; return PartId.None; }
                 var sides = new List<RoomSide>();
                 if (!segments.Exists(x => x.shared != null))
                 {
@@ -111,12 +121,12 @@ namespace BasicBuilder.EditorTools
                         i = m;
                     }
                 }
-                var room = BuildingPlanOps.AddRoom(q, level, sides);
+                var room = BuildingPlanOps.AddRoom(q, level, sides, name);
                 if (room.IsNone) return room;
-                if (BuildingPlanOps.AddFloorIn(q, room).IsNone) return PartId.None;
+                if (floor && BuildingPlanOps.AddFloorIn(q, room).IsNone) return PartId.None;
                 if (roof && BuildingPlanOps.AddRoofOver(q, room).IsNone) return PartId.None;
                 return room;
-            });
+        }
 
         // where an edge's wall's centre line crosses the z axis (an edge along x) or the x axis (along z)
         static float CentreLine(PlanWall w, int e, bool alongX)
