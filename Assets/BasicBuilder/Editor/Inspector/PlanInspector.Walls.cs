@@ -47,6 +47,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Reveals", w.jambMaterial, (q, v) => q.walls[i].jambMaterial = v, "The inner faces of its openings' holes.");
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Wall, i), q => PlanPaint.ResetOverrides(q, PartKind.Wall, i));
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Wall, i);
             if (Fold($"Openings ({openings.Count})", false))
                 foreach (var o in openings)
                 {
@@ -188,6 +189,7 @@ namespace BasicBuilder.EditorTools
                 if (o.shape == OpeningShape.Arch) f.Length("Rise", o.archRise, (q, v) => Set(q, i, (ref PlanOpening x) => x.archRise = v), 0f, 2f, "0: a half circle.");
                 f.Int("Smoothness", PlanGeometry.Segments(o), (q, v) => Set(q, i, (ref PlanOpening x) => x.smoothness = v), 1, 16, "Segments per quarter circle.");
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Opening, i);
             if (Fold("Materials"))
             {
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Opening, i), q => PlanPaint.ResetOverrides(q, PartKind.Opening, i));

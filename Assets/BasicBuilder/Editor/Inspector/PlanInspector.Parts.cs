@@ -54,6 +54,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Edges", fl.edgeMaterial, (q, v) => q.floors[i].edgeMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Floor, i), q => PlanPaint.ResetOverrides(q, PartKind.Floor, i));
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Floor, i);
             Buttons(("Unlink Outline", fl.source != OutlineSource.Independent, () => DirectEdit.UnlinkFloor(d, id)), ("Select Building", true, () => SelectBuilding(d)));
         }
 
@@ -97,6 +98,7 @@ namespace BasicBuilder.EditorTools
                 if (r.gutters) f.Material("Gutters", r.gutterMaterial, (q, v) => q.roofs[i].gutterMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Roof, i), q => PlanPaint.ResetOverrides(q, PartKind.Roof, i));
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Roof, i);
             if (Fold($"Roof Parts ({r.parts.Count})", false))
                 foreach (var rp in r.parts)
                 {
@@ -200,6 +202,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Underside", st.undersideMaterial, (q, v) => q.stairs[i].undersideMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Stairs, i), q => PlanPaint.ResetOverrides(q, PartKind.Stairs, i));
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Stairs, i);
             var railing = f.plan.railings.FirstOrDefault(r => r.stairs == id);
             Buttons(("Select Railing", railing != null, () => Select(d, railing.id)), ("Select Building", true, () => SelectBuilding(d)));
         }
@@ -254,6 +257,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Infill", r.infillMaterial, (q, v) => q.railings[i].infillMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Railing, i), q => PlanPaint.ResetOverrides(q, PartKind.Railing, i));
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Railing, i);
             var stairs = r.stairs;
             Buttons(("Select Stairs", onStairs, () => Select(d, stairs)), ("Select Building", true, () => SelectBuilding(d)));
         }

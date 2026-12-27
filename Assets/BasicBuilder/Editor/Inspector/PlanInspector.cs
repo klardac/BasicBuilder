@@ -122,6 +122,42 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ the building and its levels
 
+        static string presetName = "";
+        static int presetPick;
+
+        /// <summary>M6.3: the part's presets: one applied (its place and shape kept), this part saved as one, one updated or duplicated; 2.43's too.</summary>
+        internal static void Presets(BuildingData d, PartKind kind, int index)
+        {
+            if (!PlanPresets.Kinds(kind)) return;
+            var fit = PlanPresets.All(kind).Where(x => PlanPresets.Fits(x, d.Plan, kind, index)).Cast<Object>()
+                .Concat(PresetOps.All().Where(x => PlanPresets.KindOf(x) == kind)).ToList();
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                presetPick = Mathf.Clamp(presetPick, 0, Mathf.Max(0, fit.Count - 1));
+                presetPick = EditorGUILayout.Popup(new GUIContent("Preset", "3.0 presets of this kind, then 2.43 part presets (their settings of the same name)."), presetPick,
+                    fit.Select(x => x is UnityEditor.Presets.Preset ? x.name + " (2.43)" : x.name).ToArray());
+                using (new EditorGUI.DisabledScope(fit.Count == 0))
+                    if (GUILayout.Button("Apply", EditorStyles.miniButton, GUILayout.Width(50)))
+                    {
+                        var x = fit[presetPick];
+                        if (x is PlanPartPreset pp) PlanPresets.Apply(d, pp, kind, index);
+                        else PlanPresets.Apply(d, (UnityEditor.Presets.Preset)x, kind, index);
+                    }
+            }
+            presetName = EditorGUILayout.TextField(new GUIContent("Name", "A new preset's name (empty: the part's kind)."), presetName);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("Save As New", "This part's settings as a preset (not its place or shape)."), EditorStyles.miniButton))
+                    EditorGUIUtility.PingObject(PlanPresets.Save(d.Plan, kind, index, presetName));
+                var chosen = fit.Count > 0 ? fit[presetPick] as PlanPartPreset : null;
+                using (new EditorGUI.DisabledScope(chosen == null))
+                {
+                    if (GUILayout.Button(new GUIContent("Update", "The chosen preset made again from this part."), EditorStyles.miniButton)) PlanPresets.Update(chosen, d.Plan, kind, index);
+                    if (GUILayout.Button(new GUIContent("Duplicate", "A copy of the chosen preset."), EditorStyles.miniButton)) EditorGUIUtility.PingObject(PlanPresets.Duplicate(chosen));
+                }
+            }
+        }
+
         static void Building(BuildingData d)
         {
             var p = d.Plan;
@@ -141,6 +177,12 @@ namespace BasicBuilder.EditorTools
                             "Boxes that together make exactly one box become that box: the same shape, fewer colliders. Openings stay open.");
                 var theme = (BuildingTheme)EditorGUILayout.ObjectField(new GUIContent("Theme", "The materials the building's parts take where they have none of their own."), f.plan.theme, typeof(BuildingTheme), false);
                 if (theme != f.plan.theme) PlanFields.Commit(d, "Theme", q => q.theme = theme);
+            }
+            if (Fold("Preset", false))
+            {
+                presetName = EditorGUILayout.TextField(new GUIContent("Name", "The preset's name (empty: the building's)."), presetName);
+                if (GUILayout.Button(new GUIContent("Save Building Preset", "The whole building as an asset: placed again, it is a building of its own.")))
+                    EditorGUIUtility.PingObject(PlanPresets.SaveBuilding(d, presetName));
             }
             if (Fold($"Levels ({p.levels.Count})"))
                 foreach (var l in p.levels)
