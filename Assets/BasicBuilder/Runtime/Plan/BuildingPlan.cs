@@ -298,7 +298,9 @@ namespace BasicBuilder
     public struct ArrayInstance
     {
         public int x, y;
-        public ArrayInstance(int x, int y) { this.x = x; this.y = y; }
+        /// <summary>Made parts of their own (Make Unique): never restored.</summary>
+        public bool unique;
+        public ArrayInstance(int x, int y, bool unique = false) { this.x = x; this.y = y; this.unique = unique; }
     }
 
     /// <summary>

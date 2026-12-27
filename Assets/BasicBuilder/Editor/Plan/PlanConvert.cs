@@ -13,7 +13,7 @@ namespace BasicBuilder.EditorTools
         public string building;
         public readonly List<string> blockers = new List<string>();
         public readonly List<string> notes = new List<string>();
-        public int levels, walls, openings, floors, holes, roofs, roofParts, stairs, railings, columns, anchored, kept;
+        public int levels, walls, openings, floors, holes, roofs, roofParts, stairs, railings, columns, arrays, anchored, kept;
         public string backup;
         public bool converted;
 
@@ -23,7 +23,7 @@ namespace BasicBuilder.EditorTools
         {
             var sb = new StringBuilder();
             sb.Append("## ").Append(building).Append(converted ? ": converted" : Supported ? ": can be converted" : ": not converted").Append('\n');
-            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s), {columns} column(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
+            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s), {columns} column(s), {arrays} array(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
             if (backup != null) sb.Append("Backup: ").Append(backup).Append('\n');
             foreach (var b in blockers) sb.Append("- blocks: ").Append(b).Append('\n');
             foreach (var n in notes) sb.Append("- note: ").Append(n).Append('\n');
@@ -46,12 +46,13 @@ namespace BasicBuilder.EditorTools
             typeof(Building), typeof(BuildingLevel), typeof(BuilderWall), typeof(BuilderOpening), typeof(BuilderFloor), typeof(BuilderFloorHole),
             typeof(BuilderRoof), typeof(BuilderRoofWindow), typeof(BuilderChimney), typeof(BuilderSolar), typeof(BuilderStairs), typeof(BuilderRailing),
             typeof(BuilderColumn), // M7.1
+            typeof(BuilderArray), typeof(BuilderArrayCopy), // M7.2c: Line, Fit and Grid arrays of columns, walls, stairs and railings
         };
         // generators and bake hints: their parts are converted, their settings go (said in the report)
         static readonly HashSet<Type> Dropped = new HashSet<Type> { typeof(BuilderHouse), typeof(BuilderRoom), typeof(BuilderBakeScope) };
         static readonly HashSet<Type> Blocking = new HashSet<Type>
         {
-            typeof(BuilderMoulding), typeof(BuilderArray), typeof(BuilderArrayCopy), typeof(BuilderBooleanCutter),
+            typeof(BuilderMoulding), typeof(BuilderBooleanCutter),
             typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderSpiralStairs), typeof(BuilderUv), typeof(BuilderPlanImage),
         };
 
@@ -74,6 +75,17 @@ namespace BasicBuilder.EditorTools
         }
 
         static string Name(Component c) => c.name + " (" + c.GetType().Name + ")";
+
+        // M7.2c: why a 2.x array cannot be a 3.0 one (null: it can)
+        static string ArrayBlocks(BuilderArray a)
+        {
+            if (a.GetComponentInParent<BuilderArrayCopy>(true) != null) return null;
+            if (a.mode == ArrayMode.Path || a.mode == ArrayMode.FillWall) return $"3.0 has no {(a.mode == ArrayMode.Path ? "path" : "fill-wall")} arrays yet";
+            var go = a.gameObject;
+            bool ok = go.GetComponent<BuilderColumn>() != null || go.GetComponent<BuilderWall>() != null || go.GetComponent<BuilderStairs>() != null
+                      || go.TryGetComponent(out BuilderRailing rl) && rl.stairs == null;
+            return ok ? null : "3.0 arrays copy columns, walls, stairs and railings only";
+        }
 
         static Found Describe(Building b, ConversionReport r)
         {
@@ -130,6 +142,7 @@ namespace BasicBuilder.EditorTools
             {
                 if (c == null) { r.blockers.Add("a missing script on the building"); return; }
                 var type = c.GetType();
+                if (c is BuilderArray ba && ArrayBlocks(ba) is string why) { r.blockers.Add($"{Name(c)}: {why}"); return; }
                 if (type == typeof(Transform) || Parts.Contains(type)) return;
                 if (Blocking.Contains(type)) { r.blockers.Add($"{Name(c)}: 3.0 has no {type.Name.Replace("Builder", "").ToLowerInvariant()} yet"); return; }
                 if (Dropped.Contains(type)) { dropped[type] = dropped.TryGetValue(type, out int n) ? n + 1 : 1; f.going.Add(c); return; }
@@ -188,8 +201,11 @@ namespace BasicBuilder.EditorTools
             static float Yaw(Matrix4x4 m, Vector3 local) { var d = m.MultiplyVector(local); return Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg; }
 
             var wallIds = new Dictionary<BuilderWall, PartId>();
+            var sources = new Dictionary<GameObject, PartId>(); // what a 2.x array may be on
+            static bool Copied(Component c) => c.GetComponentInParent<BuilderArrayCopy>(true) != null;
             foreach (var w in b.GetComponentsInChildren<BuilderWall>(true))
             {
+                if (Copied(w)) continue; // a 2.x array's copy: made again from its array
                 var level = LevelOf(w, out bool lok);
                 var m = Space(w, out bool sok);
                 if (!lok || !sok) continue;
@@ -202,6 +218,7 @@ namespace BasicBuilder.EditorTools
                 }
                 var id = BuildingPlanOps.AddWall(p, level.id, pts, w.closed, w.thickness);
                 if (id.IsNone) { r.blockers.Add($"{Name(w)} has too few corners"); continue; }
+                sources[w.gameObject] = id;
                 var pw = BuildingPlanOps.Wall(p, id);
                 for (int i = 0; i < pw.corners.Count; i++) { var c = pw.corners[i]; c.radius = w.points[i].radius; pw.corners[i] = c; }
                 pw.autoHeight = w.autoHeight; pw.height = w.height;
@@ -254,6 +271,7 @@ namespace BasicBuilder.EditorTools
             int plainEdges = 0;
             foreach (var fl in b.GetComponentsInChildren<BuilderFloor>(true))
             {
+                if (Copied(fl)) continue; // a 2.x array's copy: made again from its array
                 var level = LevelOf(fl, out bool lok);
                 var m = Space(fl, out bool sok);
                 if (!lok || !sok) continue;
@@ -287,6 +305,7 @@ namespace BasicBuilder.EditorTools
             var stairIds = new Dictionary<BuilderStairs, PartId>();
             foreach (var st in b.GetComponentsInChildren<BuilderStairs>(true))
             {
+                if (Copied(st)) continue; // a 2.x array's copy: made again from its array
                 var level = LevelOf(st, out bool lok);
                 var m = Space(st, out bool sok);
                 if (!lok || !sok) continue;
@@ -300,10 +319,12 @@ namespace BasicBuilder.EditorTools
                 ps.stepMaterial = st.stepMaterial; ps.sideMaterial = st.sideMaterial; ps.undersideMaterial = st.undersideMaterial;
                 if (st.colliderMode != StairCollider.Ramp) r.notes.Add($"{Name(st)}: its collider becomes 3.0's ramp");
                 stairIds[st] = id;
+                sources[st.gameObject] = id;
                 r.stairs++;
             }
             foreach (var c in b.GetComponentsInChildren<BuilderColumn>(true))
             {
+                if (Copied(c)) continue; // a 2.x array's copy: made again from its array
                 var level = LevelOf(c, out bool lok);
                 var m = Space(c, out bool sok);
                 if (!lok || !sok) continue;
@@ -316,11 +337,13 @@ namespace BasicBuilder.EditorTools
                     rings = new List<ColumnRing>(c.rings), capBottom = c.capBottom,
                     material = c.material, trimMaterial = c.trimMaterial, capMaterial = c.capMaterial,
                 };
-                if (!BuildingPlanOps.AddColumn(p, level.id, new Vector2(o.x, o.z), pc).IsNone) r.columns++;
+                var cid = BuildingPlanOps.AddColumn(p, level.id, new Vector2(o.x, o.z), pc);
+                if (!cid.IsNone) { r.columns++; sources[c.gameObject] = cid; }
                 if (c.colliderType == PartCollider.Mesh) r.notes.Add($"{Name(c)}: its Mesh collider becomes the building's colliders");
             }
             foreach (var rl in b.GetComponentsInChildren<BuilderRailing>(true))
             {
+                if (Copied(rl)) continue; // a 2.x array's copy: made again from its array
                 var level = LevelOf(rl, out bool lok);
                 var m = Space(rl, out bool sok);
                 if (!lok || !sok) continue;
@@ -346,10 +369,37 @@ namespace BasicBuilder.EditorTools
                 x.balusterSize = rl.balusterSize; x.balusterGap = rl.balusterGap; x.panelThickness = rl.panelThickness; x.barCount = rl.barCount;
                 x.railMaterial = rl.railMaterial; x.postMaterial = rl.postMaterial; x.infillMaterial = rl.infillMaterial;
                 r.railings++;
+                if (rl.stairs == null) sources[rl.gameObject] = id;
+            }
+
+            // M7.2c: a 2.x array's copies are made again by a 3.0 array of its part (its offsets in the building's plan)
+            foreach (var ba in b.GetComponentsInChildren<BuilderArray>(true))
+            {
+                if (Copied(ba) || !sources.TryGetValue(ba.gameObject, out var sid)) continue;
+                var parent = ba.transform.parent;
+                var toPlan = root.worldToLocalMatrix * (parent != null ? parent.localToWorldMatrix : Matrix4x4.identity);
+                var offsets = ArrayOps.Offsets(ba, ArrayOps.Axis(ba.axis), ArrayOps.Axis(ba.axisB));
+                var pa = new PlanArray { id = PartId.New(), sources = new List<PartId> { sid } };
+                if (ba.mode == ArrayMode.Grid)
+                {
+                    pa.type = ArrayType.Grid;
+                    pa.countX = Mathf.Max(1, ba.count); pa.countY = Mathf.Max(1, ba.countB);
+                    pa.step = pa.countX > 1 ? toPlan.MultiplyVector(offsets[0].offset) : Vector3.zero;
+                    pa.secondStep = pa.countY > 1 ? toPlan.MultiplyVector(offsets[pa.countX - 1].offset) : Vector3.zero;
+                }
+                else
+                {
+                    pa.type = ArrayType.Linear;
+                    pa.countX = offsets.Count + 1;
+                    pa.step = offsets.Count > 0 ? toPlan.MultiplyVector(offsets[0].offset) : Vector3.zero;
+                }
+                p.arrays.Add(pa);
+                r.arrays++;
             }
 
             foreach (var rf in b.GetComponentsInChildren<BuilderRoof>(true))
             {
+                if (Copied(rf)) continue; // a 2.x array's copy: made again from its array
                 var level = LevelOf(rf, out bool lok);
                 var m = Space(rf, out bool sok);
                 if (!lok || !sok) continue;

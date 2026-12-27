@@ -152,7 +152,7 @@ namespace BasicBuilder.EditorTools
             return mark;
         }
 
-        static Vector3 Axis(ArrayAxis a) => a == ArrayAxis.X ? Vector3.right : a == ArrayAxis.Y ? Vector3.up : Vector3.forward;
+        internal static Vector3 Axis(ArrayAxis a) => a == ArrayAxis.X ? Vector3.right : a == ArrayAxis.Y ? Vector3.up : Vector3.forward;
 
         /// <summary>The original's size along a direction of its parent (from its renderers).</summary>
         static float Size(BuilderArray a, Vector3 local)
@@ -166,7 +166,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The offsets of the copies from the original (the parent's axes), and how each turns.</summary>
-        static List<(Vector3 offset, Quaternion turn, int row)> Offsets(BuilderArray a, Vector3 dirA, Vector3 dirB)
+        internal static List<(Vector3 offset, Quaternion turn, int row)> Offsets(BuilderArray a, Vector3 dirA, Vector3 dirB)
         {
             var r = new List<(Vector3, Quaternion, int)>();
             float sa = a.spacing + (a.gap ? Size(a, dirA) : 0f), sb = a.spacingB + (a.gap ? Size(a, dirB) : 0f);

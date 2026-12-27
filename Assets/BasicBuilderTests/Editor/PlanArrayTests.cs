@@ -291,5 +291,74 @@ namespace BasicBuilder.Tests
             Assert.AreNotEqual(srail.side, crail.side);
             Assert.IsTrue(BuildingPlanOps.Validate(r));
         }
+
+        [Test]
+        public void ACopy_MadeUnique_IsAPartOfItsOwn_RemovedAndRestored_OneUndoStepEach()
+        {
+            var d = PlanStairsTests.House(made, 200f, 12f, 6f, 1);
+            var col = Column(d, new Vector2(1f, 3f));
+            var arr = PlanInspector.MakeArray(d, col, ArrayType.Linear);
+            Assert.IsTrue(PlanFields.Commit(d, "Count", q => BuildingPlanOps.Array(q, arr).countX = 4));
+            var second = PartId.Derive(arr, col, 1, 0);
+            var third = PartId.Derive(arr, col, 2, 0);
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanArrays.MakeUnique(d, second));
+            var own = BuildingPlanOps.Column(d.Plan, second);
+            Assert.IsNotNull(own, "a part of its own, with the id it had");
+            Assert.IsFalse(PlanArrays.CopyOf(d, second, out _));
+            Assert.AreEqual(2, PlanArrays.Copies(d).Count);
+            Assert.AreEqual(4, PlanArrays.Resolved(d).columns.Count, "where it was, once");
+            // edited on its own: the source and the other copies keep theirs
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanFields.Commit(d, "Width", q => BuildingPlanOps.Column(q, second).width = 0.9f));
+            Assert.AreEqual(0.4f, BuildingPlanOps.Column(d.Plan, col).width, 1e-5f);
+            Assert.AreEqual(0.4f, PlanArrays.Resolved(d).columns.Single(c => c.id == third).width, 1e-5f);
+
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanArrays.Remove(d, third));
+            Assert.AreEqual(1, PlanArrays.Copies(d).Count);
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanArrays.Restore(d, arr));
+            Assert.AreEqual(2, PlanArrays.Copies(d).Count, "the removed one back, not the one made unique");
+            Assert.IsNotNull(BuildingPlanOps.Column(d.Plan, second));
+            Undo.IncrementCurrentGroup();
+            Undo.PerformUndo();
+            Assert.AreEqual(1, PlanArrays.Copies(d).Count);
+            Undo.PerformUndo();
+            Assert.AreEqual(2, PlanArrays.Copies(d).Count);
+            Undo.PerformUndo();
+            Undo.PerformUndo();
+            Assert.IsNull(BuildingPlanOps.Column(d.Plan, second), "Make Unique undone");
+            Assert.AreEqual(3, PlanArrays.Copies(d).Count);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+        }
+
+        [Test]
+        public void A243Array_OfAColumn_IsConverted_ToA30Array_ItsCopiesWhereTheyWere()
+        {
+            var b = LevelOps.CreateBuilding("Old Array", new Vector3(240f, 0f, 0f));
+            made.Add(b.gameObject);
+            b.foundationDepth = 0f;
+            var level = b.GetLevels()[0];
+            var c = ColumnOps.Create(ColumnSection.Round, ColumnPreset.Plain, level.transform, new Vector3(1f, 0f, 2f));
+            var ba = ArrayOps.Add(c.gameObject);
+            ba.mode = ArrayMode.Grid; ba.count = 3; ba.countB = 2; ba.spacing = 2f; ba.spacingB = 3f;
+            ArrayOps.UpdateIn(new[] { b.gameObject });
+            var olds = b.GetComponentsInChildren<BuilderColumn>(true).Select(x => b.transform.InverseTransformPoint(x.transform.position)).ToList();
+            Assert.AreEqual(6, olds.Count, "2.43 made its copies as objects");
+            var d = PlanConvert.Convert(b, out var r);
+            if (r.backup != null) AssetDatabase.DeleteAsset(r.backup);
+            Assert.IsNotNull(d, r.ToMarkdown());
+            Assert.AreEqual(1, d.Plan.columns.Count, "its copies are not parts");
+            var a = d.Plan.arrays.Single();
+            Assert.AreEqual(ArrayType.Grid, a.type);
+            Assert.AreEqual(3, a.countX);
+            Assert.AreEqual(2, a.countY);
+            PlanMeshes.Build(d);
+            var now = PlanArrays.Resolved(d).columns.Select(x => new Vector2(x.position.x, x.position.y)).ToList();
+            Assert.AreEqual(6, now.Count);
+            foreach (var o in olds) Assert.IsTrue(now.Exists(q => Vector2.Distance(q, new Vector2(o.x, o.z)) < 1e-3f), $"a copy at {o}");
+            Assert.AreEqual(0, d.GetComponentsInChildren<BuilderArrayCopy>(true).Length);
+        }
     }
 }

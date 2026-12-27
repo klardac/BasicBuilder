@@ -254,6 +254,62 @@ namespace BasicBuilder.EditorTools
 
         static T Clone<T>(T part) => JsonUtility.FromJson<T>(JsonUtility.ToJson(part));
 
+        // ------------------------------------------------------------------ M7.2c: a copy made a part, removed, restored
+
+        /// <summary>
+        /// The copies at a copy's place in its array (of every source: a wall with its openings, stairs with their railings)
+        /// made parts of their own, with the ids they had; the array makes them no more. One Undo step.
+        /// </summary>
+        public static bool MakeUnique(BuildingData d, PartId copy)
+        {
+            if (!CopyOf(d, copy, out var c)) return false;
+            var r = Resolved(d);
+            var at = new HashSet<PartId>();
+            foreach (var kv in Copies(d)) if (kv.Value.array == c.array && kv.Value.x == c.x && kv.Value.y == c.y) at.Add(kv.Key);
+            var walls = r.walls.FindAll(x => at.Contains(x.id)).ConvertAll(Clone);
+            var openings = r.openings.FindAll(x => at.Contains(x.id));
+            var stairs = r.stairs.FindAll(x => at.Contains(x.id)).ConvertAll(Clone);
+            var railings = r.railings.FindAll(x => at.Contains(x.id)).ConvertAll(Clone);
+            var columns = r.columns.FindAll(x => at.Contains(x.id)).ConvertAll(Clone);
+            bool ok = PlanEdits.Edit(d, "Make Unique", p =>
+            {
+                var a = BuildingPlanOps.Array(p, c.array);
+                if (a == null) return false;
+                p.walls.AddRange(walls); p.openings.AddRange(openings); p.stairs.AddRange(stairs); p.railings.AddRange(railings); p.columns.AddRange(columns);
+                a.excluded.Add(new ArrayInstance(c.x, c.y, true));
+                return true;
+            });
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
+        /// <summary>The copies at a copy's place left out (Restore Copies brings them back). One Undo step.</summary>
+        public static bool Remove(BuildingData d, PartId copy)
+        {
+            if (!CopyOf(d, copy, out var c)) return false;
+            bool ok = PlanEdits.Edit(d, "Remove Copy", p =>
+            {
+                var a = BuildingPlanOps.Array(p, c.array);
+                if (a == null) return false;
+                a.excluded.Add(new ArrayInstance(c.x, c.y));
+                return true;
+            });
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
+        /// <summary>The copies removed from an array made again (not those made parts of their own). One Undo step.</summary>
+        public static bool Restore(BuildingData d, PartId array)
+        {
+            bool ok = PlanEdits.Edit(d, "Restore Copies", p =>
+            {
+                var a = BuildingPlanOps.Array(p, array);
+                return a != null && a.excluded.RemoveAll(e => !e.unique) > 0;
+            });
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
         /// <summary>The parts an array can copy (M7.2a).</summary>
         public static bool Copies(BuildingPlan p, PartId id) =>
             BuildingPlanOps.Column(p, id) != null || BuildingPlanOps.Stairs(p, id) != null || BuildingPlanOps.Wall(p, id) != null

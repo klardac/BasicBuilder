@@ -265,7 +265,14 @@ namespace BasicBuilder.EditorTools
             int copies = PlanArrays.Copies(d).Values.Count(c => c.array == id);
             PlanFields.Info("Copies", copies.ToString());
             if (PlanArrays.CopyOf(d, PlanArrays.Picked, out var picked) && picked.array == id)
+            {
                 PlanFields.Info("Picked Copy", $"({picked.x}, {picked.y}) of its source");
+                var pick = PlanArrays.Picked;
+                Buttons(("Make Unique", true, () => { if (PlanArrays.MakeUnique(d, pick)) { PlanArrays.Picked = PartId.None; Select(d, pick); } }),
+                        ("Remove Copy", true, () => { if (PlanArrays.Remove(d, pick)) PlanArrays.Picked = PartId.None; }));
+            }
+            int removed = a.excluded.Count(e => !e.unique);
+            if (removed > 0 && GUILayout.Button($"Restore Copies ({removed})", EditorStyles.miniButton)) PlanArrays.Restore(d, id);
             if (Fold("Layout"))
             {
                 f.Enum("Type", a.type, (q, v) => q.arrays[i].type = v);
