@@ -1,0 +1,228 @@
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    // floors, roofs, roof parts, stairs and railings
+    internal static partial class PlanInspector
+    {
+        static string Follows(BuildingPlan p, OutlineSource source, PartId follow) => source switch
+        {
+            OutlineSource.FollowWall => "Follows a wall's outline.",
+            OutlineSource.FollowRoom => "Follows a room's outline.",
+            _ => "Its own outline (drag its corners in the Scene view).",
+        };
+
+        static void Floor(BuildingData d, BuilderSelection sel)
+        {
+            if (!d.TryFind(sel.PartId, out var part)) return;
+            int i = part.index;
+            var f = new PlanFields(d, PartKind.Floor, i, sel.PartId);
+            var fl = f.plan.floors[i];
+            var id = fl.id;
+            Title("Floor");
+            PlanFields.Info("Outline", Follows(f.plan, fl.source, fl.follow));
+            PlanFields.Info("Holes", fl.holes.Count.ToString());
+            if (Fold("Shape"))
+            {
+                f.Toggle("Thickness From Level", fl.autoThickness, (q, v) => q.floors[i].autoThickness = v, "As thick as its level's slab.");
+                if (fl.autoThickness)
+                {
+                    int l = f.plan.levels.FindIndex(x => x.id == fl.level);
+                    PlanFields.ReadOnly("Thickness", l >= 0 ? Units.Length(f.plan.levels[l].slab) : "-", "Follows its level's slab. Turn off Thickness From Level to set it.");
+                }
+                else f.Length("Thickness", fl.thickness, (q, v) => q.floors[i].thickness = v, 0.01f, 1f);
+                f.Length("Top Offset", fl.topOffset, (q, v) => q.floors[i].topOffset = v, -1f, 1f, "Raises its top from the level's floor.");
+            }
+            if (Fold("Surfaces"))
+            {
+                f.Material("Top", fl.topMaterial, (q, v) => q.floors[i].topMaterial = v);
+                f.Material("Bottom", fl.bottomMaterial, (q, v) => q.floors[i].bottomMaterial = v);
+                f.Material("Edges", fl.edgeMaterial, (q, v) => q.floors[i].edgeMaterial = v);
+            }
+            Buttons(("Unlink Outline", fl.source != OutlineSource.Independent, () => DirectEdit.UnlinkFloor(d, id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        static void Roof(BuildingData d, PartId id)
+        {
+            if (!d.TryFind(id, out var part)) return;
+            int i = part.index;
+            var f = new PlanFields(d, PartKind.Roof, i, id);
+            var r = f.plan.roofs[i];
+            Title("Roof");
+            PlanFields.Info("Outline", Follows(f.plan, r.source, r.follow));
+            PlanFields.Info("Parts", r.parts.Count.ToString());
+            if (Fold("Shape"))
+            {
+                f.Enum("Type", r.type, (q, v) => q.roofs[i].type = v);
+                if (r.type != RoofType.Flat) f.Angle("Pitch", r.pitch, (q, v) => q.roofs[i].pitch = v, 5f, 70f);
+                f.Length("Overhang", r.overhang, (q, v) => q.roofs[i].overhang = v, 0f, 2f);
+                f.Length("Thickness", r.thickness, (q, v) => q.roofs[i].thickness = v, 0.02f, 0.6f);
+                if (r.type != RoofType.Flat) f.Toggle("Turn Ridge", r.turn, (q, v) => q.roofs[i].turn = v, "The ridge runs the other way.");
+                f.Length("Raise", r.raise, (q, v) => q.roofs[i].raise = v, -2f, 4f, "Its eaves' height above the top of its level's walls.");
+                if (r.type == RoofType.Flat) f.Length("Parapet", r.parapet, (q, v) => q.roofs[i].parapet = v, 0f, 1.5f);
+            }
+            if (r.type != RoofType.Flat && r.type != RoofType.Hip && Fold("Gables"))
+            {
+                f.Toggle("Fill Gables", r.fillGables, (q, v) => q.roofs[i].fillGables = v, "Walls up to the roof under its gable ends.");
+                if (r.fillGables) f.Length("Gable Thickness", r.gableThickness, (q, v) => q.roofs[i].gableThickness = v, 0.02f, 1f);
+            }
+            if (Fold("Details", false))
+            {
+                f.Toggle("Ceiling", r.ceiling, (q, v) => q.roofs[i].ceiling = v);
+                f.Toggle("Gutters", r.gutters, (q, v) => q.roofs[i].gutters = v);
+                if (r.gutters) f.Toggle("Downpipes", r.downpipes, (q, v) => q.roofs[i].downpipes = v);
+                if (r.type != RoofType.Flat) f.Toggle("Ridge Tiles", r.ridgeTiles, (q, v) => q.roofs[i].ridgeTiles = v);
+            }
+            if (Fold("Surfaces"))
+            {
+                f.Material("Roof", r.roofMaterial, (q, v) => q.roofs[i].roofMaterial = v);
+                f.Material("Underside", r.undersideMaterial, (q, v) => q.roofs[i].undersideMaterial = v);
+                f.Material("Edges", r.edgeMaterial, (q, v) => q.roofs[i].edgeMaterial = v);
+                if (r.fillGables) f.Material("Gables", r.gableMaterial, (q, v) => q.roofs[i].gableMaterial = v);
+                if (r.gutters) f.Material("Gutters", r.gutterMaterial, (q, v) => q.roofs[i].gutterMaterial = v);
+            }
+            if (Fold($"Roof Parts ({r.parts.Count})", false))
+                foreach (var rp in r.parts)
+                {
+                    var pid = rp.id;
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.LabelField(ObjectNames.NicifyVariableName(rp.kind.ToString()), $"{Units.Length(rp.width)} × {Units.Length(rp.depth)}");
+                        if (GUILayout.Button("Select", GUILayout.Width(60f))) Select(d, pid);
+                    }
+                }
+            Buttons(("Unlink Outline", r.source != OutlineSource.Independent, () => DirectEdit.UnlinkRoof(d, id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        static void RoofPart(BuildingData d, PartId id)
+        {
+            if (!d.TryFind(id, out var part)) return;
+            int roof = part.wall, k = part.index;
+            var f = new PlanFields(d, PartKind.RoofPart, roof, id);
+            var rp = f.plan.roofs[roof].parts[k];
+            Title(rp.kind == RoofPartKind.Window ? "Roof Window" : rp.kind == RoofPartKind.Chimney ? "Chimney" : "Solar");
+            PlanFields.Info("Kind", ObjectNames.NicifyVariableName(rp.kind.ToString()));
+            if (Fold("Shape"))
+            {
+                if (rp.kind == RoofPartKind.Solar)
+                {
+                    f.Enum("Solar", rp.solar, (q, v) => q.roofs[roof].parts[k].solar = v);
+                    f.Int("Columns", rp.columns, (q, v) => q.roofs[roof].parts[k].columns = v, 1, 12);
+                    f.Int("Rows", rp.rows, (q, v) => q.roofs[roof].parts[k].rows = v, 1, 6);
+                    f.Length("Panel Width", rp.panelWidth, (q, v) => q.roofs[roof].parts[k].panelWidth = v, 0.3f, 3f);
+                    f.Length("Panel Length", rp.panelLength, (q, v) => q.roofs[roof].parts[k].panelLength = v, 0.3f, 3f);
+                    f.Angle("Tilt", rp.tilt, (q, v) => q.roofs[roof].parts[k].tilt = v, 0f, 60f, "On a flat roof: how far the panels lean up.");
+                }
+                else
+                {
+                    f.Length("Width", rp.width, (q, v) => q.roofs[roof].parts[k].width = v, 0.1f, 4f);
+                    f.Length("Depth", rp.depth, (q, v) => q.roofs[roof].parts[k].depth = v, 0.1f, 4f);
+                }
+                if (rp.kind == RoofPartKind.Window) f.Length("Frame Width", rp.frameWidth, (q, v) => q.roofs[roof].parts[k].frameWidth = v, 0.06f, 0.4f);
+                if (rp.kind == RoofPartKind.Chimney)
+                {
+                    f.Length("Above The Ridge", rp.overRidge, (q, v) => q.roofs[roof].parts[k].overRidge = v, 0f, 3f);
+                    f.Int("Pots", rp.pots, (q, v) => q.roofs[roof].parts[k].pots = v, 0, 4);
+                }
+                f.Angle("Turn", rp.turn, (q, v) => q.roofs[roof].parts[k].turn = v, -180f, 180f);
+            }
+            if (Fold("Surfaces"))
+            {
+                f.Material(rp.kind == RoofPartKind.Window ? "Frame" : "Material", rp.material, (q, v) => q.roofs[roof].parts[k].material = v);
+                f.Material(rp.kind == RoofPartKind.Window ? "Glass" : "Second", rp.second, (q, v) => q.roofs[roof].parts[k].second = v);
+                f.Material("Third", rp.third, (q, v) => q.roofs[roof].parts[k].third = v);
+            }
+            var roofId = f.plan.roofs[roof].id;
+            Buttons(("Select Roof", true, () => Select(d, roofId)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        static void Stairs(BuildingData d, PartId id)
+        {
+            if (!d.TryFind(id, out var part)) return;
+            int i = part.index;
+            var f = new PlanFields(d, PartKind.Stairs, i, id);
+            var st = f.plan.stairs[i];
+            Title("Stairs");
+            PlanFields.Info("Flights and landings", st.modules.Count.ToString());
+            if (Fold("Shape"))
+            {
+                f.Length("Width", st.width, (q, v) => q.stairs[i].width = v, 0.3f, 4f);
+                f.Length("Going", st.going, (q, v) => q.stairs[i].going = v, 0.15f, 0.5f, "Each step's depth.");
+                f.Toggle("Rise From Level", st.autoRise, (q, v) => q.stairs[i].autoRise = v, "Climbs to the next level.");
+                if (st.autoRise) PlanFields.ReadOnly("Rise", "to the next level", "Follows the levels. Turn off Rise From Level to set it.");
+                else f.Length("Rise", st.rise, (q, v) => q.stairs[i].rise = v, 0.1f, 8f);
+                f.Toggle("Steps From Riser", st.autoSteps, (q, v) => q.stairs[i].autoSteps = v, "As many steps as the target riser height gives.");
+                if (st.autoSteps) f.Length("Target Riser", st.targetRiser, (q, v) => q.stairs[i].targetRiser = v, 0.1f, 0.25f);
+                f.Enum("Style", st.style, (q, v) => q.stairs[i].style = v);
+                if (st.style == StairStyle.Slab) f.Length("Slab Thickness", st.slabThickness, (q, v) => q.stairs[i].slabThickness = v, 0.02f, 0.5f);
+                f.Angle("Rotation", st.rotation, (q, v) => q.stairs[i].rotation = v, -180f, 180f);
+            }
+            if (Fold("Details", false))
+            {
+                f.Length("Nosing", st.nosing, (q, v) => q.stairs[i].nosing = v, 0f, 0.06f);
+                if (st.nosing > 0f) f.Length("Nosing Thickness", st.nosingThickness, (q, v) => q.stairs[i].nosingThickness = v, 0.005f, 0.08f);
+                if (st.modules.Count(m => m.kind == StairModuleKind.Flight) > 1) f.Length("U-Turn Gap", st.uTurnGap, (q, v) => q.stairs[i].uTurnGap = v, 0f, 1f);
+            }
+            if (Fold("Surfaces"))
+            {
+                f.Material("Steps", st.stepMaterial, (q, v) => q.stairs[i].stepMaterial = v);
+                f.Material("Sides", st.sideMaterial, (q, v) => q.stairs[i].sideMaterial = v);
+                f.Material("Underside", st.undersideMaterial, (q, v) => q.stairs[i].undersideMaterial = v);
+            }
+            var railing = f.plan.railings.FirstOrDefault(r => r.stairs == id);
+            Buttons(("Select Railing", railing != null, () => Select(d, railing.id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        static void Railing(BuildingData d, PartId id)
+        {
+            if (!d.TryFind(id, out var part)) return;
+            int i = part.index;
+            var f = new PlanFields(d, PartKind.Railing, i, id);
+            var r = f.plan.railings[i];
+            Title("Railing");
+            bool onStairs = !r.stairs.IsNone;
+            PlanFields.Info("Along", onStairs ? "its stairs" : $"{r.points.Count} points");
+            if (Fold("Shape"))
+            {
+                if (onStairs) f.Enum("Side", r.side, (q, v) => q.railings[i].side = v);
+                else f.Toggle("Closed Loop", r.closed, (q, v) => q.railings[i].closed = v);
+                f.Length("Height", r.height, (q, v) => q.railings[i].height = v, 0.3f, 2f);
+                f.Length("Inset", r.inset, (q, v) => q.railings[i].inset = v, 0f, 0.5f, "How far in from the edge it stands.");
+                f.Enum("Rail Shape", r.railShape, (q, v) => q.railings[i].railShape = v);
+                f.Length("Rail Width", r.railWidth, (q, v) => q.railings[i].railWidth = v, 0.01f, 0.2f);
+                if (r.railShape == RailingShape.Square) f.Length("Rail Height", r.railHeight, (q, v) => q.railings[i].railHeight = v, 0.01f, 0.2f);
+                f.Toggle("Bottom Rail", r.bottomRail, (q, v) => q.railings[i].bottomRail = v);
+                if (r.bottomRail) f.Length("Bottom Rail Top", r.bottomRailHeight, (q, v) => q.railings[i].bottomRailHeight = v, 0f, 0.5f);
+            }
+            if (Fold("Posts"))
+            {
+                f.Length("Post Size", r.postSize, (q, v) => q.railings[i].postSize = v, 0.01f, 0.3f);
+                f.Enum("Post Cap", r.postCap, (q, v) => q.railings[i].postCap = v);
+                f.Length("Max Post Spacing", r.postSpacing, (q, v) => q.railings[i].postSpacing = v, 0.3f, 4f);
+            }
+            if (Fold("Infill"))
+            {
+                f.Enum("Infill", r.infill, (q, v) => q.railings[i].infill = v);
+                if (r.infill == RailingInfill.Balusters)
+                {
+                    f.Enum("Baluster Shape", r.balusterShape, (q, v) => q.railings[i].balusterShape = v);
+                    f.Length("Baluster Size", r.balusterSize, (q, v) => q.railings[i].balusterSize = v, 0.005f, 0.1f);
+                    f.Length("Baluster Gap", r.balusterGap, (q, v) => q.railings[i].balusterGap = v, 0.03f, 0.3f);
+                    f.Toggle("Turned Balusters", r.turnedBalusters, (q, v) => q.railings[i].turnedBalusters = v);
+                }
+                if (r.infill == RailingInfill.Panel) f.Length("Panel Thickness", r.panelThickness, (q, v) => q.railings[i].panelThickness = v, 0.005f, 0.1f);
+                if (r.infill == RailingInfill.Bars) f.Int("Bars", r.barCount, (q, v) => q.railings[i].barCount = v, 1, 12);
+            }
+            if (Fold("Surfaces"))
+            {
+                f.Material("Rail", r.railMaterial, (q, v) => q.railings[i].railMaterial = v);
+                f.Material("Posts", r.postMaterial, (q, v) => q.railings[i].postMaterial = v);
+                f.Material("Infill", r.infillMaterial, (q, v) => q.railings[i].infillMaterial = v);
+            }
+            var stairs = r.stairs;
+            Buttons(("Select Stairs", onStairs, () => Select(d, stairs)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+    }
+}
