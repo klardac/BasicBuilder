@@ -73,7 +73,7 @@ namespace BasicBuilder.EditorTools
         public BackendKind Kind => BackendKind.Plan;
         public string Name => "Plan 3.0 Alpha";
         /// <summary>The tools that write a BuildingPlan (M2 adds them one by one).</summary>
-        public Capability Capabilities => Capability.DrawWall | Capability.CreateRoom | Capability.DrawFloor | Capability.EditRoof;
+        public Capability Capabilities => Capability.DrawWall | Capability.CreateRoom | Capability.DrawFloor | Capability.EditRoof | Capability.PlaceOpening;
 
         public bool Owns(GameObject go, out Object building)
         {

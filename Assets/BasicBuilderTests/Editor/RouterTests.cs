@@ -114,7 +114,6 @@ namespace BasicBuilder.Tests
             // the tool's own ways in (shortcut, palette) stop there too
             var tool = ToolManager.activeToolType;
             PlaceColumnsTool.Activate();
-            PlaceOpeningsTool.Activate();
             Assert.AreEqual(tool, ToolManager.activeToolType, "no 2.x tool starts on a 3.0 building");
             Assert.AreEqual(columns, Object.FindObjectsByType<BuilderColumn>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "no 2.x column under a 3.0 building");
             Assert.AreEqual(objects, Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "nothing made");

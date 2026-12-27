@@ -26,6 +26,7 @@ namespace BasicBuilder.EditorTools
         }
 
         Hover hover;
+        PlanHover planHover; // a 3.0 wall nearer than any 2.x one
 
         public override GUIContent toolbarIcon =>
             icon ??= new GUIContent(EditorGUIUtility.IconContent("d_Prefab Icon").image, "Place Openings (Basic Builder)\nClick on a wall to add a window, door or niche.");
@@ -118,9 +119,15 @@ namespace BasicBuilder.EditorTools
 
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
             {
-                hover.valid = !e.alt && !panel.Contains(e.mousePosition) && PickWall(HandleUtility.GUIPointToWorldRay(e.mousePosition), out hover);
+                var ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
+                bool free = !e.alt && !panel.Contains(e.mousePosition);
+                float legacy = float.MaxValue;
+                hover.valid = free && PickWall(ray, out hover, out legacy);
+                planHover.valid = free && PlanOpeningPlace.Pick(ray, out planHover) && (!hover.valid || planHover.distance < legacy);
+                if (planHover.valid) hover.valid = false;
                 if (e.type != EventType.MouseDown) view.Repaint();
             }
+            if (planHover.valid) { OnPlanWall(e); return; }
             if (!hover.valid) return;
 
             Pose(hover, out float s, out float v0, out float w, out float h);
@@ -131,6 +138,37 @@ namespace BasicBuilder.EditorTools
                 GUIUtility.hotControl = 0;
                 e.Use();
             }
+        }
+
+        // a 3.0 wall under the mouse: the same settings, into its plan (one Undo step), nothing made before the click
+        void OnPlanWall(Event e)
+        {
+            var h = planHover;
+            Settings(out var kind, out var shape, out float w, out float ht);
+            var style = Style;
+            var preset = style == null && Prefab != null ? Prefab.GetComponent<BuilderOpening>() : null;
+            float sill = style != null ? style.sillHeight : preset != null ? preset.placeHeight : Sill;
+            PlanOpeningPlace.Pose(h, kind, w, sill, Step, out float along, out float bottom);
+            string why = PlanOpeningPlace.Check(h, along, w, ht, bottom);
+            if (why == null && style == null && Prefab != null && preset == null) why = "Your own models on 3.0 walls are not available yet.";
+            if (why == null && Repeat != 0) why = "Rows of openings are not available on 3.0 walls yet.";
+            if (e.type == EventType.Repaint) PlanOpeningPlace.Preview(h, along, bottom, w, ht, why);
+            if (e.type != EventType.MouseDown || e.button != 0 || e.alt) return;
+            GUIUtility.hotControl = 0;
+            e.Use();
+            if (why != null) { BuilderToolRouter.Refuse(why); return; }
+            if (!BuilderToolRouter.Confirm(h.data, Capability.PlaceOpening, "Openings")) return;
+            bool trim = Trim, addSill = AddSill;
+            var made = PlanOpeningPlace.Place(h, kind, along, w, ht, bottom, o =>
+            {
+                if (style != null) return PlanOpeningPlace.From(style, o);
+                if (preset != null) return PlanOpeningPlace.From(preset, o);
+                o.shape = shape;
+                o.trim = trim;
+                o.sill = addSill && kind == OpeningKind.Window;
+                return o;
+            });
+            if (made.IsNone) BuilderToolRouter.Refuse("That would break the building's plan, so nothing was placed.");
         }
 
         void DrawPanel(SceneView view)
@@ -192,10 +230,13 @@ namespace BasicBuilder.EditorTools
             Handles.EndGUI();
         }
 
-        internal static bool PickWall(Ray worldRay, out Hover h)
+        internal static bool PickWall(Ray worldRay, out Hover h) => PickWall(worldRay, out h, out _);
+
+        /// <summary>The nearest 2.x wall face under a world ray, and its world distance.</summary>
+        internal static bool PickWall(Ray worldRay, out Hover h, out float best)
         {
             h = default;
-            float best = float.MaxValue;
+            best = float.MaxValue;
             foreach (var w in UnityEditor.SceneManagement.StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuilderWall>())
             {
                 if (w.points.Count < 2 || !w.isActiveAndEnabled) continue;

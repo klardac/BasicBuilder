@@ -30,14 +30,37 @@ namespace BasicBuilder.EditorTools
             if (e.type == EventType.DragExited) { showing = false; return; }
             var prefab = Dragged();
             if (prefab == null) { showing = false; return; }
+            var src = prefab.GetComponent<BuilderOpening>();
             if (e.type == EventType.Repaint && showing)
             {
-                Pose(prefab.GetComponent<BuilderOpening>(), hover, out float s, out float v0);
-                Outline(prefab.GetComponent<BuilderOpening>(), hover, s, v0);
+                if (planHover.valid) { PlanPose(src, out float along, out float bottom); PlanOpeningPlace.Preview(planHover, along, bottom, src.width, src.height, PlanOpeningPlace.Check(planHover, along, src.width, src.height, bottom)); return; }
+                Pose(src, hover, out float s, out float v0);
+                Outline(src, hover, s, v0);
                 return;
             }
             if (e.type != EventType.DragUpdated && e.type != EventType.DragPerform) return;
-            showing = PlaceOpeningsTool.PickWall(HandleUtility.GUIPointToWorldRay(e.mousePosition), out hover);
+            var ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
+            showing = PlaceOpeningsTool.PickWall(ray, out hover, out float legacy);
+            // a 3.0 wall nearer than any 2.x one: the opening goes into its plan (its hole, trim and sill)
+            planHover.valid = PlanOpeningPlace.Pick(ray, out planHover) && (!showing || planHover.distance < legacy);
+            if (planHover.valid)
+            {
+                showing = true;
+                PlanPose(src, out float along, out float bottom);
+                string why = PlanOpeningPlace.Check(planHover, along, src.width, src.height, bottom);
+                DragAndDrop.visualMode = why == null ? DragAndDropVisualMode.Copy : DragAndDropVisualMode.Rejected;
+                if (e.type == EventType.DragPerform)
+                {
+                    DragAndDrop.AcceptDrag();
+                    showing = false;
+                    if (why != null) BuilderToolRouter.Refuse(why);
+                    else if (BuilderToolRouter.Confirm(planHover.data, Capability.PlaceOpening, "Openings"))
+                        PlanOpeningPlace.Place(planHover, src.kind, along, src.width, src.height, bottom, o => PlanOpeningPlace.From(src, o));
+                }
+                e.Use();
+                view.Repaint();
+                return;
+            }
             if (!showing) return; // not over a wall: Unity drops it as usual
             DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
             if (e.type == EventType.DragPerform)
@@ -50,6 +73,11 @@ namespace BasicBuilder.EditorTools
             e.Use();
             view.Repaint();
         }
+
+        static PlanHover planHover;
+
+        static void PlanPose(BuilderOpening o, out float along, out float bottom) =>
+            PlanOpeningPlace.Pose(planHover, o.kind, o.width, o.placeHeight, 0f, out along, out bottom);
 
         static void Pose(BuilderOpening o, PlaceOpeningsTool.Hover hv, out float s, out float v0) =>
             PlaceOpeningsTool.Pose(hv, o.kind, o.width, o.height, o.placeHeight, 0f, out s, out v0);
