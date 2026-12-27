@@ -15,20 +15,26 @@ namespace BasicBuilder.EditorTools
             var w0 = (BuilderWall)target;
             string summary = targets.Length > 1 ? $"{targets.Length} walls selected" : Summary(w0);
             InspectorUI.Header("Wall", summary, targets.Length == 1 ? BuilderSystem.Warnings(w0) : null, "Wall");
-            BuilderRoomEditor.Note(w0);
+            // a room's wall: its path, loop, alignment and joining come from the room, its thickness is the room's
+            var rooms = targets.Select(t => BuilderRoomEditor.Owner((Component)t)).Where(r => r != null).Distinct().ToArray();
+            bool roomed = rooms.Length > 0;
+            if (roomed) RoomNote(rooms);
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             using (InspectorUI.Section("Shape", "Drag corners and edge middles in the Scene view. Shift + click an edge middle adds a corner, " +
                                                 "click a corner and drag its blue handle to round it, Delete removes the selected corner. " +
                                                 "Hold Ctrl to move off the grid. Right click a wall for more."))
             {
-                InspectorUI.Length(serializedObject.FindProperty("thickness"), "Thickness", 0.05f, 1f);
-                InspectorUI.IconEnum(serializedObject.FindProperty("alignment"), "Line Is On", InspectorUI.WallAlignments);
+                if (roomed) RoomThickness(rooms);
+                else InspectorUI.Length(serializedObject.FindProperty("thickness"), "Thickness", 0.05f, 1f);
+                using (new EditorGUI.DisabledScope(roomed))
+                    InspectorUI.IconEnum(serializedObject.FindProperty("alignment"), "Line Is On", InspectorUI.WallAlignments);
                 var auto = serializedObject.FindProperty("autoHeight");
                 EditorGUILayout.PropertyField(auto, InspectorUI.Tip(auto, "Height From Level"));
                 using (new EditorGUI.DisabledScope(auto.boolValue && !auto.hasMultipleDifferentValues))
                     InspectorUI.Length(serializedObject.FindProperty("height"), "Height", 0.5f, 10f);
-                Prop("closed", "Closed Loop");
+                using (new EditorGUI.DisabledScope(roomed))
+                    Prop("closed", "Closed Loop");
             }
             using (InspectorUI.Section("Surfaces", "Drop a material on a swatch or on the wall's face in the Scene view. Material Zones (Advanced) put other materials on parts of a face."))
             {
@@ -43,10 +49,10 @@ namespace BasicBuilder.EditorTools
                 using (new EditorGUI.IndentLevelScope())
                 {
                     InspectorUI.Length(serializedObject.FindProperty("baseOffset"), "Base Offset", -3f, 3f);
-                    Prop("autoJoin", "Join Other Walls");
+                    using (new EditorGUI.DisabledScope(roomed)) Prop("autoJoin", "Join Other Walls");
                     Prop("zones", "Material Zones");
                     Prop("colliderType", "Collider");
-                    Prop("points", "Corners");
+                    using (new EditorGUI.DisabledScope(roomed)) Prop("points", "Corners");
                 }
             if (EditorGUI.EndChangeCheck())
             {
@@ -57,8 +63,9 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.Space();
             using (new EditorGUILayout.HorizontalScope())
             {
-                if (GUILayout.Button(new GUIContent("Reverse Direction", "Turns the wall round: its front and back faces (and their materials) swap sides.")))
-                    foreach (var t in targets) PartOps.Reverse((BuilderWall)t);
+                using (new EditorGUI.DisabledScope(roomed))
+                    if (GUILayout.Button(new GUIContent("Reverse Direction", "Turns the wall round: its front and back faces (and their materials) swap sides.")))
+                        foreach (var t in targets) PartOps.Reverse((BuilderWall)t);
                 using (new EditorGUI.DisabledScope(!targets.Any(t => ((BuilderWall)t).closed)))
                 {
                     if (GUILayout.Button(new GUIContent("Add Floor Under Loop", "Adds a floor inside this closed wall.")))
@@ -82,6 +89,33 @@ namespace BasicBuilder.EditorTools
                 menu.ShowAsContext();
             }
             if (GUILayout.Button(new GUIContent("Bake (keep the mesh, remove the settings)", "Keeps the mesh as it is now and removes the Basic Builder settings. Ctrl+Z undoes it; a backup of the building is kept (History)."))) BakeOps.BakeWithConfirm(targets.Select(t => ((Component)t).gameObject).ToArray());
+        }
+
+        static void RoomNote(BuilderRoom[] rooms)
+        {
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                string names = string.Join(", ", rooms.Select(r => r.name));
+                EditorGUILayout.HelpBox($"Controlled by Room — {names}\nWall thickness applies to all walls of this room. The room layout controls the wall path and alignment.", MessageType.Info);
+                if (GUILayout.Button("Select Room", GUILayout.Width(90f), GUILayout.Height(38f))) Selection.objects = rooms.Select(r => (Object)r.gameObject).ToArray();
+            }
+        }
+
+        /// <summary>The thickness field of a room's wall: it is the room's, so it sets every wall of the room (one undo step).</summary>
+        static void RoomThickness(BuilderRoom[] rooms)
+        {
+            var so = new SerializedObject(rooms);
+            InspectorUI.Length(so.FindProperty("thickness"), "Thickness", 0.05f, 1f, "Set by the room: changes the thickness of all its walls.");
+            if (so.ApplyModifiedProperties()) BuilderSystem.MarkDirty(rooms);
+        }
+
+        /// <summary>Sets the rooms' wall thickness as the wall inspector does: one undo step, each room once.</summary>
+        internal static void SetRoomThickness(BuilderRoom[] rooms, float thickness)
+        {
+            rooms = rooms.Distinct().ToArray();
+            var so = new SerializedObject(rooms);
+            so.FindProperty("thickness").floatValue = thickness;
+            if (so.ApplyModifiedProperties()) BuilderSystem.MarkDirty(rooms);
         }
 
         static string Summary(BuilderWall w)
@@ -309,6 +343,18 @@ namespace BasicBuilder.EditorTools
                             InspectorUI.Length(serializedObject.FindProperty("sillThickness"), "Thickness", 0.01f, 0.15f);
                         }
                 }
+                if (kind.enumValueIndex == (int)OpeningKind.Door && !kind.hasMultipleDifferentValues)
+                {
+                    // a door's sill is its model's threshold: one setting, edited here or on the model
+                    var models = list.Select(o => o.GetComponentInChildren<BuilderOpeningModel>()).Where(m => m != null).ToArray();
+                    if (models.Length > 0)
+                    {
+                        var mso = new SerializedObject(models);
+                        InspectorUI.Length(mso.FindProperty("threshold"), "Threshold", 0f, 0.1f, "A sill across the bottom of the door, in its frame's material: the leaf gets as much shorter from below.");
+                        if (mso.ApplyModifiedProperties()) BuilderSystem.MarkDirty(models);
+                    }
+                    else EditorGUILayout.HelpBox("Doors have no sill: a threshold comes with a door model (Add Generated Model).", MessageType.None);
+                }
             }
             if (InspectorUI.Advanced("Opening"))
                 using (new EditorGUI.IndentLevelScope())
@@ -346,9 +392,10 @@ namespace BasicBuilder.EditorTools
                     if (GUILayout.Button(new GUIContent("Middles", "Line up the selected openings' middles with the active one."))) OpeningOps.AlignHeights(list, reference, 1);
                     if (GUILayout.Button(new GUIContent("Tops", "Line up the selected openings' tops with the active one."))) OpeningOps.AlignHeights(list, reference, 2);
                 }
+            using (new EditorGUI.DisabledScope(list.All(o => o.kind == OpeningKind.Door)))
             using (new EditorGUILayout.HorizontalScope())
             {
-                sill = EditorGUILayout.FloatField(new GUIContent("Sill Height (m)", "Height of the hole's bottom above the floor, for every selected window."), sill);
+                sill = EditorGUILayout.FloatField(new GUIContent("Sill Height (m)", "Height of the hole's bottom above the floor, for every selected window (doors stay on the floor). Press Set to apply."), sill);
                 if (GUILayout.Button(new GUIContent("Set", "Apply the value on the left to the selected openings."), GUILayout.Width(50))) OpeningOps.SetSillHeight(list, sill);
             }
             if (list.Count > 1)
