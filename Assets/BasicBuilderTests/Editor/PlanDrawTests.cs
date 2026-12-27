@@ -160,7 +160,7 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(BuilderToolRouter.CanRun(Capability.DrawWall));
             Assert.IsTrue(BuilderToolRouter.Confirm(d, Capability.DrawRailing, "Railings"), "railings since M4.3");
             Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.PlaceColumns, "Columns"));
-            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.CreateHouse, "Houses"));
+            Assert.IsTrue(BuilderToolRouter.Confirm(d, Capability.CreateHouse, "Houses"), "houses since M5.5");
         }
 
         [Test]

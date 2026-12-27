@@ -115,7 +115,7 @@ namespace BasicBuilder.EditorTools
             BuilderToolRouter.Guard(need, what); // started from Unity's Tools overlay, not a Basic Builder button
         }
 
-        public override void OnWillBeDeactivated() { points.Clear(); typed = ""; }
+        public override void OnWillBeDeactivated() { points.Clear(); typed = ""; PlanHousePreview.Cancel(); }
 
         public override void OnToolGUI(EditorWindow window)
         {
@@ -142,6 +142,20 @@ namespace BasicBuilder.EditorTools
                 ToolManager.RestorePreviousPersistentTool();
                 e.Use();
                 return;
+            }
+
+            // a 3.0 house drawn and waiting (M5.5): Enter makes it, Esc leaves it; clicks go to the panel
+            if (PlanHousePreview.Active)
+            {
+                if (CurrentMode != Mode.House) PlanHousePreview.Cancel();
+                else
+                {
+                    if (e.type == EventType.KeyDown && (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)) { PlanHousePreview.Finished(PlanHousePreview.Create()); e.Use(); }
+                    else if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { PlanHousePreview.Cancel(); e.Use(); }
+                    else if (e.type == EventType.MouseDown && e.button == 0 && !panel.Contains(e.mousePosition)) e.Use();
+                    if (e.type == EventType.Repaint) PlanHousePreview.Draw();
+                    return;
+                }
             }
 
             if (e.type == EventType.KeyDown)
@@ -320,6 +334,7 @@ namespace BasicBuilder.EditorTools
                 HouseTheme = EditorGUILayout.Popup(new GUIContent("Theme", "Materials, doors and windows."), Mathf.Clamp(HouseTheme, 0, names.Length - 1), names);
                 GUILayout.Label("Click its corners (they turn square); click the first one or press Enter to close it. Two corners and Enter: a rectangle. " +
                                 "Its front faces the camera. Drag the House's corners after to change it.", EditorStyles.wordWrappedMiniLabel);
+                PlanHousePreview.Panel();
             }
             if (CurrentMode == Mode.Room)
             {
@@ -449,6 +464,16 @@ namespace BasicBuilder.EditorTools
                 Library.Install();
             }
             var cam = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera.transform.position : centre - Vector3.forward;
+            if (target.IsPlan)
+            {
+                // 3.0 (M5.5): straight into a plan, shown first as lines; Create (or Enter) makes it
+                PlanHousePreview.Start(centre, new HouseOptions
+                {
+                    outline = outline, floors = HouseFloors, thickness = HouseThickness, front = HouseOps.Facing(centre, cam),
+                    theme = Library.Theme(Library.Themes[Mathf.Clamp(HouseTheme, 0, Library.Themes.Length - 1)].name),
+                });
+                return;
+            }
             var h = HouseOps.Create(centre, outline, HouseFloors, HouseThickness,
                 Library.Theme(Library.Themes[Mathf.Clamp(HouseTheme, 0, Library.Themes.Length - 1)].name), HouseOps.Facing(centre, cam));
             if (h == null) { HouseOps.ShowProblem(); return; }

@@ -450,5 +450,54 @@ namespace BasicBuilder.Tests
             Undo.PerformUndo();
             Assert.AreEqual(3f, d.Plan.levels[1].elevation, 1e-4f, "one Undo step");
         }
+    
+        [Test]
+        public void TheHouseTool_PreviewsAsLines_ExplainsARefusal_NewLayout_ThenCreateAndDragAWallAtOnce()
+        {
+            int before = Objects();
+            PlanHousePreview.Start(new Vector3(1900f, 0f, 0f), new HouseOptions { outline = HouseOps.Rectangle(2.5f, 9f) });
+            Assert.IsTrue(PlanHousePreview.Active);
+            Assert.IsNotNull(PlanHousePreview.Problem, "too narrow: why, before anything is made");
+            Assert.IsNull(PlanHousePreview.Create(), "nothing made");
+            Assert.AreEqual(before, Objects());
+            PlanHousePreview.Cancel();
+            Assert.IsFalse(PlanHousePreview.Active);
+
+            PlanHousePreview.Start(new Vector3(1900f, 0f, 0f), HouseOptions.Box(14f, 10f, 2));
+            Assert.IsNull(PlanHousePreview.Problem, PlanHousePreview.Problem);
+            Assert.IsNotNull(PlanHousePreview.Layout);
+            Assert.AreEqual(1, PlanHousePreview.Layout.flights.Count, "the stairs shown");
+            Assert.AreEqual(before, Objects(), "the preview is lines: nothing in the scene");
+            var first = PlanHousePreview.Layout.areas.Select(a => (a.u0, a.u1, a.v0, a.v1)).ToList();
+            bool changed = false;
+            for (int i = 0; i < 6 && !changed; i++)
+            {
+                PlanHousePreview.NewLayout();
+                Assert.AreNotEqual(0, PlanHousePreview.Options.seed);
+                changed = !PlanHousePreview.Layout.areas.Select(a => (a.u0, a.u1, a.v0, a.v1)).SequenceEqual(first);
+            }
+            Assert.IsTrue(changed, "New Layout: another layout of the outline");
+            int seed = PlanHousePreview.Options.seed;
+            var expected = Geometry(PlanHouse.Generate(PlanHousePreview.Options.Copy()));
+            Undo.IncrementCurrentGroup();
+            var d = PlanHousePreview.Create();
+            Assert.IsNotNull(d);
+            made.Add(d.gameObject);
+            PlanHousePreview.Finished(d);
+            Assert.IsFalse(PlanHousePreview.Active);
+            Assert.AreEqual(expected, Geometry(d.Plan), $"the house previewed (seed {seed})");
+            Assert.AreSame(d.gameObject, Selection.activeGameObject);
+            Assert.AreEqual(Tool.Move, Tools.current, "the Move tool: its walls can be dragged at once");
+            // a partition dragged straight away
+            var inner = d.Plan.walls.First(w => !w.closed && w.level == d.Plan.levels[0].id);
+            var c = inner.corners[0];
+            var dir = (inner.corners[1].position - c.position).normalized;
+            var side = new Vector2(-dir.y, dir.x) * 0.3f;
+            Assert.IsTrue(PlanEdits.Edit(d, "Move Wall", q =>
+                BuildingPlanOps.MoveCorner(q, inner.id, inner.corners[0].id, inner.corners[0].position + side) &&
+                BuildingPlanOps.MoveCorner(q, inner.id, inner.corners[1].id, inner.corners[1].position + side)), "dragged");
+            PlanMeshes.Build(d);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+        }
     }
 }
