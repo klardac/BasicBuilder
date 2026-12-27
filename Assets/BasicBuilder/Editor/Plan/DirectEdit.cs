@@ -33,6 +33,17 @@ namespace BasicBuilder.EditorTools
         static bool hoverNear; // found by a ray a few points off the mouse
         static BuildingData selected; // Basic Builder's own part selection
         static PartId selectedPart;
+
+        /// <summary>The part selection changed (selected, cleared or another part).</summary>
+        internal static event System.Action SelectionChanged;
+
+        /// <summary>The selected part's building and id; false when nothing is selected or the part is gone.</summary>
+        internal static bool SelectedPart(out BuildingData d, out PartId id)
+        {
+            d = selected;
+            id = selectedPart;
+            return d != null && !id.IsNone && d.TryFind(id, out _);
+        }
         static string message;
         static readonly Vector3[] line = new Vector3[5];
 
@@ -228,6 +239,7 @@ namespace BasicBuilder.EditorTools
             selected = d;
             selectedPart = id;
             SceneView.RepaintAll();
+            SelectionChanged?.Invoke();
         }
 
         internal static void ClearSelection()
@@ -236,6 +248,7 @@ namespace BasicBuilder.EditorTools
             selected = null;
             selectedPart = PartId.None;
             SceneView.RepaintAll();
+            SelectionChanged?.Invoke();
         }
 
         /// <summary>The selected part where it is in its plan now; false when nothing is selected or it is gone.</summary>
