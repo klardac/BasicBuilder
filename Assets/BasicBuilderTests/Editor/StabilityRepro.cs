@@ -189,6 +189,233 @@ namespace BasicBuilder.Tests
             }
         }
 
+        /// <summary>
+        /// S1.4: what one sees through and round an arched door, from both sides, in a house (a door made a rectangle and then
+        /// edited to an arch) and on a lone wall (built as an arch from the start): a map of the nearest surface along rays
+        /// square to the wall, letter per part (W its wall: digit = submesh, O another wall, F the opening's frame, L a leaf,
+        /// R other parts, . nothing), with parts hidden one at a time; and colour-coded pictures.
+        /// </summary>
+        [Test]
+        public void ArchSweep()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            Directory.CreateDirectory(Out);
+            Library.Install(Folder, false);
+            HouseOps.LibraryFolder = Folder;
+            try
+            {
+                var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+                var h = HouseOps.Create(Vector3.zero, 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+                BuilderSystem.RefreshAll();
+                var b = h.GetComponent<Building>();
+                foreach (var rf in b.GetComponentsInChildren<BuilderRoof>()) rf.gameObject.SetActive(false);
+                b.GetLevels()[1].gameObject.SetActive(false);
+                var cases = new List<(string label, BuilderOpening o)>
+                {
+                    ("house_front", b.GetComponentsInChildren<BuilderOpening>().Single(o => o.name == "Oak Front Door")),
+                    ("house_inside", b.GetComponentsInChildren<BuilderOpening>().First(o => o.name == "Interior Door")),
+                };
+                // duplicate walls: two walls on one line round each case's door
+                foreach (var (label, o) in cases)
+                {
+                    var w = o.GetComponentInParent<BuilderWall>();
+                    var others = b.GetComponentsInChildren<BuilderWall>().Where(x => x != w && Overlaps(x, w, o.transform.position)).Select(x => $"{x.transform.parent.name}/{x.name}");
+                    log.AppendLine($"- {label}: wall {w.transform.parent.name}/{w.name}; other walls through the door: [{string.Join(", ", others)}]");
+                }
+                foreach (var (label, o) in cases)
+                {
+                    o.shape = OpeningShape.Arch; o.trim = true; o.trimSides = TrimSides.Both; EditorUtility.SetDirty(o);
+                }
+                wallTheme = "Brick";
+                var lone = Wall("Arch fresh", 40f);
+                var fresh = Opening(lone, OpeningKind.Door, "Arched Front Door");
+                fresh.shape = OpeningShape.Arch; fresh.trim = true;
+                var lone2 = Wall("Arch fresh interior", 50f);
+                var fresh2 = Opening(lone2, OpeningKind.Door, "Interior Door");
+                fresh2.shape = OpeningShape.Arch; fresh2.trim = true;
+                cases.Add(("fresh_arched_style", fresh));
+                cases.Add(("fresh_interior_style", fresh2));
+                BuilderSystem.RefreshAll();
+                foreach (var (label, o) in cases)
+                    foreach (var r in new Renderer[] { o.GetComponentInParent<BuilderWall>().GetComponent<MeshRenderer>(), o.GetComponent<MeshRenderer>() })
+                        if (r != null)
+                        {
+                            var m = r.GetComponent<MeshFilter>().sharedMesh;
+                            log.AppendLine($"- {label} {r.name}: {m.subMeshCount} submeshes, {r.sharedMaterials.Length} materials [{string.Join(", ", r.sharedMaterials.Select(x => x ? x.name : "none"))}]");
+                        }
+                var conv = PlanConvert.Analyze(lone2.GetComponentInParent<Building>());
+                log.AppendLine("- 3.0 analysis of the fresh interior wall:\n" + conv);
+                Paint(b.gameObject); Paint(lone.GetComponentInParent<Building>().gameObject); Paint(lone2.GetComponentInParent<Building>().gameObject);
+
+                foreach (var (label, o) in cases)
+                {
+                    var leaves = o.GetComponentsInChildren<Transform>(true).Where(t => t.name.StartsWith(BuilderSystem.LeafName)).Select(t => t.gameObject).ToList();
+                    var frame = o.GetComponent<MeshRenderer>();
+                    foreach (var step in new[] { "all", "no_leaf", "no_frame", "no_trim", "wall_only" })
+                    {
+                        foreach (var l in leaves) l.SetActive(step == "all" || step == "no_frame" || step == "no_trim");
+                        if (frame != null) frame.enabled = step == "all" || step == "no_leaf" || step == "no_trim";
+                        o.trim = step != "no_trim" && step != "wall_only";
+                        EditorUtility.SetDirty(o);
+                        BuilderSystem.RefreshAll();
+                        Paint(o.GetComponentInParent<Building>().gameObject);
+                        BuilderSystem.OpeningIssues.TryGetValue(o, out string why);
+                        log.AppendLine($"\n### {label} {step} (width {o.width}, height {o.height}, rise {o.archRise}) {why}");
+                        Map(o, 1f); Map(o, -1f);
+                        var p = o.transform.position; var n = o.transform.forward;
+                        foreach (float side in new[] { 1f, -1f })
+                        {
+                            var eye = p + Vector3.up * 1.5f;
+                            float far = 2.4f;
+                            if (Physics.Raycast(eye + n * side * 0.4f, n * side, out var hit, far)) far = Mathf.Max(0.6f, hit.distance + 0.3f);
+                            Shot($"S_{label}_{step}_{(side > 0 ? "a" : "b")}", eye + n * side * far + o.transform.right * 0.2f, p + Vector3.up * (o.height * 0.75f), 60f, null);
+                        }
+                    }
+                    foreach (var l in leaves) l.SetActive(true);
+                    if (frame != null) frame.enabled = true;
+                    o.trim = true;
+                }
+
+                // the mesh cache on: a rectangle made an arch again
+                bool cache = BuilderSettings.instance.meshCache;
+                try
+                {
+                    BuilderSettings.instance.meshCache = true;
+                    var (_, door) = cases[1];
+                    door.shape = OpeningShape.Rectangle; EditorUtility.SetDirty(door); BuilderSystem.RefreshAll();
+                    door.shape = OpeningShape.Arch; EditorUtility.SetDirty(door); BuilderSystem.RefreshAll();
+                    Paint(b.gameObject);
+                    log.AppendLine("\n### house_inside with the mesh cache, rectangle then arch");
+                    Map(door, 1f); Map(door, -1f);
+                }
+                finally { BuilderSettings.instance.meshCache = cache; }
+
+                // 3.0: the fresh interior wall converted, seen along the same rays
+                var (_, d2) = cases[3];
+                Transform ot = d2.transform;
+                Vector3 at = ot.position, fwd = ot.forward, rt = ot.right;
+                float dw = d2.width, dh = d2.height;
+                var data = PlanConvert.Convert(lone2.GetComponentInParent<Building>(), out var report);
+                log.AppendLine("\n### 3.0 conversion of the fresh interior wall\n" + report);
+                if (data != null)
+                {
+                    BuilderSystem.RefreshAll();
+                    Paint(data.gameObject);
+                    MapAt(data.transform, null, at, fwd, rt, dw, dh, 1f); MapAt(data.transform, null, at, fwd, rt, dw, dh, -1f);
+                    Shot("S_plan_fresh_interior_a", at + Vector3.up * 1.5f + fwd * 2.4f, at + Vector3.up * 1.5f, 60f, null);
+                    Shot("S_plan_fresh_interior_b", at + Vector3.up * 1.5f - fwd * 2.4f, at + Vector3.up * 1.5f, 60f, null);
+                    if (report.backup != null) AssetDatabase.DeleteAsset(report.backup);
+                }
+            }
+            finally
+            {
+                HouseOps.LibraryFolder = Library.Folder;
+                File.WriteAllText("Logs/stability_arch_sweep.md", log.ToString());
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                AssetDatabase.DeleteAsset(Folder);
+            }
+        }
+
+        static bool Overlaps(BuilderWall x, BuilderWall w, Vector3 at)
+        {
+            var mf = x.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return false;
+            var bounds = x.GetComponent<MeshRenderer>().bounds;
+            bounds.Expand(0.02f);
+            return bounds.Contains(at + Vector3.up * 1.0f);
+        }
+
+        // colour per renderer kind (and shade per submesh) so a surface's owner shows in a picture
+        static void Paint(GameObject root)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            foreach (var r in root.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                Color c = Kind(r.transform) switch
+                {
+                    'W' => new Color(0.75f, 0.35f, 0.25f), 'F' => new Color(0.2f, 0.7f, 0.2f), 'L' => new Color(0.95f, 0.85f, 0.2f),
+                    'R' => new Color(0.5f, 0.5f, 0.9f), _ => new Color(0.6f, 0.6f, 0.6f),
+                };
+                int n = r.sharedMaterials.Length;
+                var mats = new Material[n];
+                for (int i = 0; i < n; i++) mats[i] = new Material(shader) { color = Color.Lerp(c, i % 2 == 0 ? Color.white : Color.black, 0.12f * i) };
+                r.sharedMaterials = mats;
+            }
+        }
+
+        static char Kind(Transform t)
+        {
+            if (t.name.StartsWith(BuilderSystem.LeafName)) return 'L';
+            if (t.GetComponent<BuilderOpening>() != null) return 'F';
+            if (t.GetComponent<BuilderWall>() != null) return 'W';
+            return 'R';
+        }
+
+        // the nearest surface along rays square to the opening's wall, from one side, over its outline and 0.3 m round it
+        void Map(BuilderOpening o, float side) =>
+            MapAt(o.GetComponentInParent<Building>().transform, o.GetComponentInParent<BuilderWall>(), o.transform.position, o.transform.forward, o.transform.right, o.width, o.height, side);
+
+        void MapAt(Transform root, BuilderWall w, Vector3 p, Vector3 forward, Vector3 right, float width, float height, float side)
+        {
+            var meshes = root.GetComponentsInChildren<MeshFilter>().Where(f => f.sharedMesh != null && f.GetComponent<MeshRenderer>() is MeshRenderer mr && mr.enabled && mr.gameObject.activeInHierarchy).ToList();
+            Vector3 n = forward * side;
+            float half = width * 0.5f + 0.3f, top = height + 0.3f;
+            const int cols = 34, rows = 26;
+            var sb = new StringBuilder($"side {(side > 0 ? "a" : "b")} (rows from {top:0.00} m down to 0, columns {-half:0.00}..{half:0.00} m)\n");
+            for (int j = rows - 1; j >= 0; j--)
+            {
+                float y = top * (j + 0.5f) / rows;
+                for (int i = 0; i < cols; i++)
+                {
+                    float x = -half + 2f * half * (i + 0.5f) / cols;
+                    var from = p + right * x + Vector3.up * y + n * 1.0f;
+                    float best = 1.6f; char ch = '.';
+                    foreach (var f in meshes)
+                        if (Hit(f, from, -n, ref best, out int sub))
+                        {
+                            char k = Kind(f.transform);
+                            ch = k == 'W' ? (f.GetComponent<BuilderWall>() == w ? (char)('0' + Mathf.Min(9, sub)) : 'O') : k;
+                        }
+                    sb.Append(ch);
+                }
+                sb.Append('\n');
+            }
+            log.Append("```\n").Append(sb).Append("```\n");
+        }
+
+        // the nearest hit of a ray on a mesh's triangles (both faces), closer than best
+        static bool Hit(MeshFilter f, Vector3 from, Vector3 dir, ref float best, out int sub)
+        {
+            sub = -1;
+            var m = f.sharedMesh;
+            var t = f.transform;
+            var b = f.GetComponent<MeshRenderer>().bounds;
+            if (!b.IntersectRay(new Ray(from, dir))) return false;
+            var v = m.vertices;
+            bool any = false;
+            for (int s = 0; s < m.subMeshCount; s++)
+            {
+                var tri = m.GetTriangles(s);
+                for (int i = 0; i < tri.Length; i += 3)
+                {
+                    Vector3 a = t.TransformPoint(v[tri[i]]), c1 = t.TransformPoint(v[tri[i + 1]]), c2 = t.TransformPoint(v[tri[i + 2]]);
+                    Vector3 e1 = c1 - a, e2 = c2 - a, pv = Vector3.Cross(dir, e2);
+                    float det = Vector3.Dot(e1, pv);
+                    if (Mathf.Abs(det) < 1e-9f) continue;
+                    float inv = 1f / det;
+                    Vector3 tv = from - a;
+                    float u = Vector3.Dot(tv, pv) * inv;
+                    if (u < 0f || u > 1f) continue;
+                    Vector3 q = Vector3.Cross(tv, e1);
+                    float vv = Vector3.Dot(dir, q) * inv;
+                    if (vv < 0f || u + vv > 1f) continue;
+                    float d = Vector3.Dot(e2, q) * inv;
+                    if (d > 1e-4f && d < best) { best = d; sub = s; any = true; }
+                }
+            }
+            return any;
+        }
+
         void House(string themeName, float width, float depth)
         {
             var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/{themeName}.asset");
