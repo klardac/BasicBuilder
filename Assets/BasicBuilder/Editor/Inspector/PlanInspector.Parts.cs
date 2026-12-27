@@ -216,11 +216,12 @@ namespace BasicBuilder.EditorTools
             var p = d.Plan;
             if (!PlanArrays.Copies(p, id) || !Fold("Array", false)) return;
             foreach (var a in PlanArrays.Of(p, id).ToList())
-                if (GUILayout.Button($"Select Array ({a.type}, {a.countX}{(a.type == ArrayType.Grid ? " x " + a.countY : "")})", EditorStyles.miniButton)) Select(d, a.id);
+                if (GUILayout.Button(a.type == ArrayType.Mirror ? "Select Mirror" : $"Select Array ({a.type}, {a.countX}{(a.type == ArrayType.Grid ? " x " + a.countY : "")})", EditorStyles.miniButton)) Select(d, a.id);
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button(new GUIContent("Make Linear Array", "Copies of it in a row: made from it, so they change with it."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Linear);
                 if (GUILayout.Button(new GUIContent("Make Grid Array", "Copies of it in rows and columns."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Grid);
+                if (GUILayout.Button(new GUIContent("Make Mirror", "A mirrored copy of it: doors hinged the other side, stairs turning the other way."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Mirror);
             }
         }
 
@@ -228,13 +229,19 @@ namespace BasicBuilder.EditorTools
         {
             var made = PartId.None;
             float step = 2f;
-            if (BuildingPlanOps.Column(d.Plan, source) is PlanColumn c) step = Mathf.Max(c.width, c.depth) + 1.6f;
-            else if (BuildingPlanOps.Stairs(d.Plan, source) is PlanStairs st) step = st.width + 1f;
+            Vector2 lo = Vector2.zero, hi = Vector2.zero; // its plan extent: a mirror goes just past it
+            if (BuildingPlanOps.Column(d.Plan, source) is PlanColumn c) { step = Mathf.Max(c.width, c.depth) + 1.6f; lo = hi = c.position; }
+            else if (BuildingPlanOps.Stairs(d.Plan, source) is PlanStairs st) { step = st.width + 1f; lo = hi = st.position; }
             else if (BuildingPlanOps.Wall(d.Plan, source) is PlanWall w)
             {
-                float min = float.MaxValue, max = float.MinValue;
-                foreach (var q in w.corners) { min = Mathf.Min(min, q.position.x); max = Mathf.Max(max, q.position.x); }
-                step = Mathf.Max(1f, max - min + 1f);
+                lo = new Vector2(float.MaxValue, float.MaxValue); hi = -lo;
+                foreach (var q in w.corners) { lo = Vector2.Min(lo, q.position); hi = Vector2.Max(hi, q.position); }
+                step = Mathf.Max(1f, hi.x - lo.x + 1f);
+            }
+            else if (BuildingPlanOps.Railing(d.Plan, source) is PlanRailing rl && rl.points.Count > 0)
+            {
+                lo = new Vector2(float.MaxValue, float.MaxValue); hi = -lo;
+                foreach (var q in rl.points) { lo = Vector2.Min(lo, q); hi = Vector2.Max(hi, q); }
             }
             if (!PlanFields.Commit(d, "Make Array", q =>
                 {
@@ -242,6 +249,7 @@ namespace BasicBuilder.EditorTools
                     var a = BuildingPlanOps.Array(q, made);
                     a.type = type;
                     if (type == ArrayType.Grid) { a.countY = 2; a.secondStep = new Vector3(0f, 0f, step); }
+                    if (type == ArrayType.Mirror) { a.countX = 2; a.mirrorPoint = new Vector3(hi.x + Mathf.Min(step, 2f) * 0.5f, 0f, (lo.y + hi.y) * 0.5f); a.mirrorNormal = Vector3.right; }
                 })) return PartId.None;
             Select(d, made);
             return made;
@@ -260,11 +268,21 @@ namespace BasicBuilder.EditorTools
                 PlanFields.Info("Picked Copy", $"({picked.x}, {picked.y}) of its source");
             if (Fold("Layout"))
             {
-                f.Enum("Type", a.type == ArrayType.Mirror ? ArrayType.Linear : a.type, (q, v) => q.arrays[i].type = v);
-                f.Int(a.type == ArrayType.Grid ? "Count X" : "Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 1000, "How many, the source counted.");
-                f.Length("Step X", a.step.x, (q, v) => q.arrays[i].step.x = v, -100f, 100f);
-                f.Length("Step Z", a.step.z, (q, v) => q.arrays[i].step.z = v, -100f, 100f);
-                f.Length("Step Up", a.step.y, (q, v) => q.arrays[i].step.y = v, -50f, 50f, "Columns, stairs and railings only.");
+                f.Enum("Type", a.type, (q, v) => q.arrays[i].type = v);
+                if (a.type == ArrayType.Mirror)
+                {
+                    f.Length("Mirror X", a.mirrorPoint.x, (q, v) => q.arrays[i].mirrorPoint.x = v, -1000f, 1000f, "A point of the mirror line, in the building's plan.");
+                    f.Length("Mirror Z", a.mirrorPoint.z, (q, v) => q.arrays[i].mirrorPoint.z = v, -1000f, 1000f);
+                    float angle = Mathf.Atan2(a.mirrorNormal.z, a.mirrorNormal.x) * Mathf.Rad2Deg;
+                    f.Angle("Mirror Angle", angle, (q, v) => q.arrays[i].mirrorNormal = new Vector3(Mathf.Cos(v * Mathf.Deg2Rad), 0f, Mathf.Sin(v * Mathf.Deg2Rad)), -180f, 180f, "0: mirrored across X (the line runs along Z).");
+                }
+                else f.Int(a.type == ArrayType.Grid ? "Count X" : "Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 1000, "How many, the source counted.");
+                if (a.type != ArrayType.Mirror)
+                {
+                    f.Length("Step X", a.step.x, (q, v) => q.arrays[i].step.x = v, -100f, 100f);
+                    f.Length("Step Z", a.step.z, (q, v) => q.arrays[i].step.z = v, -100f, 100f);
+                    f.Length("Step Up", a.step.y, (q, v) => q.arrays[i].step.y = v, -50f, 50f, "Columns, stairs and railings only.");
+                }
                 if (a.type == ArrayType.Grid)
                 {
                     f.Int("Count Y", a.countY, (q, v) => q.arrays[i].countY = v, 1, 1000);

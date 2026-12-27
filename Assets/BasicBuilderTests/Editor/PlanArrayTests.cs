@@ -199,5 +199,97 @@ namespace BasicBuilder.Tests
                 AssetDatabase.DeleteAsset(path);
             }
         }
+
+        static int Flipped(Mesh m)
+        {
+            var v = m.vertices; var n = m.normals; var t = m.triangles;
+            int bad = 0;
+            for (int i = 0; i < t.Length; i += 3)
+            {
+                var c = Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]);
+                if (c.sqrMagnitude < 1e-12f) continue;
+                if (Vector3.Dot(c, n[t[i]] + n[t[i + 1]] + n[t[i + 2]]) < 0f) bad++;
+            }
+            return bad;
+        }
+
+        static Vector2 Mirror(Vector2 q, float x) => new Vector2(2f * x - q.x, q.y);
+
+        [Test]
+        public void AMirroredWall_KeepsItsOutsideOut_ItsDoorHingedAndOpeningAsAMirrorWould_NoTriangleTurned()
+        {
+            var d = PlanStairsTests.House(made, 120f, 4f, 4f, 1);
+            var wall = d.Plan.walls[0].id;
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 1f, up = 0f };
+            var door = PlanOpeningPlace.Place(h, OpeningKind.Door, 1f, 0.9f, 2.1f, 0f, o =>
+            {
+                o.fill = OpeningFill.Generated; o.model = PlanOpeningModel.For(OpeningKind.Door); o.model.doorMode = DoorMode.Interactive; o.model.leaves = DoorLeaves.HingeLeft; return o;
+            });
+            Assert.IsFalse(door.IsNone);
+            PlanMeshes.Build(d);
+            int flipped = Flipped(d.GetComponent<MeshFilter>().sharedMesh);
+            var arr = PlanInspector.MakeArray(d, wall, ArrayType.Mirror);
+            var a = BuildingPlanOps.Array(d.Plan, arr);
+            Assert.AreEqual(ArrayType.Mirror, a.type);
+            float mx = a.mirrorPoint.x;
+            Assert.Greater(mx, 4f, "just past it");
+            var r = PlanArrays.Resolved(d);
+            Assert.IsTrue(BuildingPlanOps.Validate(r));
+            var copy = r.walls.Single(w => w.id == PartId.Derive(arr, wall, 1, 0));
+            var src = r.walls.Single(w => w.id == wall);
+
+            // every corner mirrored; its outside still out
+            foreach (var c in src.corners) Assert.IsTrue(copy.corners.Exists(q => Vector2.Distance(q.position, Mirror(c.position, mx)) < 1e-4f));
+            Assert.AreEqual(PlanPaint.FrontLooksOut(src), PlanPaint.FrontLooksOut(copy), "outside stays outside");
+
+            // its door: where a mirror puts it, hinged on the mirrored side, opening the same way out or in
+            var so = r.openings.Single(o => o.id == door);
+            var co = r.openings.Single(o => o.id == PartId.Derive(arr, door, 1, 0));
+            Assert.AreEqual(DoorLeaves.HingeRight, co.model.leaves);
+            Assert.AreEqual(so.model.swingsOut, co.model.swingsOut, "swingsOut is not turned round");
+            PlanGeometry.OpeningModel(r, so, out var sat, out var sturn);
+            PlanGeometry.OpeningModel(r, co, out var cat, out var cturn);
+            var sl = PlanGeometry.Leaves(r, so, PlanGeometry.OpeningModelMaterials(r, so))[0];
+            var cl = PlanGeometry.Leaves(r, co, PlanGeometry.OpeningModelMaterials(r, co))[0];
+            Vector3 sh = sat + sturn * sl.pivot, ch = cat + cturn * cl.pivot;
+            Assert.AreEqual(2f * mx - sh.x, ch.x, 1e-3f, "the hinge mirrored");
+            Assert.AreEqual(sh.z, ch.z, 1e-3f);
+            var sf = sturn * Vector3.forward; var cf = cturn * Vector3.forward;
+            Assert.AreEqual(-sf.x, cf.x, 1e-3f, "facing the mirrored way");
+            Assert.AreEqual(sf.z, cf.z, 1e-3f);
+            Assert.AreEqual(2, d.transform.Find(PlanDoors.Holder).GetComponentsInChildren<BuilderDoor>().Length, "both doors open");
+
+            Assert.AreEqual(2 * flipped, Flipped(d.GetComponent<MeshFilter>().sharedMesh), "no triangle turned the wrong way");
+            Physics.SyncTransforms();
+            var cm = (copy.corners[0].position + copy.corners[1].position) * 0.5f;
+            Assert.IsTrue(Physics.CheckSphere(d.transform.TransformPoint(new Vector3(cm.x, 2.5f, cm.y)), 0.12f), "its colliders too");
+        }
+
+        [Test]
+        public void MirroredStairs_TurnTheOtherWay_TheirRailingOnTheOtherSide_AColumnMirrored()
+        {
+            var d = PlanStairsTests.House(made, 160f, 10f, 8f, 2);
+            Selection.activeGameObject = d.gameObject;
+            BuilderContext.Refresh();
+            var t = DrawTarget.Current();
+            var foot = d.transform.TransformPoint(new Vector3(2f, 0f, 1f));
+            var st = PlanDraw.Stairs(t, foot, foot + Vector3.forward * 2f, StairPreset.LShape);
+            Assert.IsFalse(st.IsNone, PlanDraw.Refusal);
+            var src = BuildingPlanOps.Stairs(d.Plan, st);
+            var turns = src.modules.Select(m => m.turn).ToList();
+            Assume.That(turns.Contains(StairTurn.Left) || turns.Contains(StairTurn.Right));
+            var arr = PlanInspector.MakeArray(d, st, ArrayType.Mirror);
+            Assert.IsTrue(PlanFields.Commit(d, "Mirror", q => { var a = BuildingPlanOps.Array(q, arr); a.mirrorPoint = new Vector3(5f, 0f, 0f); a.mirrorNormal = Vector3.right; }));
+            var r = PlanArrays.Resolved(d);
+            var copy = r.stairs.Single(s => s.id == PartId.Derive(arr, st, 1, 0));
+            Assert.AreEqual(10f - src.position.x, copy.position.x, 1e-4f);
+            Assert.AreEqual(src.position.y, copy.position.y, 1e-4f);
+            for (int k = 0; k < turns.Count; k++)
+                Assert.AreEqual(turns[k] == StairTurn.Left ? StairTurn.Right : turns[k] == StairTurn.Right ? StairTurn.Left : turns[k], copy.modules[k].turn);
+            var srail = r.railings.Single(x => x.stairs == st);
+            var crail = r.railings.Single(x => x.stairs == copy.id);
+            Assert.AreNotEqual(srail.side, crail.side);
+            Assert.IsTrue(BuildingPlanOps.Validate(r));
+        }
     }
 }

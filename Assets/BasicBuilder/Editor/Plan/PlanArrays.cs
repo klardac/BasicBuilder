@@ -107,77 +107,149 @@ namespace BasicBuilder.EditorTools
 
             foreach (var a in p.arrays)
             {
-                if (a.type == ArrayType.Mirror) continue; // M7.2b
-                var skip = new HashSet<(int, int)>();
-                foreach (var e in a.excluded) skip.Add((e.x, e.y));
-                for (int y = 0; y < Mathf.Max(1, a.type == ArrayType.Grid ? a.countY : 1); y++)
-                    for (int x = 0; x < Mathf.Max(1, a.countX); x++)
+                foreach (var (x, y, move, up, mirror) in Slots(a))
+                {
+                    PartId D(PartId id) => id.IsNone ? id : PartId.Derive(a.id, id, x, y);
+                    void Note(PartId id, PartId source) => copies[id] = new ArrayCopy(a.id, source, x, y);
+                    float Yaw(float degrees)
                     {
-                        if (x == 0 && y == 0 || skip.Contains((x, y))) continue;
-                        var off = a.step * x + (a.type == ArrayType.Grid ? a.secondStep * y : Vector3.zero);
-                        var flat = new Vector2(off.x, off.z);
-                        PartId D(PartId id) => id.IsNone ? id : PartId.Derive(a.id, id, x, y);
-                        void Note(PartId id, PartId source) => copies[id] = new ArrayCopy(a.id, source, x, y);
-                        foreach (var s in a.sources)
+                        if (!mirror) return degrees;
+                        var dir = new Vector2(Mathf.Sin(degrees * Mathf.Deg2Rad), Mathf.Cos(degrees * Mathf.Deg2Rad));
+                        var m = move(dir) - move(Vector2.zero);
+                        return Mathf.Atan2(m.x, m.y) * Mathf.Rad2Deg;
+                    }
+                    foreach (var s in a.sources)
+                    {
+                        if (columns.TryGetValue(s, out var col))
                         {
-                            if (columns.TryGetValue(s, out var col))
+                            var c = Clone(col);
+                            c.id = D(col.id); c.position = move(col.position); c.rotation = Yaw(col.rotation); c.baseOffset += up;
+                            p.columns.Add(c);
+                            Note(c.id, s);
+                        }
+                        else if (stairs.TryGetValue(s, out var st))
+                        {
+                            var c = Clone(st);
+                            c.id = D(st.id); c.position = move(st.position); c.rotation = Yaw(st.rotation); c.baseOffset += up;
+                            // mirrored: they turn the other way
+                            if (mirror) for (int k = 0; k < c.modules.Count; k++) { var m = c.modules[k]; m.turn = Turned(m.turn); c.modules[k] = m; }
+                            p.stairs.Add(c);
+                            Note(c.id, s);
+                            foreach (var rl in railings)
                             {
-                                var c = Clone(col);
-                                c.id = D(col.id); c.position += flat; c.baseOffset += off.y;
-                                p.columns.Add(c);
-                                Note(c.id, s);
-                            }
-                            else if (stairs.TryGetValue(s, out var st))
-                            {
-                                var c = Clone(st);
-                                c.id = D(st.id); c.position += flat; c.baseOffset += off.y;
-                                p.stairs.Add(c);
-                                Note(c.id, s);
-                                foreach (var rl in railings)
-                                {
-                                    if (rl.stairs != s) continue;
-                                    var r = Clone(rl);
-                                    r.id = D(rl.id); r.stairs = c.id;
-                                    p.railings.Add(r);
-                                    Note(r.id, rl.id);
-                                }
-                            }
-                            else if (walls.TryGetValue(s, out var wall))
-                            {
-                                // shortcut: a wall copy's bottom stays on its level (step y not used), until walls have a base offset
-                                var c = Clone(wall);
-                                c.id = D(wall.id);
-                                for (int k = 0; k < c.corners.Count; k++)
-                                {
-                                    var q = c.corners[k];
-                                    q.id = D(q.id); q.edge = D(q.edge); q.position += flat;
-                                    c.corners[k] = q;
-                                }
-                                for (int k = 0; k < c.faces.Count; k++) { var f = c.faces[k]; f.edge = D(f.edge); c.faces[k] = f; }
-                                p.walls.Add(c);
-                                Note(c.id, s);
-                                foreach (var o in openings)
-                                {
-                                    if (o.wall != s) continue;
-                                    var oc = o;
-                                    oc.id = D(o.id); oc.wall = c.id; oc.edge = D(o.edge);
-                                    p.openings.Add(oc);
-                                    Note(oc.id, o.id);
-                                }
-                            }
-                            else
-                            {
-                                var rl = railings.Find(r => r.id == s);
-                                if (rl == null || !rl.stairs.IsNone) continue; // a railing on stairs goes with its stairs
-                                var r2 = Clone(rl);
-                                r2.id = D(rl.id); r2.baseOffset += off.y;
-                                for (int k = 0; k < r2.points.Count; k++) r2.points[k] += flat;
-                                p.railings.Add(r2);
-                                Note(r2.id, s);
+                                if (rl.stairs != s) continue;
+                                var r = Clone(rl);
+                                r.id = D(rl.id); r.stairs = c.id;
+                                if (mirror) r.side = r.side == RailingSide.Left ? RailingSide.Right : RailingSide.Left;
+                                p.railings.Add(r);
+                                Note(r.id, rl.id);
                             }
                         }
+                        else if (walls.TryGetValue(s, out var wall))
+                        {
+                            // shortcut: a wall copy's bottom stays on its level (step up not used), until walls have a base offset
+                            var c = Clone(wall);
+                            c.id = D(wall.id);
+                            var lengths = new Dictionary<PartId, float>();
+                            float total = 0f;
+                            for (int k = 0; k < c.EdgeCount; k++) { float len = BuildingPlanOps.EdgeLength(c, k); lengths[D(c.corners[k].edge)] = len; total += len; }
+                            for (int k = 0; k < c.corners.Count; k++)
+                            {
+                                var q = c.corners[k];
+                                q.id = D(q.id); q.edge = D(q.edge); q.position = move(q.position);
+                                c.corners[k] = q;
+                            }
+                            for (int k = 0; k < c.faces.Count; k++) { var f = c.faces[k]; f.edge = D(f.edge); c.faces[k] = f; }
+                            // mirrored: its corners the other way round, so its front stays the side it was (outside stays outside)
+                            if (mirror)
+                            {
+                                Reverse(c);
+                                for (int k = 0; k < c.zones.Count; k++) { var z = c.zones[k]; float from = z.from; z.from = Mathf.Max(0f, total - z.to); z.to = Mathf.Max(0f, total - from); c.zones[k] = z; }
+                            }
+                            p.walls.Add(c);
+                            Note(c.id, s);
+                            foreach (var o in openings)
+                            {
+                                if (o.wall != s) continue;
+                                var oc = o;
+                                oc.id = D(o.id); oc.wall = c.id; oc.edge = D(o.edge);
+                                if (mirror)
+                                {
+                                    // along its edge the other way; a door hinged on its left is hinged on its right (it opens to the same side)
+                                    oc.along = (lengths.TryGetValue(oc.edge, out float len) ? len : 0f) - o.along;
+                                    if (o.model.leaves != DoorLeaves.Double) oc.model.leaves = o.model.leaves == DoorLeaves.HingeLeft ? DoorLeaves.HingeRight : DoorLeaves.HingeLeft;
+                                }
+                                p.openings.Add(oc);
+                                Note(oc.id, o.id);
+                            }
+                        }
+                        else
+                        {
+                            var rl = railings.Find(r => r.id == s);
+                            if (rl == null || !rl.stairs.IsNone) continue; // a railing on stairs goes with its stairs
+                            var r2 = Clone(rl);
+                            r2.id = D(rl.id); r2.baseOffset += up;
+                            for (int k = 0; k < r2.points.Count; k++) r2.points[k] = move(r2.points[k]);
+                            if (mirror)
+                            {
+                                r2.points.Reverse();
+                                if (r2.heights != null && r2.heights.Count == r2.points.Count) r2.heights.Reverse();
+                            }
+                            p.railings.Add(r2);
+                            Note(r2.id, s);
+                        }
                     }
+                }
             }
+        }
+
+        /// <summary>Where an array's copies are: (x, y), how a plan point moves, how far up, whether mirrored.</summary>
+        static IEnumerable<(int x, int y, System.Func<Vector2, Vector2> move, float up, bool mirror)> Slots(PlanArray a)
+        {
+            if (a.type == ArrayType.Mirror)
+            {
+                // M7.2b: one copy, mirrored in the plan about the line through mirrorPoint across mirrorNormal (no negative scale)
+                var n = new Vector2(a.mirrorNormal.x, a.mirrorNormal.z);
+                if (n.sqrMagnitude < 1e-12f || a.excluded.Exists(e => e.x == 1 && e.y == 0)) yield break;
+                n.Normalize();
+                var m = new Vector2(a.mirrorPoint.x, a.mirrorPoint.z);
+                yield return (1, 0, q => q - 2f * Vector2.Dot(q - m, n) * n, 0f, true);
+                yield break;
+            }
+            var skip = new HashSet<(int, int)>();
+            foreach (var e in a.excluded) skip.Add((e.x, e.y));
+            int rows = a.type == ArrayType.Grid ? Mathf.Max(1, a.countY) : 1;
+            for (int y = 0; y < rows; y++)
+                for (int x = 0; x < Mathf.Max(1, a.countX); x++)
+                {
+                    if (x == 0 && y == 0 || skip.Contains((x, y))) continue;
+                    var off = a.step * x + (a.type == ArrayType.Grid ? a.secondStep * y : Vector3.zero);
+                    var flat = new Vector2(off.x, off.z);
+                    yield return (x, y, q => q + flat, off.y, false);
+                }
+        }
+
+        static StairTurn Turned(StairTurn t) => t switch
+        {
+            StairTurn.Left => StairTurn.Right, StairTurn.Right => StairTurn.Left,
+            StairTurn.UTurnLeft => StairTurn.UTurnRight, StairTurn.UTurnRight => StairTurn.UTurnLeft, _ => t,
+        };
+
+        // its corners the other way round, each edge keeping its id (as BuildingPlanOps.Reverse, its faces left as they are)
+        static void Reverse(PlanWall w)
+        {
+            int n = w.corners.Count, edges = w.EdgeCount;
+            var between = new Dictionary<(PartId, PartId), PartId>();
+            for (int i = 0; i < edges; i++) between[(w.corners[i].id, w.corners[(i + 1) % n].id)] = w.corners[i].edge;
+            var turned = new List<PlanCorner>(n);
+            for (int j = 0; j < n; j++) turned.Add(w.corners[w.closed ? (n - j) % n : n - 1 - j]);
+            for (int j = 0; j < n; j++)
+            {
+                var c = turned[j];
+                c.edge = j < edges ? between[(turned[(j + 1) % n].id, c.id)] : PartId.None;
+                turned[j] = c;
+            }
+            w.corners = turned;
         }
 
         static T Clone<T>(T part) => JsonUtility.FromJson<T>(JsonUtility.ToJson(part));
