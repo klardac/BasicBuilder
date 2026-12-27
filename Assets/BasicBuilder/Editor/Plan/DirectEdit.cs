@@ -242,6 +242,54 @@ namespace BasicBuilder.EditorTools
             SelectionChanged?.Invoke();
         }
 
+        /// <summary>Selects a part by its id (a wall, room, level... any part of the plan), no Undo step.</summary>
+        internal static void SelectId(BuildingData d, PartId id)
+        {
+            if (d == null || !d.TryFind(id, out _)) { ClearSelection(); return; }
+            if (selected == d && selectedPart == id) return;
+            selected = d;
+            selectedPart = id;
+            SceneView.RepaintAll();
+            SelectionChanged?.Invoke();
+        }
+
+        /// <summary>
+        /// Deletes the selected part if it can be: a corner, an opening, a floor hole, a floor, a roof, a roof part, stairs, a
+        /// railing, a room, or a wall nothing depends on (a wall with floors, roofs or rooms on it asks in its own menu). One
+        /// Undo step. Null when deleted, else why not.
+        /// </summary>
+        internal static string DeleteSelected()
+        {
+            if (!SelectedPart(out var d, out var id) || !d.TryFind(id, out var part)) return "Nothing is selected.";
+            if (part.kind == PartKind.Corner) return DeleteSelectedCorner() ? null : "This corner cannot be removed (a wall keeps at least two).";
+            System.Func<BuildingPlan, bool> remove = part.kind switch
+            {
+                PartKind.Opening => p => BuildingPlanOps.RemoveOpening(p, id),
+                PartKind.Hole => p => BuildingPlanOps.RemoveHole(p, id),
+                PartKind.Floor => p => BuildingPlanOps.RemoveFloor(p, id),
+                PartKind.Roof => p => BuildingPlanOps.RemoveRoof(p, id),
+                PartKind.RoofPart => p => BuildingPlanOps.RemoveRoofPart(p, id),
+                PartKind.Stairs => p => BuildingPlanOps.RemoveStairs(p, id),
+                PartKind.Railing => p => BuildingPlanOps.RemoveRailing(p, id),
+                PartKind.Room => p => BuildingPlanOps.RemoveRoom(p, id),
+                _ => null,
+            };
+            if (part.kind == PartKind.Wall || part.kind == PartKind.Edge)
+            {
+                var wall = d.Plan.walls[part.kind == PartKind.Wall ? part.index : part.wall].id;
+                if (Linked(d.Plan, wall, null, null) > 0) return "Floors, roofs or rooms depend on this wall: delete it from its menu (right-click), which unlinks them.";
+                if (!DeleteWall(d, wall, false)) return "This wall cannot be deleted.";
+                ClearSelection();
+                return null;
+            }
+            if (remove == null) return "This part cannot be deleted.";
+            bool ok = PlanEdits.Edit(d, "Delete " + ObjectNames.NicifyVariableName(part.kind.ToString()), remove);
+            PlanMeshes.Build(d);
+            if (!ok) return "This part cannot be deleted.";
+            ClearSelection();
+            return null;
+        }
+
         internal static void ClearSelection()
         {
             if (selected == null && selectedPart.IsNone) return;
@@ -428,10 +476,12 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape && selected != null) { ClearSelection(); e.Use(); return; }
+            // Delete in the Scene view with a part selected deletes the part (not the building's GameObject); text fields and
+            // other windows keep their Delete
             if ((e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand)
-                && (e.commandName == "Delete" || e.commandName == "SoftDelete") && CornerSelected)
+                && (e.commandName == "Delete" || e.commandName == "SoftDelete") && SelectedPart(out _, out _) && EditorWindow.focusedWindow == view)
             {
-                if (e.type == EventType.ExecuteCommand) DeleteSelectedCorner();
+                if (e.type == EventType.ExecuteCommand && DeleteSelected() is string why) view.ShowNotification(new GUIContent(why), 2.5);
                 e.Use();
                 return;
             }
