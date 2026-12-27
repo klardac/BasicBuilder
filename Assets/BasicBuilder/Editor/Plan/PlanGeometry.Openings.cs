@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
@@ -49,6 +50,8 @@ namespace BasicBuilder.EditorTools
                 glass = Mathf.Max(0.002f, m.glassThickness),
                 leaf = Mathf.Max(0.01f, m.leafThickness),
                 threshold = door ? Mathf.Clamp(m.threshold, 0f, o.height * 0.25f) : 0f,
+                // Interactive: the leaves are objects of their own (M4.5), the frame and threshold stay in the building's mesh
+                separateLeaves = Interactive(o),
                 columns = Mathf.Max(1, m.columns),
                 rows = Mathf.Max(1, m.rows),
                 leaves = m.leaves,
@@ -80,13 +83,76 @@ namespace BasicBuilder.EditorTools
             sb.Append('D').Append((int)s.shape).Append(s.door ? 'd' : 'w').Append(s.quarterSegments).Append(',').Append((int)s.style).Append(',');
             F(at.x); F(at.y); F(at.z); F(turn.x); F(turn.y); F(turn.z); F(turn.w);
             F(s.x0); F(s.x1); F(s.y0); F(s.y1); F(s.rise); F(s.frameWidth); F(s.frameDepth); F(s.z); F(s.barWidth); F(s.glass); F(s.leaf); F(s.threshold);
-            sb.Append(s.columns).Append(',').Append(s.rows).Append(',').Append((int)s.leaves).Append((int)s.design).Append(s.panels).Append(s.handle ? 'h' : '-')
+            sb.Append(s.separateLeaves ? 'L' : '-').Append(s.columns).Append(',').Append(s.rows).Append(',').Append((int)s.leaves).Append((int)s.design).Append(s.panels).Append(s.handle ? 'h' : '-')
               .Append(s.shutters ? 's' : '-').Append(s.flowerBox ? 'f' : '-');
             F(s.face); F(s.beside); F(s.below);
             Materials(sb, mats);
             sb.Append(BuilderSystem.GeometryVersionId).Append(Version);
             return sb.ToString();
         }
+
+        /// <summary>A generated door whose leaves open (objects of their own).</summary>
+        public static bool Interactive(PlanOpening o) =>
+            o.fill == OpeningFill.Generated && o.kind == OpeningKind.Door && o.model.style == OpeningModelStyle.Door && o.model.doorMode == DoorMode.Interactive;
+
+        public static float OpenAngle(PlanOpeningModel m) => m.openAngle > 0f ? m.openAngle : 90f;
+        public static float OpenDuration(PlanOpeningModel m) => m.openDuration > 0f ? m.openDuration : 0.6f;
+
+        /// <summary>One leaf of an Interactive door: its mesh made about its hinge, where that hinge is, and how it turns open.</summary>
+        internal sealed class Leaf
+        {
+            public int index;
+            public bool hingeLeft;
+            /// <summary>The hinge in the opening's space (x along, y up from the hole's bottom, z out of the face it faces).</summary>
+            public Vector3 pivot;
+            /// <summary>+1 or -1: the way it turns about up to open.</summary>
+            public float direction;
+            /// <summary>The leaf alone (not its handles), about its hinge: its collider.</summary>
+            public Bounds box;
+            public List<Vector2> outline;
+            public float z0, z1;
+            public OpeningModelSpec spec;
+            /// <summary>Its geometry and materials only (not where it is, nor how far open): the same leaf shares one mesh.</summary>
+            public string signature;
+        }
+
+        /// <summary>The leaves of an Interactive door (none for any other opening), as 2.43's openable door model makes them.</summary>
+        public static List<Leaf> Leaves(BuildingPlan p, PlanOpening o, Material[] mats)
+        {
+            var list = new List<Leaf>();
+            if (!Interactive(o)) return list;
+            var s = OpeningModel(p, o, out _, out _);
+            if (s == null) return list;
+            float side = o.model.swingsOut ? 1f : -1f;
+            float zHinge = s.z + side * s.leaf * 0.5f;
+            var leaves = OpeningModelMesher.Leaves(s, o.model.leaves);
+            for (int i = 0; i < leaves.Count; i++)
+            {
+                var (outline, hinge, hingeLeft) = leaves[i];
+                var pivot = new Vector3(hinge, s.y0, zHinge);
+                var flat = outline.ConvertAll(q => q - new Vector2(pivot.x, pivot.y));
+                float z0 = s.z - s.leaf * 0.5f - zHinge, z1 = s.z + s.leaf * 0.5f - zHinge;
+                var box = new Bounds(new Vector3(flat[0].x, flat[0].y, z0), Vector3.zero);
+                foreach (var q in flat) { box.Encapsulate(new Vector3(q.x, q.y, z0)); box.Encapsulate(new Vector3(q.x, q.y, z1)); }
+                var sb = new StringBuilder(256);
+                void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
+                sb.Append("Leaf").Append(hingeLeft ? 'l' : 'r').Append((int)s.design).Append(s.panels).Append(s.handle ? 'h' : '-').Append(',');
+                foreach (var q in flat) { F(q.x); F(q.y); }
+                F(z0); F(z1); F(s.glass);
+                Materials(sb, mats);
+                sb.Append(BuilderSystem.GeometryVersionId).Append(Version);
+                list.Add(new Leaf
+                {
+                    index = i, hingeLeft = hingeLeft, pivot = pivot, box = box, outline = flat, z0 = z0, z1 = z1, spec = s,
+                    // turning about up: a leaf reaching right of its hinge swings to +z (the front) for a negative angle (as 2.43's)
+                    direction = (hingeLeft ? -1f : 1f) * side,
+                    signature = sb.ToString(),
+                });
+            }
+            return list;
+        }
+
+        public static void MeshLeaf(MeshBuilder mb, Leaf l) => OpeningModelMesher.Leaf(mb, l.outline, l.z0, l.z1, l.spec, l.hingeLeft);
 
         public static void MeshOpeningModel(MeshBuilder mb, OpeningModelSpec s, Vector3 at, Quaternion turn)
         {

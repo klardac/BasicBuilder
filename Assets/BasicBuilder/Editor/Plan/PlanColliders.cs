@@ -26,6 +26,9 @@ namespace BasicBuilder.EditorTools
         /// <summary>Colliders made since the editor started (to check they are not made during a drag).</summary>
         internal static int Made { get; private set; }
 
+        static bool Blocks(PlanOpening o) =>
+            o.fill == OpeningFill.Generated && o.kind == OpeningKind.Door && o.model.style == OpeningModelStyle.Door && o.model.doorMode == DoorMode.Static && o.model.blockPassage;
+
         /// <summary>Brings the building's colliders up to its plan (<paramref name="key"/>: its mesh key; <paramref name="render"/>: its mesh).</summary>
         public static void Sync(BuildingData d, string key, Mesh render)
         {
@@ -38,6 +41,8 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             string want = p.colliders + "|" + key;
+            // which Static doors block the way (not in the mesh: the mesh is the same either way)
+            foreach (var o in p.openings) if (Blocks(o)) want += "|b" + o.id;
             BuildingColliders settings;
             if (holder == null)
             {
@@ -146,6 +151,15 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < p.walls.Count; i++) Walls(holder, PlanGeometry.Spec(p, i));
             for (int i = 0; i < p.floors.Count; i++) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
             foreach (var rl in p.railings) Railing(holder, PlanGeometry.Railing(p, rl, out var turn, out var at), turn, at);
+            // a Static door with Block Passage: a box over its shut leaf (M4.5; off by default, as before)
+            foreach (var o in p.openings)
+            {
+                if (!Blocks(o)) continue;
+                var s = PlanGeometry.OpeningModel(p, o, out var oat, out var oturn);
+                if (s == null) continue;
+                float y0 = s.y0 + s.threshold;
+                Box(holder, oat + oturn * new Vector3(0f, (y0 + s.y1) * 0.5f, s.z), oturn, new Vector3(s.x1 - s.x0, s.y1 - y0, Mathf.Max(0.02f, s.leaf)));
+            }
 
             bool solid = p.roofs.Count > 0 || p.stairs.Count > 0;
             if (solid)

@@ -56,6 +56,9 @@ namespace BasicBuilder.EditorTools
                     mf.sharedMesh = Copy(mf.sharedMesh);
                     var holder = d.transform.Find(PlanColliders.HolderName);
                     if (holder != null) foreach (var mc in holder.GetComponentsInChildren<MeshCollider>(true)) mc.sharedMesh = Copy(mc.sharedMesh);
+                    // the Interactive doors' leaves (M4.5): their shared meshes kept with the scene
+                    var doors = d.transform.Find(PlanDoors.Holder);
+                    if (doors != null) foreach (var lf in doors.GetComponentsInChildren<MeshFilter>(true)) lf.sharedMesh = Copy(lf.sharedMesh);
                     n++;
                 }
             return n;

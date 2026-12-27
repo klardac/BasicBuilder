@@ -15,6 +15,8 @@ namespace BasicBuilder
         // the leaves (pivots on their hinges) and the way each turns to open: +1 or -1 about the door's up
         [SerializeField, HideInInspector] internal Transform[] leaves = new Transform[0];
         [SerializeField, HideInInspector] internal float[] directions = new float[0];
+        // each leaf's turn when shut (empty: none, as 2.43's leaves under their model), so a leaf may be the door itself
+        [SerializeField, HideInInspector] internal Quaternion[] shut = new Quaternion[0];
 
         [Tooltip("How far the leaves turn when open (°). Set on the door model.")]
         public float openAngle = 90f;
@@ -24,6 +26,12 @@ namespace BasicBuilder
 
         [Tooltip("Open when Play mode starts.")]
         public bool startOpen;
+
+        [Tooltip("Close by itself a while after it was opened.")]
+        public bool autoClose;
+
+        [Min(0f), Tooltip("How long it stays open before it closes by itself (s).")]
+        public float autoCloseDelay = 3f;
 
         [Tooltip("Open by itself while someone is near, close when they leave.")]
         public bool openWhenNear;
@@ -45,7 +53,10 @@ namespace BasicBuilder
         public OcclusionPortal portal;
 
         bool open;
-        float nextCheck;
+        float nextCheck, closeAt;
+
+        /// <summary>How far it is open now (°).</summary>
+        public float Angle => angle;
 
         /// <summary>Whether the door is open or opening.</summary>
         public bool IsOpen => open;
@@ -54,8 +65,15 @@ namespace BasicBuilder
         public void Close() => SetOpen(false);
         public void Toggle() => SetOpen(!open);
 
-        public void SetOpen(bool value)
+        public void SetOpen(bool value) => SetOpen(value, false);
+
+        /// <summary>Opens or shuts it; <paramref name="instant"/>: at once, else turning (it may turn back half way).</summary>
+        public void SetOpen(bool value, bool instant)
         {
+            if (instant) { angle = value ? openAngle : 0f; Pose(); }
+            if (value) closeAt = now + autoCloseDelay;
+            // only a door that is moving, waiting to close or watching for people runs each frame (M4.5)
+            enabled = openWhenNear || !instant || value && autoClose;
             if (open == value) return;
             open = value;
             (open ? opened : closed)?.Invoke();
@@ -66,19 +84,35 @@ namespace BasicBuilder
         {
             open |= startOpen;
             angle = open ? openAngle : 0f;
+            now = Time.time;
+            if (open) closeAt = now + autoCloseDelay;
             Pose();
+            enabled = openWhenNear || open && autoClose;
         }
 
-        void Update()
+        void Update() => Step(Time.deltaTime, Time.time);
+
+        // the clock it goes by (Play mode's, or a test's)
+        float now;
+
+        /// <summary>One frame: <paramref name="dt"/> seconds on, at <paramref name="time"/>.</summary>
+        internal void Step(float dt, float time)
         {
-            if (openWhenNear && Time.time >= nextCheck)
+            now = time;
+            if (openWhenNear && time >= nextCheck)
             {
-                nextCheck = Time.time + 0.15f;
+                nextCheck = time + 0.15f;
                 SetOpen(SomeoneNear());
             }
+            if (open && autoClose && !openWhenNear && time >= closeAt) SetOpen(false);
             float target = open ? openAngle : 0f;
-            if (Mathf.Approximately(angle, target)) return;
-            angle = Mathf.MoveTowards(angle, target, speed * Time.deltaTime);
+            if (Mathf.Approximately(angle, target))
+            {
+                // still: no more frames until it is told to move again
+                if (!openWhenNear && !(open && autoClose)) enabled = false;
+                return;
+            }
+            angle = Mathf.MoveTowards(angle, target, speed * dt);
             Pose();
         }
 
@@ -91,7 +125,7 @@ namespace BasicBuilder
         void PoseLeaves()
         {
             for (int i = 0; i < leaves.Length; i++)
-                if (leaves[i] != null) leaves[i].localRotation = Quaternion.Euler(0f, (i < directions.Length ? directions[i] : 1f) * angle, 0f);
+                if (leaves[i] != null) leaves[i].localRotation = (i < shut.Length ? shut[i] : Quaternion.identity) * Quaternion.Euler(0f, (i < directions.Length ? directions[i] : 1f) * angle, 0f);
         }
 
         /// <summary>The middle of the doorway: the closed leaves' middle, wherever they are turned.</summary>
@@ -105,7 +139,7 @@ namespace BasicBuilder
                 {
                     var mf = l != null ? l.GetComponent<MeshFilter>() : null;
                     if (mf == null || mf.sharedMesh == null) continue;
-                    c += l.parent.TransformPoint(l.localPosition + mf.sharedMesh.bounds.center);
+                    c += l.parent.TransformPoint(l.localPosition + (n < shut.Length ? shut[n] : Quaternion.identity) * mf.sharedMesh.bounds.center);
                     n++;
                 }
                 return n > 0 ? c / n : transform.position + transform.up;

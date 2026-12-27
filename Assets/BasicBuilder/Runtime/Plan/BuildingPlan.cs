@@ -314,6 +314,13 @@ namespace BasicBuilder
         public GameObject prefab;
     }
 
+    /// <summary>How a generated door's leaves are made: in the building's mesh, or as objects that open.</summary>
+    public enum DoorMode
+    {
+        Static = 0,
+        Interactive = 1,
+    }
+
     /// <summary>What fills an opening's hole.</summary>
     public enum OpeningFill
     {
@@ -337,13 +344,26 @@ namespace BasicBuilder
         public DoorLeaves leaves;
         public bool handle, shutters, flowerBox;
         public Material frameMaterial, glassMaterial, leafMaterial, handleMaterial, shutterMaterial;
+        /// <summary>
+        /// A door's leaves (M4.5): Static, part of the building's mesh (no object; <see cref="blockPassage"/>: a collider
+        /// over the shut leaf), or Interactive, each leaf an object of its own that a <see cref="BuilderDoor"/> turns on its
+        /// hinge in Play mode. Saved before M4.5: Static.
+        /// </summary>
+        public DoorMode doorMode;
+        public bool blockPassage;
+        /// <summary>Interactive: the leaves swing out to the side the opening faces (else in, to its back).</summary>
+        public bool swingsOut;
+        /// <summary>Interactive: how far they turn (°; 0: 90) and in how long (s; 0: 0.6).</summary>
+        public float openAngle, openDuration;
+        public bool startOpen, autoClose;
+        [Min(0f)] public float autoCloseDelay;
 
         /// <summary>2.43's defaults for a new window or door.</summary>
         public static PlanOpeningModel For(OpeningKind kind) => new PlanOpeningModel
         {
             style = kind == OpeningKind.Door ? OpeningModelStyle.Door : OpeningModelStyle.Window,
             frameWidth = 0.06f, frameDepth = 0.07f, barWidth = 0.035f, glassThickness = 0.008f, leafThickness = 0.045f,
-            columns = 2, rows = 1, leafPanels = 2, leafDesign = LeafDesign.Plain,
+            columns = 2, rows = 1, leafPanels = 2, leafDesign = LeafDesign.Plain, autoCloseDelay = 3f,
         };
     }
 }
