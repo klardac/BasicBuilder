@@ -490,6 +490,48 @@ namespace BasicBuilder
             return true;
         }
 
+        /// <summary>
+        /// The stairs from other levels that go up to <paramref name="level"/>: by its id, or (with none set) as the next one
+        /// up. Deleting the level asks what becomes of them (M4.4a).
+        /// </summary>
+        public static List<PlanStairs> StairsUpTo(BuildingPlan p, PartId level)
+        {
+            var l = new List<PlanStairs>();
+            foreach (var st in p.stairs)
+                if (st.level != level && (st.toLevel == level || st.toLevel.IsNone && LevelAbove(p, st.level) == level)) l.Add(st);
+            return l;
+        }
+
+        /// <summary>
+        /// Deletes a level and everything on it (walls and their openings, rooms, floors, roofs, stairs, railings). Stairs
+        /// from other levels that go up to it are tied to the level next above their own when <paramref name="relink"/>, else
+        /// deleted with their railings: never moved to another level unasked. False (nothing changed) for the only level.
+        /// </summary>
+        public static bool RemoveLevel(BuildingPlan p, PartId level, bool relink)
+        {
+            if (p.levels.Count < 2 || !p.levels.Exists(l => l.id == level)) return false;
+            var arriving = StairsUpTo(p, level);
+            foreach (var w in p.walls.FindAll(w => w.level == level)) RemoveWall(p, w.id);
+            p.rooms.RemoveAll(r => r.level == level);
+            p.floors.RemoveAll(f => f.level == level);
+            p.roofs.RemoveAll(r => r.level == level || r.source == OutlineSource.FollowWall && Wall(p, r.follow) == null
+                                  || r.source == OutlineSource.FollowRoom && !p.rooms.Exists(x => x.id == r.follow));
+            p.floors.RemoveAll(f => f.source == OutlineSource.FollowWall && Wall(p, f.follow) == null || f.source == OutlineSource.FollowRoom && !p.rooms.Exists(x => x.id == f.follow));
+            foreach (var st in p.stairs.FindAll(s => s.level == level)) RemoveStairs(p, st.id);
+            p.railings.RemoveAll(r => r.level == level);
+            p.levels.RemoveAll(l => l.id == level);
+            foreach (var st in arriving)
+            {
+                if (relink) st.toLevel = LevelAbove(p, st.level);
+                else RemoveStairs(p, st.id);
+            }
+            // their numbers in height order again
+            var order = new List<PlanLevel>(p.levels);
+            order.Sort((a, b) => a.elevation.CompareTo(b.elevation));
+            for (int i = 0; i < p.levels.Count; i++) { var l = p.levels[i]; l.index = order.FindIndex(o => o.id == l.id); p.levels[i] = l; }
+            return true;
+        }
+
         /// <summary>Deletes a wall and the openings on it (named in <paramref name="removed"/>).</summary>
         public static bool RemoveWall(BuildingPlan p, PartId id, List<PartId> removed = null)
         {

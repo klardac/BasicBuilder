@@ -387,6 +387,96 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void DeletingTheLevelStairsGoUpTo_AsksAndNeverRelinksUnasked()
+        {
+            var d = House(made, 680f, 8f, 7f, 3);
+            var l = d.Plan.levels.Select(x => x.id).ToList();
+            var up = Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f);
+            var on = Stairs(d, 1, new Vector2(7.2f, 3.1f), 270f);
+            Assert.AreEqual(1, BuildingPlanOps.StairsUpTo(d.Plan, l[1]).Count);
+            // tie them to the next level up
+            Undo.IncrementCurrentGroup();
+            Assert.IsNull(DirectEdit.DeleteLevel(d, l[1], relink: true));
+            Assert.AreEqual(2, d.Plan.levels.Count);
+            Assert.AreEqual(l[2], BuildingPlanOps.Stairs(d.Plan, up).toLevel, "tied to the level above, as asked");
+            Assert.AreEqual(6f, PlanGeometry.StairsRise(d.Plan, BuildingPlanOps.Stairs(d.Plan, up)), 1e-4f);
+            Assert.IsNull(BuildingPlanOps.Stairs(d.Plan, on), "the stairs on it go with it");
+            Assert.IsFalse(d.Plan.walls.Exists(w => w.level == l[1]) || d.Plan.floors.Exists(f => f.level == l[1]) || d.Plan.railings.Exists(r => r.level == l[1]));
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+            Undo.PerformUndo();
+            Assert.AreEqual(3, d.Plan.levels.Count, "one undo brings it all back");
+            Assert.AreEqual(l[1], BuildingPlanOps.Stairs(d.Plan, up).toLevel);
+            Assert.IsNotNull(BuildingPlanOps.Stairs(d.Plan, on));
+            // or delete them with it
+            Assert.IsNull(DirectEdit.DeleteLevel(d, l[1], relink: false));
+            Assert.IsNull(BuildingPlanOps.Stairs(d.Plan, up));
+            Assert.IsFalse(d.Plan.railings.Exists(r => r.stairs == up), "their railing too");
+            // the last level stays
+            Assert.IsNull(DirectEdit.DeleteLevel(d, l[2], relink: false));
+            Assert.IsNotNull(DirectEdit.DeleteLevel(d, l[0], relink: false));
+            Assert.AreEqual(1, d.Plan.levels.Count);
+        }
+
+        [Test]
+        public void ALevelsHeight_MovesEverythingAbove_InOneUndoStep()
+        {
+            var d = House(made, 720f, 8f, 7f, 2);
+            var upper = d.Plan.levels[1].id;
+            var floor = d.Plan.floors.FindIndex(f => f.level == upper);
+            var wall = d.Plan.walls.First(w => w.level == upper).id;
+            Assert.IsTrue(PlanEdits.Edit(d, "Roof", q => !BuildingPlanOps.AddRoofOn(q, wall).IsNone));
+            var id = Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f);
+            var lamp = new GameObject("Lamp on the upper floor");
+            made.Add(lamp);
+            lamp.transform.position = d.transform.TransformPoint(new Vector3(6f, 3f, 5f));
+            Assume.That(Anchors.Attach(lamp, d, d.Plan.floors[floor].id, false), Is.Not.Null);
+            float floorTop = PlanGeometry.Floor(d.Plan, floor).top, lampY = lamp.transform.position.y;
+            float roofBase = PlanGeometry.Roof(d.Plan, 0, out var bottom) != null ? bottom : 0f;
+            float upperHeight = d.Plan.levels[1].height;
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanEdits.Edit(d, "Height", q => BuildingPlanOps.SetLevelHeight(q, q.levels[0].id, 3.5f)));
+            Assert.AreEqual(floorTop + 0.5f, PlanGeometry.Floor(d.Plan, floor).top, 1e-4f, "the floor above");
+            PlanGeometry.Roof(d.Plan, 0, out var moved);
+            Assert.AreEqual(roofBase + 0.5f, moved, 1e-4f, "the roof");
+            Assert.AreEqual(3.5f, PlanGeometry.StairsRise(d.Plan, BuildingPlanOps.Stairs(d.Plan, id)), 1e-4f, "the stairs");
+            Assert.AreEqual(lampY + 0.5f, lamp.transform.position.y, 1e-3f, "what is anchored up there");
+            Assert.AreEqual(upperHeight, d.Plan.levels[1].height, 1e-5f, "the level above keeps its own height");
+            Undo.PerformUndo();
+            Assert.AreEqual(3f, d.Plan.levels[1].elevation, 1e-4f, "one undo");
+            Assert.AreEqual(3f, d.Plan.levels[0].height, 1e-4f);
+            Assert.AreEqual(lampY, lamp.transform.position.y, 1e-3f);
+        }
+
+        [Test]
+        public void StairsUnderTheBedroomNextDoor_CutItsFloor_8x7()
+        {
+            // the first stairwell fault reported: in an 8 x 7 house the stairs ran under the next room's floor upstairs
+            var d = House(made, 760f, 8f, 7f, 2);
+            var up = d.Plan.levels[1].id;
+            Assert.IsTrue(PlanEdits.Edit(d, "Bedrooms", q =>
+            {
+                q.floors.RemoveAll(f => f.level == up);
+                var outer = q.walls.First(w => w.level == up);
+                var part = BuildingPlanOps.AddWall(q, up, new[] { new Vector2(4f, 0f), new Vector2(4f, 7f) }, false, 0.12f);
+                var pe = BuildingPlanOps.Wall(q, part).corners[0].edge;
+                RoomSide O(int i) => new RoomSide { wall = outer.id, edge = outer.corners[i].edge, left = true };
+                var west = BuildingPlanOps.AddRoom(q, up, new[] { O(0), new RoomSide { wall = part, edge = pe, left = true }, O(2), O(3) }, "Bedroom 1");
+                var east = BuildingPlanOps.AddRoom(q, up, new[] { O(0), O(1), O(2), new RoomSide { wall = part, edge = pe, left = false } }, "Bedroom 2");
+                return !BuildingPlanOps.AddFloorIn(q, west).IsNone && !BuildingPlanOps.AddFloorIn(q, east).IsNone;
+            }));
+            // up along the east side, under bedroom 2
+            var id = Stairs(d, 0, new Vector2(6f, 0.8f), 0f);
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            var east2 = d.Plan.floors.FindIndex(f => f.level == up && f.follow == d.Plan.rooms.First(r => r.name == "Bedroom 2").id);
+            var west2 = d.Plan.floors.FindIndex(f => f.level == up && f.follow == d.Plan.rooms.First(r => r.name == "Bedroom 1").id);
+            Assert.AreEqual(1, PlanGeometry.Floor(d.Plan, east2).wells.Count, "bedroom 2's floor is cut");
+            Assert.AreEqual(0, PlanGeometry.Floor(d.Plan, west2).wells.Count, "bedroom 1's is not");
+            Walk(d, id, "8x7 bedrooms");
+        }
+
+        [Test]
         public void OldFloors_CutStairwells()
         {
             var f = JsonUtility.FromJson<PlanFloor>("{}");

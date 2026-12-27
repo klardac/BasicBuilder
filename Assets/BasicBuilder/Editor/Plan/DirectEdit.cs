@@ -852,6 +852,32 @@ namespace BasicBuilder.EditorTools
             return id;
         }
 
+        /// <summary>
+        /// Deletes a level and everything on it, one Undo step (M4.4a). Stairs from other levels that go up to it are not tied
+        /// to another level unasked: <paramref name="relink"/> null asks (tie them to the next level up, delete them, or
+        /// cancel). Null when deleted, else why not.
+        /// </summary>
+        internal static string DeleteLevel(BuildingData d, PartId level, bool? relink = null)
+        {
+            var p = d.Plan;
+            if (p.levels.Count < 2) return "A building keeps at least one level.";
+            int n = p.levels.FindIndex(l => l.id == level);
+            if (n < 0) return "That level is gone.";
+            var arriving = BuildingPlanOps.StairsUpTo(p, level);
+            if (arriving.Count > 0 && relink == null)
+            {
+                int c = EditorUtility.DisplayDialogComplex("Delete Level",
+                    $"{arriving.Count} stairs go up to Level {n + 1}. Tie them to the next level up from their own, or delete them with the level?",
+                    "Tie to Next Level", "Cancel", "Delete Them");
+                if (c == 1) return "Cancelled: nothing was deleted.";
+                relink = c == 0;
+            }
+            if (!PlanEdits.Edit(d, "Delete Level", q => BuildingPlanOps.RemoveLevel(q, level, relink ?? true))) return "That would break the building's plan, so nothing was deleted.";
+            ClearSelection();
+            PlanMeshes.Build(d);
+            return null;
+        }
+
         /// <summary>Railings on the given sides of stairs, that follow them (a side that has one keeps it), one Undo step.</summary>
         internal static bool StairsRailings(BuildingData d, PartId stairs, RailingSide[] sides)
         {

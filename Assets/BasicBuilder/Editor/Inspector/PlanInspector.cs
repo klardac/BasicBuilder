@@ -165,7 +165,7 @@ namespace BasicBuilder.EditorTools
                 f.Length("Height", l.height, (q, v) => BuildingPlanOps.SetLevelHeight(q, id, v), 0.5f, 8f, "Floor to floor: the levels above move with it (and stairs up to them).");
                 f.Length("Slab", l.slab, (q, v) => Set(q, i, (ref PlanLevel x) => x.slab = v), 0f, 1f, "The floor's thickness under this level (walls with Height From Level stop under the next one's).");
             }
-            Buttons(("Select Building", true, () => SelectBuilding(d)));
+            Buttons(("Delete Level", f.plan.levels.Count > 1, () => DirectEdit.DeleteLevel(d, id)), ("Select Building", true, () => SelectBuilding(d)));
         }
 
         internal delegate void Mod<T>(ref T x);
