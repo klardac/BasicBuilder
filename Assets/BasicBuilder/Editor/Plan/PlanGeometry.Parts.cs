@@ -21,7 +21,7 @@ namespace BasicBuilder.EditorTools
             modules = new List<StairModule>(st.modules),
             width = Mathf.Max(0.3f, st.width),
             going = Mathf.Max(0.1f, st.going),
-            rise = st.autoRise ? Mathf.Max(0.05f, LevelOf(p, st.level).height - st.baseOffset) : Mathf.Max(0.05f, st.rise), // up to the next level's floor, as 2.43's
+            rise = StairsRise(p, st),
             autoSteps = st.autoSteps,
             targetRiser = Mathf.Max(0.05f, st.targetRiser),
             style = st.style,
@@ -30,6 +30,27 @@ namespace BasicBuilder.EditorTools
             nosingThickness = Mathf.Max(0.005f, st.nosingThickness),
             uTurnGap = Mathf.Max(0f, st.uTurnGap),
         };
+
+        /// <summary>
+        /// The level stairs arrive at: theirs (<see cref="PlanStairs.toLevel"/>) while it is above their own, else the next one
+        /// up; none for stairs on the top level.
+        /// </summary>
+        public static PartId StairsTarget(BuildingPlan p, PlanStairs st)
+        {
+            var from = LevelOf(p, st.level);
+            foreach (var l in p.levels) if (l.id == st.toLevel && !st.toLevel.IsNone && l.elevation > from.elevation + 1e-4f) return l.id;
+            return BuildingPlanOps.LevelAbove(p, st.level);
+        }
+
+        /// <summary>Their rise: up to the floor of the level they arrive at (following its height), else as typed.</summary>
+        public static float StairsRise(BuildingPlan p, PlanStairs st)
+        {
+            if (!st.autoRise) return Mathf.Max(0.05f, st.rise);
+            var from = LevelOf(p, st.level);
+            var to = StairsTarget(p, st);
+            float top = to.IsNone ? from.elevation + from.height : LevelOf(p, to).elevation;
+            return Mathf.Max(0.05f, top - from.elevation - st.baseOffset);
+        }
 
         public static Vector3 StairsOrigin(BuildingPlan p, PlanStairs st) => new Vector3(st.position.x, LevelOf(p, st.level).elevation + st.baseOffset, st.position.y);
 

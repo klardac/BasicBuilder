@@ -13,7 +13,7 @@ namespace BasicBuilder.EditorTools
     [EditorTool("Draw Walls, Floors and Railings")]
     internal sealed class DrawTool : EditorTool
     {
-        internal enum Mode { Walls = 0, Floor = 1, Railing = 2, Room = 3, House = 4 }
+        internal enum Mode { Walls = 0, Floor = 1, Railing = 2, Room = 3, House = 4, Stairs = 5 }
 
         const string ModePref = "BasicBuilder.Draw.Mode";
         const string ThicknessPref = "BasicBuilder.Draw.Thickness";
@@ -69,7 +69,12 @@ namespace BasicBuilder.EditorTools
         static int HouseTheme { get => EditorPrefs.GetInt("BasicBuilder.House.Theme", 0); set => EditorPrefs.SetInt("BasicBuilder.House.Theme", value); }
 
         /// <summary>A rectangle by two corners: a room.</summary>
-        static bool TwoCorners => CurrentMode == Mode.Room;
+        static bool TwoCorners => CurrentMode == Mode.Room || CurrentMode == Mode.Stairs;
+
+        static StairPreset StairsKind { get => (StairPreset)EditorPrefs.GetInt("BasicBuilder.Draw.Stairs", 0); set => EditorPrefs.SetInt("BasicBuilder.Draw.Stairs", (int)value); }
+
+        // two points of stairs: their foot and the way up, apart
+        static bool Fits(Vector3 a, Vector3 b) => CurrentMode == Mode.Stairs ? (b - a).sqrMagnitude > 0.09f : RoomFits(a, b);
 
         // where the drawing goes (a 2.x level, a 3.0 building, a new building), worked out each pass; and where it was started
         static DrawTarget target, started;
@@ -89,6 +94,7 @@ namespace BasicBuilder.EditorTools
             Mode.Floor => (Capability.DrawFloor, "Floors"),
             Mode.Railing => (Capability.DrawRailing, "Railings"),
             Mode.Room => (Capability.CreateRoom, "Rooms"),
+            Mode.Stairs => (Capability.AddStairs, "Stairs"),
             Mode.House => (Capability.CreateHouse, "Houses"),
             _ => (Capability.DrawWall, "Walls"),
         };
@@ -173,7 +179,7 @@ namespace BasicBuilder.EditorTools
                 {
                     // a room: two opposite corners
                     if (points.Count == 0) points.Add(hover);
-                    else if (RoomFits(points[0], hover)) { points.Add(hover); Finish(true); }
+                    else if (Fits(points[0], hover)) { points.Add(hover); Finish(true); }
                 }
                 else if (closesLoop) Finish(true);
                 else if (doubleClick) Finish(CurrentMode == Mode.Floor);
@@ -252,7 +258,7 @@ namespace BasicBuilder.EditorTools
             var col = CurrentMode == Mode.Walls || TwoCorners ? new Color(1f, 0.6f, 0.15f, 1f) : CurrentMode == Mode.Railing ? new Color(0.85f, 0.55f, 1f, 1f) : new Color(0.3f, 0.75f, 1f, 1f);
             var line = new List<Vector3>(points);
             if (hoverValid) line.Add(hover);
-            if (TwoCorners && line.Count == 2) line = Rectangle(line[0], line[1]);
+            if (CurrentMode == Mode.Room && line.Count == 2) line = Rectangle(line[0], line[1]);
             if (CurrentMode == Mode.House && line.Count == 2 && points.Count == 1) line = Square(line[0], line[1]);
             if ((CurrentMode == Mode.Floor || CurrentMode == Mode.House) && line.Count >= 3) line.Add(line[0]);
             Handles.color = col;
@@ -283,7 +289,7 @@ namespace BasicBuilder.EditorTools
                 {
                     float len = (hover - points[points.Count - 1]).magnitude;
                     string text = typed.Length > 0 ? $"{typed}_ m  (Enter)" : Units.Length(len);
-                    if (TwoCorners)
+                    if (CurrentMode == Mode.Room)
                     {
                         var parent = target.frame;
                         var d = parent != null ? parent.InverseTransformVector(hover - points[0]) : hover - points[0];
@@ -300,7 +306,12 @@ namespace BasicBuilder.EditorTools
             panel = new Rect(10, view.position.height - 32 - panelHeight, 320, panelHeight);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
-            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room", "House" });
+            CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room", "House", "Stairs" });
+            if (CurrentMode == Mode.Stairs)
+            {
+                StairsKind = (StairPreset)EditorGUILayout.EnumPopup(new GUIContent("Kind", "Straight, or two flights turning on a landing."), StairsKind);
+                GUILayout.Label("Click their foot, then the way up: stairs up to the next level (they follow its height), with a railing on their right. Plan 3.0 buildings.", EditorStyles.wordWrappedMiniLabel);
+            }
             if (CurrentMode == Mode.House)
             {
                 HouseFloors = EditorGUILayout.IntSlider(new GUIContent("Storeys", "With more than one, stairs go up from the hall."), HouseFloors, 1, 3);
@@ -496,6 +507,7 @@ namespace BasicBuilder.EditorTools
                 Mode.Walls => PlanDraw.Wall(target, pts, closed, Thickness, Style, SurfaceMaterial, FloorUnderRoom),
                 Mode.Room => PlanDraw.Room(target, pts[0], pts[1], Thickness, Style, SurfaceMaterial, RoofOnRoom),
                 Mode.Floor => PlanDraw.Floor(target, pts, SurfaceMaterial),
+                Mode.Stairs => PlanDraw.Stairs(target, pts[0], pts[1], StairsKind),
                 _ => PartId.None,
             };
             if (made.IsNone) BuilderToolRouter.Refuse(PlanDraw.Refusal ?? "That would break the building's plan, so nothing was made.");
@@ -507,6 +519,14 @@ namespace BasicBuilder.EditorTools
         /// <summary>Finishes what is drawn, as Enter does (closed: a loop, or a room's two corners).</summary>
         internal void Finish(bool closed)
         {
+            if (CurrentMode == Mode.Stairs)
+            {
+                if (points.Count < 2 || !Fits(points[0], points[1])) return;
+                if (!target.IsPlan) { points.Clear(); BuilderToolRouter.Refuse("Stairs are drawn on Plan 3.0 buildings; for 2.x ones use the Stairs button."); return; }
+                if (!Check()) return;
+                FinishPlan(false);
+                return;
+            }
             if (TwoCorners)
             {
                 if (points.Count < 2 || !RoomFits(points[0], points[1])) return;

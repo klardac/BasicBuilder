@@ -105,6 +105,8 @@ namespace BasicBuilder
     {
         public PartId id;
         public PartId level;
+        /// <summary>The level they go up to (M4.1); none or gone: the next one up. Their rise follows its height.</summary>
+        public PartId toLevel;
         public Vector2 position;
         public float rotation;
         public float baseOffset;
@@ -210,6 +212,11 @@ namespace BasicBuilder
         [Min(0.01f)] public float thickness = 0.2f;
         public float topOffset;
         public Material topMaterial, bottomMaterial, edgeMaterial;
+        /// <summary>Stairs that come up through this floor cut a stairwell into it, made from the plan, never stored (M4.2, as 2.43's).</summary>
+        public bool stairwells = true;
+        /// <summary>The headroom a stairwell keeps over the treads (m), and its margin on the sides the stairs do not arrive at.</summary>
+        [Min(1.5f)] public float headroom = 2.1f;
+        [Min(0f)] public float stairwellMargin = 0.05f;
     }
 
     /// <summary>A hole through a floor (a stairwell, a shaft), with an id of its own and its corners.</summary>

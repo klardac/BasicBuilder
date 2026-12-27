@@ -188,6 +188,26 @@ namespace BasicBuilder.EditorTools
         /// there is selected instead of a second), else a 6 x 4 m roof of its own round <paramref name="centre"/>. Edited after
         /// with its corners and edges in the Scene view and in the inspector.
         /// </summary>
+        /// <summary>
+        /// Stairs drawn by two points (M4.1): their foot's middle at <paramref name="foot"/>, going up towards
+        /// <paramref name="towards"/>, up to the next level (they follow its height), with a railing on their right. One Undo step.
+        /// </summary>
+        public static PartId Stairs(DrawTarget t, Vector3 foot, Vector3 towards, StairPreset preset)
+        {
+            return Write(t, "Draw Stairs", foot, (q, b, level) =>
+            {
+                var ab = Plan(b, new[] { foot, towards });
+                var dir = ab[1] - ab[0];
+                if (dir.sqrMagnitude < 1e-6f) { Refusal = "Click where the stairs go up to, away from their foot."; return PartId.None; }
+                float rotation = Mathf.Atan2(dir.x, dir.y) * Mathf.Rad2Deg;
+                var id = BuildingPlanOps.AddStairs(q, level, ab[0], rotation);
+                if (id.IsNone) return id;
+                var st = BuildingPlanOps.Stairs(q, id);
+                st.modules = StairOps.Modules(preset);
+                return BuildingPlanOps.AddRailing(q, level, null, false, id).IsNone ? PartId.None : id;
+            });
+        }
+
         public static PartId Roof(DrawTarget t, Vector3 centre)
         {
             var d = t.data;

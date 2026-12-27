@@ -162,7 +162,7 @@ namespace BasicBuilder.EditorTools
             if (Fold("Shape"))
             {
                 f.Length("Elevation", l.elevation, (q, v) => Set(q, i, (ref PlanLevel x) => x.elevation = v), -10f, 30f, "Its floor's height above the building's base.");
-                f.Length("Height", l.height, (q, v) => Set(q, i, (ref PlanLevel x) => x.height = v), 0.5f, 8f, "Floor to floor.");
+                f.Length("Height", l.height, (q, v) => BuildingPlanOps.SetLevelHeight(q, id, v), 0.5f, 8f, "Floor to floor: the levels above move with it (and stairs up to them).");
                 f.Length("Slab", l.slab, (q, v) => Set(q, i, (ref PlanLevel x) => x.slab = v), 0f, 1f, "The floor's thickness under this level (walls with Height From Level stop under the next one's).");
             }
             Buttons(("Select Building", true, () => SelectBuilding(d)));

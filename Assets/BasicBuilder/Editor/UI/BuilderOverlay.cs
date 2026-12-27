@@ -272,6 +272,20 @@ namespace BasicBuilder.EditorTools
         /// <summary>The kinds of stairs, as menu items (under a path).</summary>
         internal static void Items(GenericMenu menu, string path)
         {
+            if (DrawTarget.Current().IsPlan)
+            {
+                // a 3.0 building (or a new one): drawn by their foot and the way up
+                foreach (StairPreset p in System.Enum.GetValues(typeof(StairPreset)))
+                {
+                    var pp = p;
+                    menu.AddItem(new GUIContent(path + "Draw " + ObjectNames.NicifyVariableName(p.ToString())), false, () =>
+                    {
+                        EditorPrefs.SetInt("BasicBuilder.Draw.Stairs", (int)pp);
+                        DrawTool.Activate(DrawTool.Mode.Stairs);
+                    });
+                }
+                return;
+            }
             foreach (StairPreset p in System.Enum.GetValues(typeof(StairPreset)))
             {
                 var pp = p;

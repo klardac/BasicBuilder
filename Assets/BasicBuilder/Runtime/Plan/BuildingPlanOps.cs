@@ -181,6 +181,22 @@ namespace BasicBuilder
             return l.id;
         }
 
+        /// <summary>
+        /// A level's height (floor to floor): the levels above move up or down with it, so what stands on them (and stairs
+        /// up to them) follows (M4.1).
+        /// </summary>
+        public static bool SetLevelHeight(BuildingPlan p, PartId level, float height)
+        {
+            int i = p.levels.FindIndex(l => l.id == level);
+            if (i < 0 || !(height >= 0.5f)) return false;
+            var l = p.levels[i];
+            float by = height - l.height, from = l.elevation;
+            l.height = height; p.levels[i] = l;
+            for (int k = 0; k < p.levels.Count; k++)
+                if (p.levels[k].elevation > from + 1e-4f) { var o = p.levels[k]; o.elevation += by; p.levels[k] = o; }
+            return true;
+        }
+
         public static PartId AddWall(BuildingPlan p, PartId level, IList<Vector2> points, bool closed, float thickness = 0.2f)
         {
             if (points == null || points.Count < (closed ? 3 : 2) || p.levels.FindIndex(l => l.id == level) < 0) return PartId.None;
@@ -420,12 +436,23 @@ namespace BasicBuilder
         public static PartId AddStairs(BuildingPlan p, PartId level, Vector2 position, float rotation = 0f)
         {
             if (!p.levels.Exists(l => l.id == level)) return PartId.None;
-            var st = new PlanStairs { id = PartId.New(), level = level, position = position, rotation = rotation };
+            var st = new PlanStairs { id = PartId.New(), level = level, toLevel = LevelAbove(p, level), position = position, rotation = rotation };
             p.stairs.Add(st);
             return st.id;
         }
 
         public static PlanStairs Stairs(BuildingPlan p, PartId id) => p.stairs.Find(s => s.id == id);
+
+        /// <summary>The lowest level above <paramref name="level"/>; none when it is the top one.</summary>
+        public static PartId LevelAbove(BuildingPlan p, PartId level)
+        {
+            int i = p.levels.FindIndex(l => l.id == level);
+            if (i < 0) return PartId.None;
+            float e = p.levels[i].elevation;
+            var best = PartId.None; float at = float.MaxValue;
+            foreach (var l in p.levels) if (l.elevation > e + 1e-4f && l.elevation < at) { at = l.elevation; best = l.id; }
+            return best;
+        }
 
         /// <summary>Removes stairs and the railings that follow them (their ids in <paramref name="removed"/>): a railing never stays on stairs that are gone.</summary>
         public static bool RemoveStairs(BuildingPlan p, PartId id, List<PartId> removed = null)
