@@ -45,9 +45,12 @@ namespace BasicBuilder.EditorTools
             h = default;
             if (d == null || !d.Usable) return false;
             if (!PlanPicking.Raycast(d, ray, out _, out var kind, out int index, out var local, out int slot) || slot < 0) return false;
-            h = new PaintHit { data = d, kind = kind, index = index, slot = slot, edge = -1 };
+            // M7.2: an array's copy paints its source (the copies follow it)
+            int source = PlanArrays.SourceIndex(d, kind, index);
+            if (source < 0) return false;
+            h = new PaintHit { data = d, kind = kind, index = source, slot = slot, edge = -1 };
             if (kind != PartKind.Wall) return true;
-            var p = d.Plan;
+            var p = PlanArrays.Resolved(d);
             var w = p.walls[index];
             var t = PlanPicking.Classify(p, index, local);
             int e = t.edge >= 0 ? t.edge : 0;
@@ -75,7 +78,8 @@ namespace BasicBuilder.EditorTools
             if (!MaterialDrop.Raycast(mf, ray, out int submesh, out _, out _)) return false;
             var shown = mr.sharedMaterials;
             if (submesh < 0 || submesh >= shown.Length) return false;
-            int index = d.Plan.openings.FindIndex(o => o.id == part.opening);
+            var id = PlanArrays.CopyOf(d, part.opening, out var copy) ? copy.source : part.opening;
+            int index = d.Plan.openings.FindIndex(o => o.id == id);
             if (index < 0) return false;
             var mats = PlanGeometry.OpeningModelMaterials(d.Plan, d.Plan.openings[index]);
             foreach (int slot in new[] { OpeningModelMesher.LeafSlot, OpeningModelMesher.GlassSlot, OpeningModelMesher.HandleSlot, OpeningModelMesher.FrameSlot })

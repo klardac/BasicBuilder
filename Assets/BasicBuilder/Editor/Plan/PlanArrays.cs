@@ -1,0 +1,197 @@
+using System.Collections.Generic;
+using System.Runtime.CompilerServices;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>One copy an array makes: its array, its source and where in the array it is.</summary>
+    internal readonly struct ArrayCopy
+    {
+        public readonly PartId array, source;
+        public readonly int x, y;
+        public ArrayCopy(PartId array, PartId source, int x, int y) { this.array = array; this.source = source; this.x = x; this.y = y; }
+    }
+
+    /// <summary>
+    /// M7.2: what a building's arrays make. Its plan with every copy added after the parts of its kind (so a part of the plan
+    /// keeps its index), made again only when the plan changes: the meshes, colliders, doors and picking are made from it,
+    /// the plan itself never holds a copy. A copy's ids are <see cref="PartId.Derive"/>(array, the source's id, x, y).
+    /// </summary>
+    internal static class PlanArrays
+    {
+        sealed class Resolution
+        {
+            public BuildingPlan from;
+            public int revision;
+            public BuildingPlan plan;
+            public readonly Dictionary<PartId, ArrayCopy> copies = new Dictionary<PartId, ArrayCopy>();
+        }
+
+        static readonly ConditionalWeakTable<BuildingData, Resolution> resolved = new ConditionalWeakTable<BuildingData, Resolution>();
+        static readonly Dictionary<PartId, ArrayCopy> none = new Dictionary<PartId, ArrayCopy>();
+
+        /// <summary>The copy picked last in the Scene view (shown in its array's inspector).</summary>
+        internal static PartId Picked;
+
+        static bool Has(BuildingPlan p) => p.arrays != null && p.arrays.Count > 0;
+
+        static Resolution Of(BuildingData d)
+        {
+            var p = d.Plan;
+            var r = resolved.GetOrCreateValue(d);
+            if (r.plan != null && r.from == p && r.revision == d.Revision) return r;
+            r.from = p;
+            r.revision = d.Revision;
+            r.copies.Clear();
+            r.plan = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(p));
+            Expand(r.plan, r.copies);
+            return r;
+        }
+
+        /// <summary>The building's plan with its arrays' copies (the plan itself when it has no array).</summary>
+        public static BuildingPlan Resolved(BuildingData d) => d == null || d.Plan == null || !Has(d.Plan) ? d?.Plan : Of(d).plan;
+
+        /// <summary>Every copy of the building's arrays, by its id.</summary>
+        public static IReadOnlyDictionary<PartId, ArrayCopy> Copies(BuildingData d) => d == null || d.Plan == null || !Has(d.Plan) ? none : Of(d).copies;
+
+        public static bool CopyOf(BuildingData d, PartId id, out ArrayCopy c)
+        {
+            c = default;
+            return !id.IsNone && Copies(d).TryGetValue(id, out c);
+        }
+
+        /// <summary>The index in the plan of the part a picked (kind, index) of the resolved plan is, or is a copy of (-1: none).</summary>
+        public static int SourceIndex(BuildingData d, PartKind kind, int index)
+        {
+            var p = d.Plan;
+            if (!Has(p)) return index;
+            int count = kind switch
+            {
+                PartKind.Wall => p.walls.Count, PartKind.Opening => p.openings.Count, PartKind.Stairs => p.stairs.Count,
+                PartKind.Railing => p.railings.Count, PartKind.Column => p.columns.Count, _ => int.MaxValue,
+            };
+            if (index < count) return index;
+            var r = Of(d).plan;
+            PartId id = kind switch
+            {
+                PartKind.Wall => r.walls[index].id, PartKind.Opening => r.openings[index].id, PartKind.Stairs => r.stairs[index].id,
+                PartKind.Railing => r.railings[index].id, PartKind.Column => r.columns[index].id, _ => PartId.None,
+            };
+            if (!CopyOf(d, id, out var c)) return -1;
+            // a copied wall's opening is a copy of the source wall's opening at the same place in its list
+            if (kind == PartKind.Opening)
+            {
+                var o = r.openings[index];
+                var wall = r.walls.Find(w => w.id == o.wall);
+                if (wall == null || !CopyOf(d, wall.id, out var wc)) return -1;
+                for (int i = 0; i < p.openings.Count; i++)
+                    if (p.openings[i].wall == wc.source && PartId.Derive(c.array, p.openings[i].id, c.x, c.y) == id) return i;
+                return -1;
+            }
+            return d.TryFind(c.source, out var part) && part.kind == kind ? part.index : -1;
+        }
+
+        /// <summary>Adds every array's copies to <paramref name="p"/> (a copy of a plan: its lists grow).</summary>
+        public static void Expand(BuildingPlan p, Dictionary<PartId, ArrayCopy> copies)
+        {
+            if (!Has(p)) return;
+            // the sources as they are, before any copy is added
+            var walls = new Dictionary<PartId, PlanWall>();
+            foreach (var w in p.walls) walls[w.id] = w;
+            var openings = new List<PlanOpening>(p.openings);
+            var stairs = new Dictionary<PartId, PlanStairs>();
+            foreach (var s in p.stairs) stairs[s.id] = s;
+            var railings = new List<PlanRailing>(p.railings);
+            var columns = new Dictionary<PartId, PlanColumn>();
+            foreach (var c in p.columns) columns[c.id] = c;
+
+            foreach (var a in p.arrays)
+            {
+                if (a.type == ArrayType.Mirror) continue; // M7.2b
+                var skip = new HashSet<(int, int)>();
+                foreach (var e in a.excluded) skip.Add((e.x, e.y));
+                for (int y = 0; y < Mathf.Max(1, a.type == ArrayType.Grid ? a.countY : 1); y++)
+                    for (int x = 0; x < Mathf.Max(1, a.countX); x++)
+                    {
+                        if (x == 0 && y == 0 || skip.Contains((x, y))) continue;
+                        var off = a.step * x + (a.type == ArrayType.Grid ? a.secondStep * y : Vector3.zero);
+                        var flat = new Vector2(off.x, off.z);
+                        PartId D(PartId id) => id.IsNone ? id : PartId.Derive(a.id, id, x, y);
+                        void Note(PartId id, PartId source) => copies[id] = new ArrayCopy(a.id, source, x, y);
+                        foreach (var s in a.sources)
+                        {
+                            if (columns.TryGetValue(s, out var col))
+                            {
+                                var c = Clone(col);
+                                c.id = D(col.id); c.position += flat; c.baseOffset += off.y;
+                                p.columns.Add(c);
+                                Note(c.id, s);
+                            }
+                            else if (stairs.TryGetValue(s, out var st))
+                            {
+                                var c = Clone(st);
+                                c.id = D(st.id); c.position += flat; c.baseOffset += off.y;
+                                p.stairs.Add(c);
+                                Note(c.id, s);
+                                foreach (var rl in railings)
+                                {
+                                    if (rl.stairs != s) continue;
+                                    var r = Clone(rl);
+                                    r.id = D(rl.id); r.stairs = c.id;
+                                    p.railings.Add(r);
+                                    Note(r.id, rl.id);
+                                }
+                            }
+                            else if (walls.TryGetValue(s, out var wall))
+                            {
+                                // shortcut: a wall copy's bottom stays on its level (step y not used), until walls have a base offset
+                                var c = Clone(wall);
+                                c.id = D(wall.id);
+                                for (int k = 0; k < c.corners.Count; k++)
+                                {
+                                    var q = c.corners[k];
+                                    q.id = D(q.id); q.edge = D(q.edge); q.position += flat;
+                                    c.corners[k] = q;
+                                }
+                                for (int k = 0; k < c.faces.Count; k++) { var f = c.faces[k]; f.edge = D(f.edge); c.faces[k] = f; }
+                                p.walls.Add(c);
+                                Note(c.id, s);
+                                foreach (var o in openings)
+                                {
+                                    if (o.wall != s) continue;
+                                    var oc = o;
+                                    oc.id = D(o.id); oc.wall = c.id; oc.edge = D(o.edge);
+                                    p.openings.Add(oc);
+                                    Note(oc.id, o.id);
+                                }
+                            }
+                            else
+                            {
+                                var rl = railings.Find(r => r.id == s);
+                                if (rl == null || !rl.stairs.IsNone) continue; // a railing on stairs goes with its stairs
+                                var r2 = Clone(rl);
+                                r2.id = D(rl.id); r2.baseOffset += off.y;
+                                for (int k = 0; k < r2.points.Count; k++) r2.points[k] += flat;
+                                p.railings.Add(r2);
+                                Note(r2.id, s);
+                            }
+                        }
+                    }
+            }
+        }
+
+        static T Clone<T>(T part) => JsonUtility.FromJson<T>(JsonUtility.ToJson(part));
+
+        /// <summary>The parts an array can copy (M7.2a).</summary>
+        public static bool Copies(BuildingPlan p, PartId id) =>
+            BuildingPlanOps.Column(p, id) != null || BuildingPlanOps.Stairs(p, id) != null || BuildingPlanOps.Wall(p, id) != null
+            || BuildingPlanOps.Railing(p, id) is PlanRailing r && r.stairs.IsNone;
+
+        /// <summary>The arrays a part is a source of.</summary>
+        public static IEnumerable<PlanArray> Of(BuildingPlan p, PartId source)
+        {
+            if (p.arrays == null) yield break;
+            foreach (var a in p.arrays) if (a.sources.Contains(source)) yield return a;
+        }
+    }
+}

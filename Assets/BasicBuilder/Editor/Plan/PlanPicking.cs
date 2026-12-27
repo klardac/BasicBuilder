@@ -97,6 +97,18 @@ namespace BasicBuilder.EditorTools
                 if (!solid && !hole || t >= distance) continue;
                 distance = t;
                 building = d;
+                // M7.2: an array's copy is picked whole (its array is selected)
+                if (PlanArrays.SourceIndex(d, kind, index) != index)
+                {
+                    var rp = PlanArrays.Resolved(d);
+                    var cid = kind switch
+                    {
+                        PartKind.Wall => rp.walls[index].id, PartKind.Opening => rp.openings[index].id, PartKind.Stairs => rp.stairs[index].id,
+                        PartKind.Railing => rp.railings[index].id, PartKind.Column => rp.columns[index].id, _ => PartId.None,
+                    };
+                    target = new PlanTarget { kind = DragKind.Part, part = cid, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1, local = local };
+                    continue;
+                }
                 if (kind == PartKind.Opening)
                 {
                     // a generated window or door: its opening, on its wall

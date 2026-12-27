@@ -30,6 +30,7 @@ namespace BasicBuilder
             p.stairs ??= new List<PlanStairs>(); // A4.2
             p.railings ??= new List<PlanRailing>();
             p.columns ??= new List<PlanColumn>(); // M7.1
+            p.arrays ??= new List<PlanArray>(); // M7.2
             foreach (var w in p.walls) if (w != null) w.faces ??= new List<PlanFace>(); // M6.5a
             foreach (var r in p.roofs) if (r != null) r.parts ??= new List<PlanRoofPart>();
             return true;
@@ -179,6 +180,15 @@ namespace BasicBuilder
                     if (!levels.Contains(c.level)) Bad("column " + c.id + " is on no level");
                     if (!Finite(c.position.x) || !Finite(c.position.y) || !Finite(c.rotation) || !Finite(c.baseOffset) || !(c.width > 0f) || !(c.depth > 0f) || !(c.height > 0f)
                         || !Finite(c.taper) || !Finite(c.entasis) || c.sides < 3 || c.cornerSegments < 1 || c.shaftSegments < 1 || (int)c.section < 0 || (int)c.section > 2) Bad("column " + c.id + " has a bad size");
+                }
+            if (p.arrays != null)
+                foreach (var a in p.arrays)
+                {
+                    if (a == null || a.sources == null || a.excluded == null) { Bad("an array is missing"); continue; }
+                    Id(a.id, "array");
+                    if (a.countX < 1 || a.countY < 1 || a.countX * (long)a.countY > 100000 || (int)a.type < 0 || (int)a.type > 2
+                        || !Finite(a.step.x) || !Finite(a.step.y) || !Finite(a.step.z) || !Finite(a.secondStep.x) || !Finite(a.secondStep.y) || !Finite(a.secondStep.z)
+                        || !Finite(a.mirrorPoint.x) || !Finite(a.mirrorPoint.z) || !Finite(a.mirrorNormal.x) || !Finite(a.mirrorNormal.z)) Bad("array " + a.id + " has a bad size");
                 }
             return ok && (problems == null || problems.Count == before);
         }
@@ -504,6 +514,20 @@ namespace BasicBuilder
         public static PlanColumn Column(BuildingPlan p, PartId id) => p.columns?.Find(c => c.id == id);
 
         public static bool RemoveColumn(BuildingPlan p, PartId id) => p.columns != null && p.columns.RemoveAll(c => c.id == id) > 0;
+
+        /// <summary>A Linear array of <paramref name="sources"/> (M7.2a): <paramref name="count"/> in all, <paramref name="step"/> apart.</summary>
+        public static PartId AddArray(BuildingPlan p, IEnumerable<PartId> sources, int count, Vector3 step)
+        {
+            var a = new PlanArray { id = PartId.New(), sources = new List<PartId>(sources), countX = Mathf.Max(1, count), step = step };
+            if (a.sources.Count == 0) return PartId.None;
+            p.arrays ??= new List<PlanArray>();
+            p.arrays.Add(a);
+            return a.id;
+        }
+
+        public static PlanArray Array(BuildingPlan p, PartId id) => p.arrays?.Find(a => a.id == id);
+
+        public static bool RemoveArray(BuildingPlan p, PartId id) => p.arrays != null && p.arrays.RemoveAll(a => a.id == id) > 0;
 
         public static bool RemoveRailing(BuildingPlan p, PartId id) => p.railings.RemoveAll(r => r.id == id) > 0;
 

@@ -204,6 +204,9 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Stairs: return p.stairs[part.index].level;
                 case PartKind.Railing: return p.railings[part.index].level;
                 case PartKind.Column: return p.columns[part.index].level;
+                case PartKind.Array:
+                    foreach (var s in p.arrays[part.index].sources) { var l = LevelOf(d, s); if (!l.IsNone) return l; }
+                    return PartId.None;
                 default: return PartId.None;
             }
         }

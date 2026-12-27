@@ -48,6 +48,7 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Wall, i), q => PlanPaint.ResetOverrides(q, PartKind.Wall, i));
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Wall, i);
+            ArrayFold(d, w.id);
             if (Fold($"Openings ({openings.Count})", false))
                 foreach (var o in openings)
                 {

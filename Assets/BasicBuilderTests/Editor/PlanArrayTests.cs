@@ -1,0 +1,203 @@
+using System.Collections.Generic;
+using System.Linq;
+using BasicBuilder.EditorTools;
+using NUnit.Framework;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.Tests
+{
+    /// <summary>
+    /// M7.2a: Linear and Grid arrays on 3.0 buildings. Their copies are made from their sources (never in the plan, never
+    /// objects of their own), keep their ids when the array changes, follow their sources, and are in the building's mesh,
+    /// colliders and doors; a copy picked selects its array, painted paints its source.
+    /// </summary>
+    public class PlanArrayTests
+    {
+        readonly List<GameObject> made = new List<GameObject>();
+
+        [SetUp]
+        public void SetUp()
+        {
+            Selection.objects = new Object[0];
+            DirectEdit.ClearSelection();
+            BuilderContext.Refresh();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Selection.objects = new Object[0];
+            DirectEdit.ClearSelection();
+            foreach (var g in made) if (g != null) Object.DestroyImmediate(g);
+            made.Clear();
+            BuilderContext.Refresh();
+        }
+
+        static PartId Column(BuildingData d, Vector2 at)
+        {
+            var id = PartId.None;
+            Assert.IsTrue(PlanEdits.Edit(d, "Column", q => !(id = BuildingPlanOps.AddColumn(q, q.levels[0].id, at, ColumnOps.Settings(ColumnSection.Round, ColumnPreset.Classical))).IsNone));
+            PlanMeshes.Build(d);
+            Undo.IncrementCurrentGroup();
+            return id;
+        }
+
+        static int Vertices(BuildingData d) => d.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+        static int Objects() => Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
+
+        [Test]
+        public void ALinearArray_OfAColumn_IsCopiesInTheMesh_NoObjects_FollowingTheSource_IdsKept()
+        {
+            var d = PlanStairsTests.House(made, 0f, 12f, 6f, 1);
+            var col = Column(d, new Vector2(1f, 3f));
+            int one = Vertices(d);
+            int objects = Objects();
+            var arr = PlanInspector.MakeArray(d, col, ArrayType.Linear);
+            Assert.IsFalse(arr.IsNone);
+            Assert.AreEqual(1, d.Plan.columns.Count, "the plan holds no copy");
+            var copies = PlanArrays.Copies(d).Where(kv => kv.Value.array == arr).Select(kv => kv.Key).ToList();
+            Assert.AreEqual(2, copies.Count, "3 in all, the source counted");
+            Assert.AreEqual(3, PlanArrays.Resolved(d).columns.Count);
+            Assert.Greater(Vertices(d), one, "in the building's mesh");
+            Assert.AreEqual(objects, Objects(), "not one object more");
+            var step = BuildingPlanOps.Array(d.Plan, arr).step;
+            var second = PlanArrays.Resolved(d).columns.Single(c => c.id == PartId.Derive(arr, col, 2, 0));
+            Assert.AreEqual(1f + 2f * step.x, second.position.x, 1e-4f);
+
+            // more copies: the ones there keep their ids
+            var before = new HashSet<PartId>(copies);
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanFields.Commit(d, "Count", q => BuildingPlanOps.Array(q, arr).countX = 5));
+            var after = PlanArrays.Copies(d).Keys.ToList();
+            Assert.AreEqual(4, after.Count);
+            Assert.IsTrue(before.IsSubsetOf(after), "a copy keeps its id");
+
+            // the source changed: every copy with it
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanFields.Commit(d, "Width", q => BuildingPlanOps.Column(q, col).width = 0.7f));
+            Assert.IsTrue(PlanArrays.Resolved(d).columns.All(c => Mathf.Approximately(c.width, 0.7f)));
+
+            // Undo / Redo
+            Undo.IncrementCurrentGroup();
+            Undo.PerformUndo();
+            Assert.IsTrue(PlanArrays.Resolved(d).columns.All(c => Mathf.Approximately(c.width, 0.4f)));
+            Undo.PerformUndo();
+            Assert.AreEqual(2, PlanArrays.Copies(d).Count);
+            Undo.PerformUndo();
+            Assert.AreEqual(0, d.Plan.arrays.Count, "made in one Undo step");
+            Assert.AreEqual(0, PlanArrays.Copies(d).Count);
+            Undo.PerformRedo();
+            Assert.AreEqual(2, PlanArrays.Copies(d).Count);
+
+            // the source deleted: its copies go
+            Assert.IsTrue(DirectEdit.RemovePart(d, col));
+            Assert.AreEqual(0, PlanArrays.Copies(d).Count);
+            Assert.AreEqual(0, PlanArrays.Resolved(d).columns.Count);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+        }
+
+        [Test]
+        public void ACopy_PickedSelectsItsArray_PaintedPaintsItsSource()
+        {
+            var d = PlanStairsTests.House(made, 40f, 12f, 6f, 1);
+            var col = Column(d, new Vector2(1f, 3f));
+            var arr = PlanInspector.MakeArray(d, col, ArrayType.Linear);
+            var copy = PlanArrays.Resolved(d).columns.Single(c => c.id == PartId.Derive(arr, col, 1, 0));
+            var at = d.transform.TransformPoint(new Vector3(copy.position.x, 1.5f, copy.position.y));
+            var ray = new Ray(at + new Vector3(0f, 0f, -2f), Vector3.forward);
+            Assert.IsTrue(PlanPicking.Pick(ray, null, out var hit, out var target, out _));
+            Assert.AreEqual(d, hit);
+            Assert.AreEqual(copy.id, target.part);
+            DirectEdit.Select(d, target);
+            Assert.IsTrue(DirectEdit.SelectedPart(out _, out var sel));
+            Assert.AreEqual(arr, sel, "its array selected");
+            Assert.AreEqual(copy.id, PlanArrays.Picked);
+
+            Assert.IsTrue(PlanPaint.Hit(d, ray, out var ph));
+            Assert.AreEqual(PartKind.Column, ph.kind);
+            Assert.AreEqual(d.Plan.columns.FindIndex(c => c.id == col), ph.index, "its source");
+            var red = new Material(BuilderSystem.DefaultMaterial(null)) { name = "Red" };
+            try
+            {
+                Assert.IsTrue(PlanPaint.Paint(ph, red, PaintScope.Part));
+                Assert.AreSame(red, BuildingPlanOps.Column(d.Plan, col).material);
+                Assert.IsTrue(PlanArrays.Resolved(d).columns.All(c => c.material == red), "every copy follows");
+            }
+            finally { Object.DestroyImmediate(red); }
+        }
+
+        [Test]
+        public void AGridArray_OfAWall_CopiesItsOpenings_DoorsAndColliders_StableOverRebuilds()
+        {
+            var d = PlanStairsTests.House(made, 80f, 4f, 4f, 1);
+            var wall = d.Plan.walls[0].id;
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 2f, up = 0f };
+            var door = PlanOpeningPlace.Place(h, OpeningKind.Door, 2f, 0.9f, 2.1f, 0f, o =>
+            {
+                o.fill = OpeningFill.Generated; o.model = PlanOpeningModel.For(OpeningKind.Door); o.model.doorMode = DoorMode.Interactive; return o;
+            });
+            Assert.IsFalse(door.IsNone);
+            PlanMeshes.Build(d);
+            int leaves = d.transform.Find(PlanDoors.Holder).GetComponentsInChildren<BuilderDoor>().Length;
+            Assert.Greater(leaves, 0);
+            var arr = PlanInspector.MakeArray(d, wall, ArrayType.Grid);
+            var a = BuildingPlanOps.Array(d.Plan, arr);
+            Assert.AreEqual(3, a.countX);
+            Assert.AreEqual(2, a.countY);
+            var r = PlanArrays.Resolved(d);
+            Assert.AreEqual(6, r.walls.Count, "3 x 2");
+            Assert.AreEqual(6, r.openings.Count, "each with its door");
+            Assert.IsTrue(BuildingPlanOps.Validate(r), "the copies make a sound plan");
+            Assert.AreEqual(leaves * 6, d.transform.Find(PlanDoors.Holder).GetComponentsInChildren<BuilderDoor>().Length, "their doors open too");
+
+            int vertices = Vertices(d);
+            int colliders = d.GetComponentsInChildren<Collider>(true).Length;
+            int objects = Objects();
+            for (int k = 0; k < 100; k++)
+            {
+                d.Changed();
+                PlanMeshes.Build(d);
+            }
+            Assert.AreEqual(vertices, Vertices(d));
+            Assert.AreEqual(colliders, d.GetComponentsInChildren<Collider>(true).Length, "2.40's array collider growth: never again");
+            Assert.AreEqual(objects, Objects());
+
+            var copy = r.walls.Single(w => w.id == PartId.Derive(arr, wall, 2, 1));
+            var mid = (copy.corners[0].position + copy.corners[1].position) * 0.5f;
+            Physics.SyncTransforms();
+            Assert.IsTrue(Physics.CheckSphere(d.transform.TransformPoint(new Vector3(mid.x - 1.2f, 1f, mid.y)), 0.12f), "a copied wall is solid");
+        }
+
+        [Test]
+        public void Arrays_SurviveARealSceneSavedClosedAndOpened()
+        {
+            const string path = "Assets/BasicBuilderTests/Array3Scene.unity";
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            try
+            {
+                var d = PlanStairsTests.House(new List<GameObject>(), 0f, 12f, 6f, 1);
+                var col = Column(d, new Vector2(1f, 3f));
+                var arr = PlanInspector.MakeArray(d, col, ArrayType.Grid);
+                string plan = JsonUtility.ToJson(d.Plan);
+                int vertices = Vertices(d);
+                var ids = PlanArrays.Copies(d).Keys.OrderBy(x => x.ToString()).ToList();
+                Assert.IsTrue(UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene, path));
+                Selection.objects = new Object[0];
+                DirectEdit.ClearSelection();
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path, UnityEditor.SceneManagement.OpenSceneMode.Single);
+                var back = scene.GetRootGameObjects().Select(g => g.GetComponent<BuildingData>()).Single(x => x != null);
+                Assert.AreEqual(plan, JsonUtility.ToJson(back.Plan));
+                PlanMeshes.Build(back);
+                Assert.AreEqual(vertices, Vertices(back));
+                CollectionAssert.AreEqual(ids, PlanArrays.Copies(back).Keys.OrderBy(x => x.ToString()).ToList(), "the same copies, the same ids");
+            }
+            finally
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+    }
+}

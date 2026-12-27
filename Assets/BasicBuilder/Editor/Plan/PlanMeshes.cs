@@ -223,7 +223,7 @@ namespace BasicBuilder.EditorTools
             }
             bool lightmap = Lightmapped(d);
             string key;
-            using (PlanTiming.Time("build: pieces")) key = Pieces(d.Plan, l, lightmap);
+            using (PlanTiming.Time("build: pieces")) key = Pieces(PlanArrays.Resolved(d), l, lightmap); // M7.2: with the arrays' copies
             if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh)
             {
                 Show(mf, mr, same.mesh, l.materials);
@@ -356,6 +356,9 @@ namespace BasicBuilder.EditorTools
                     piece.kind = PartKind.Column; piece.index = i;
                     l.order.Add(piece);
                 }
+            // shortcut: the arrays' copies stay as last made while a part is dragged (made again on letting go), until drags need them live
+            foreach (var copy in PlanArrays.Copies(d).Keys)
+                if (l.parts.TryGetValue(copy, out var piece)) l.order.Add(piece);
             if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
             var mats = Combine(l.order, l.own, dragging: true);
             Release(l, keepOwn: true);

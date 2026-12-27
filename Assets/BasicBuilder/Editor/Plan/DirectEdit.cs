@@ -227,7 +227,12 @@ namespace BasicBuilder.EditorTools
         {
             var p = d.Plan;
             PartId id;
-            if (t.kind == DragKind.Part) id = t.part;
+            if (t.kind == DragKind.Part)
+            {
+                id = t.part;
+                // M7.2: a copy selects its array (the copy shown in its inspector)
+                if (PlanArrays.CopyOf(d, id, out var copy)) { PlanArrays.Picked = id; id = copy.array; }
+            }
             else if (t.IsRoof)
             {
                 if (t.roof < 0 || t.roof >= p.roofs.Count) return;
@@ -336,6 +341,7 @@ namespace BasicBuilder.EditorTools
                 PartKind.Stairs => p => BuildingPlanOps.RemoveStairs(p, id),
                 PartKind.Railing => p => BuildingPlanOps.RemoveRailing(p, id),
                 PartKind.Column => p => BuildingPlanOps.RemoveColumn(p, id),
+                PartKind.Array => p => BuildingPlanOps.RemoveArray(p, id),
                 PartKind.Room => p =>
                 {
                     // its floor and roof go with it, as in 2.x; its walls stay (another room may use them)

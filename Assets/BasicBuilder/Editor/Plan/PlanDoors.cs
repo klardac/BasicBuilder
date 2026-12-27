@@ -24,7 +24,7 @@ namespace BasicBuilder.EditorTools
         public static void Sync(BuildingData d)
         {
             if (d == null || !d.Usable) return;
-            var p = d.Plan;
+            var p = PlanArrays.Resolved(d); // M7.2: a copied wall's doors open too
             var holder = d.transform.Find(Holder);
             var doors = new List<(PlanOpening o, List<PlanGeometry.Leaf> leaves, Material[] mats, Vector3 at, Quaternion turn)>();
             foreach (var o in p.openings)

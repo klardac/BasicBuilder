@@ -32,7 +32,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Brings the building's colliders up to its plan (<paramref name="key"/>: its mesh key; <paramref name="render"/>: its mesh).</summary>
         public static void Sync(BuildingData d, string key, Mesh render)
         {
-            var p = d.Plan;
+            var p = PlanArrays.Resolved(d); // M7.2: the arrays' copies too
             var holder = d.transform.Find(HolderName);
             if (p.colliders == PartCollider.None)
             {
@@ -106,14 +106,21 @@ namespace BasicBuilder.EditorTools
         static readonly Dictionary<Transform, (List<BoxCollider> boxes, int next)> boxesOf = new Dictionary<Transform, (List<BoxCollider>, int)>();
         static readonly Dictionary<string, List<GameObject>> objectsOf = new Dictionary<string, List<GameObject>>();
         static readonly List<Transform> groupsOf = new List<Transform>();
+        // M7.1/M7.2: the columns' capsules all on one object (an array of a thousand makes no object more)
+        static Transform capsules;
+        static List<CapsuleCollider> capsulesHad = new List<CapsuleCollider>();
+        static int capsulesUsed;
+        const string Capsules = "Capsules";
 
         static void Reuse(Transform holder)
         {
             boxesOf.Clear(); objectsOf.Clear(); groupsOf.Clear();
+            capsules = null; capsulesHad.Clear(); capsulesUsed = 0;
             for (int i = 0; i < holder.childCount; i++)
             {
                 var c = holder.GetChild(i);
-                if (c.name.StartsWith("Boxes")) { boxesOf[c] = (new List<BoxCollider>(c.GetComponents<BoxCollider>()), 0); groupsOf.Add(c); }
+                if (c.name == Capsules && capsules == null) { capsules = c; capsulesHad.AddRange(c.GetComponents<CapsuleCollider>()); }
+                else if (c.name.StartsWith("Boxes")) { boxesOf[c] = (new List<BoxCollider>(c.GetComponents<BoxCollider>()), 0); groupsOf.Add(c); }
                 else
                 {
                     if (!objectsOf.TryGetValue(c.name, out var l)) objectsOf[c.name] = l = new List<GameObject>();
@@ -134,6 +141,24 @@ namespace BasicBuilder.EditorTools
             }
             foreach (var l in objectsOf.Values) foreach (var go in l) if (go != null) Object.DestroyImmediate(go);
             boxesOf.Clear(); objectsOf.Clear(); groupsOf.Clear();
+            if (capsules != null)
+            {
+                if (capsulesUsed == 0) Object.DestroyImmediate(capsules.gameObject);
+                else for (int i = capsulesUsed; i < capsulesHad.Count; i++) Object.DestroyImmediate(capsulesHad[i]);
+            }
+            capsules = null; capsulesHad.Clear(); capsulesUsed = 0;
+        }
+
+        static CapsuleCollider Capsule(Transform holder)
+        {
+            if (capsules == null)
+            {
+                var go = new GameObject(Capsules) { layer = holder.gameObject.layer };
+                go.transform.SetParent(holder, false);
+                capsules = go.transform;
+            }
+            return capsulesUsed < capsulesHad.Count ? capsulesHad[capsulesUsed++] : AddCapsule();
+            CapsuleCollider AddCapsule() { capsulesUsed++; var c = capsules.gameObject.AddComponent<CapsuleCollider>(); capsulesHad.Add(c); return c; }
         }
 
         static T Add<T>(Transform holder, string name) where T : Collider
@@ -417,7 +442,7 @@ namespace BasicBuilder.EditorTools
             var turn = PlanGeometry.ColumnTurn(c);
             float h = Mathf.Max(0.05f, s.height);
             if (s.section == ColumnSection.Rectangle) { Box(holder, at + turn * new Vector3(0f, h * 0.5f, 0f), turn, new Vector3(s.width, h, s.depth)); return; }
-            var cap = Add<CapsuleCollider>(holder, "Column");
+            var cap = Capsule(holder);
             cap.direction = 1;
             cap.radius = s.width * 0.5f;
             cap.height = Mathf.Max(h, s.width);

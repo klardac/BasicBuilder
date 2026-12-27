@@ -32,6 +32,8 @@ namespace BasicBuilder
         public List<PlanRailing> railings = new List<PlanRailing>();
         /// <summary>Columns (M7.1).</summary>
         public List<PlanColumn> columns = new List<PlanColumn>();
+        /// <summary>Arrays (M7.2): copies of parts made from them, never written into the plan.</summary>
+        public List<PlanArray> arrays = new List<PlanArray>();
         /// <summary>The building's colliders (A4.3): boxes and few convex pieces (Simple), its exact mesh (Mesh), or none.</summary>
         public PartCollider colliders = PartCollider.Simple;
         /// <summary>
@@ -287,6 +289,35 @@ namespace BasicBuilder
         public bool capBottom = true;
         /// <summary>The shaft's; the rings' (empty: the shaft's); the top and bottom (empty: the rings').</summary>
         public Material material, trimMaterial, capMaterial;
+    }
+
+    public enum ArrayType { Linear = 0, Grid = 1, Mirror = 2 }
+
+    /// <summary>A copy an array does not make (M7.2c: removed, or made a part of its own).</summary>
+    [Serializable]
+    public struct ArrayInstance
+    {
+        public int x, y;
+        public ArrayInstance(int x, int y) { this.x = x; this.y = y; }
+    }
+
+    /// <summary>
+    /// An array (M7.2): copies of its sources (columns, walls with their openings, stairs with their railings, railings of
+    /// their own) at (x, y) = x * step + y * secondStep, for x below countX and y below countY ((0, 0) is the source itself).
+    /// The copies are not in the plan: they are made from their sources, so they change with them. A copy's id is
+    /// <see cref="PartId.Derive"/>(array, its source's id, x, y): it stays when the counts change.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanArray
+    {
+        public PartId id;
+        public List<PartId> sources = new List<PartId>();
+        public ArrayType type;
+        /// <summary>Plan x and z; y up (columns, stairs and railings).</summary>
+        public Vector3 step = new Vector3(2f, 0f, 0f), secondStep = new Vector3(0f, 0f, 2f);
+        [Min(1)] public int countX = 3, countY = 1;
+        public Vector3 mirrorPoint, mirrorNormal = Vector3.right;
+        public List<ArrayInstance> excluded = new List<ArrayInstance>();
     }
 
     /// <summary>A material on one side of one wall edge (M6.5a).</summary>

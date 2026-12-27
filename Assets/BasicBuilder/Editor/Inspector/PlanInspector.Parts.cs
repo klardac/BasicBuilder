@@ -203,8 +203,82 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Stairs, i), q => PlanPaint.ResetOverrides(q, PartKind.Stairs, i));
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Stairs, i);
+            ArrayFold(d, id);
             var railing = f.plan.railings.FirstOrDefault(r => r.stairs == id);
             Buttons(("Select Railing", railing != null, () => Select(d, railing.id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        // ------------------------------------------------------------------ arrays (M7.2)
+
+        // on a part an array can copy: its arrays, or a new one
+        static void ArrayFold(BuildingData d, PartId id)
+        {
+            var p = d.Plan;
+            if (!PlanArrays.Copies(p, id) || !Fold("Array", false)) return;
+            foreach (var a in PlanArrays.Of(p, id).ToList())
+                if (GUILayout.Button($"Select Array ({a.type}, {a.countX}{(a.type == ArrayType.Grid ? " x " + a.countY : "")})", EditorStyles.miniButton)) Select(d, a.id);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                if (GUILayout.Button(new GUIContent("Make Linear Array", "Copies of it in a row: made from it, so they change with it."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Linear);
+                if (GUILayout.Button(new GUIContent("Make Grid Array", "Copies of it in rows and columns."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Grid);
+            }
+        }
+
+        internal static PartId MakeArray(BuildingData d, PartId source, ArrayType type)
+        {
+            var made = PartId.None;
+            float step = 2f;
+            if (BuildingPlanOps.Column(d.Plan, source) is PlanColumn c) step = Mathf.Max(c.width, c.depth) + 1.6f;
+            else if (BuildingPlanOps.Stairs(d.Plan, source) is PlanStairs st) step = st.width + 1f;
+            else if (BuildingPlanOps.Wall(d.Plan, source) is PlanWall w)
+            {
+                float min = float.MaxValue, max = float.MinValue;
+                foreach (var q in w.corners) { min = Mathf.Min(min, q.position.x); max = Mathf.Max(max, q.position.x); }
+                step = Mathf.Max(1f, max - min + 1f);
+            }
+            if (!PlanFields.Commit(d, "Make Array", q =>
+                {
+                    made = BuildingPlanOps.AddArray(q, new[] { source }, 3, new Vector3(step, 0f, 0f));
+                    var a = BuildingPlanOps.Array(q, made);
+                    a.type = type;
+                    if (type == ArrayType.Grid) { a.countY = 2; a.secondStep = new Vector3(0f, 0f, step); }
+                })) return PartId.None;
+            Select(d, made);
+            return made;
+        }
+
+        static void Array(BuildingData d, PartId id)
+        {
+            if (!d.TryFind(id, out var part)) return;
+            int i = part.index;
+            var f = new PlanFields(d, PartKind.Array, i, id);
+            var a = f.plan.arrays[i];
+            Title("Array");
+            int copies = PlanArrays.Copies(d).Values.Count(c => c.array == id);
+            PlanFields.Info("Copies", copies.ToString());
+            if (PlanArrays.CopyOf(d, PlanArrays.Picked, out var picked) && picked.array == id)
+                PlanFields.Info("Picked Copy", $"({picked.x}, {picked.y}) of its source");
+            if (Fold("Layout"))
+            {
+                f.Enum("Type", a.type == ArrayType.Mirror ? ArrayType.Linear : a.type, (q, v) => q.arrays[i].type = v);
+                f.Int(a.type == ArrayType.Grid ? "Count X" : "Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 1000, "How many, the source counted.");
+                f.Length("Step X", a.step.x, (q, v) => q.arrays[i].step.x = v, -100f, 100f);
+                f.Length("Step Z", a.step.z, (q, v) => q.arrays[i].step.z = v, -100f, 100f);
+                f.Length("Step Up", a.step.y, (q, v) => q.arrays[i].step.y = v, -50f, 50f, "Columns, stairs and railings only.");
+                if (a.type == ArrayType.Grid)
+                {
+                    f.Int("Count Y", a.countY, (q, v) => q.arrays[i].countY = v, 1, 1000);
+                    f.Length("Row Step X", a.secondStep.x, (q, v) => q.arrays[i].secondStep.x = v, -100f, 100f);
+                    f.Length("Row Step Z", a.secondStep.z, (q, v) => q.arrays[i].secondStep.z = v, -100f, 100f);
+                }
+            }
+            if (Fold("Sources"))
+                foreach (var s in a.sources)
+                {
+                    bool live = d.TryFind(s, out var sp);
+                    if (GUILayout.Button(live ? "Select " + sp.kind : "(deleted)", EditorStyles.miniButton) && live) Select(d, s);
+                }
+            Buttons(("Delete Array", true, () => { if (PlanFields.Commit(d, "Delete Array", q => BuildingPlanOps.RemoveArray(q, id))) SelectBuilding(d); }), ("Select Building", true, () => SelectBuilding(d)));
         }
 
         static ColumnPreset columnPreset = ColumnPreset.Classical;
@@ -266,6 +340,7 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Column, i), q => PlanPaint.ResetOverrides(q, PartKind.Column, i));
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Column, i);
+            ArrayFold(d, id);
             Buttons(("Place More Like This", true, () => { Select(d, id); PlaceColumnsTool.Activate(); }), ("Select Building", true, () => SelectBuilding(d)));
         }
 
@@ -320,6 +395,7 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Railing, i), q => PlanPaint.ResetOverrides(q, PartKind.Railing, i));
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Railing, i);
+            ArrayFold(d, id);
             var stairs = r.stairs;
             Buttons(("Select Stairs", onStairs, () => Select(d, stairs)), ("Select Building", true, () => SelectBuilding(d)));
         }
