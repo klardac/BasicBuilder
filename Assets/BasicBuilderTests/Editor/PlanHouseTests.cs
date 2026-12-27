@@ -224,5 +224,126 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
             Assert.IsFalse(d.TryGetComponent<BuilderHouse>(out _), "no 2.x house on it: nothing to build it again");
         }
+    
+        internal static readonly (float w, float d)[] Sizes =
+        {
+            (6, 6), (7, 6), (8, 6), (8, 7), (9, 7), (9, 8), (10, 8), (10, 9), (11, 8), (11, 9), (12, 9), (12, 10), (14, 10), (14, 12), (16, 10), (16, 12),
+        };
+
+        static BuildingTheme Theme(string name) => AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/{name}.asset");
+
+        // every upper storey keeps a bedroom, and its bathroom (three rooms or more) unless the two cannot both be had
+        internal static void AssertPrivateRoomsKept(BuildingPlan p, string label)
+        {
+            for (int i = 1; i < p.levels.Count; i++)
+            {
+                var names = p.rooms.Where(r => r.level == p.levels[i].id).Select(r => r.name)
+                    .Where(n => n != "Landing" && n != "Corridor" && n != "Hall" && n != "Dressing Room").ToList();
+                if (names.Count >= 1) Assert.IsTrue(names.Any(n => n.StartsWith("Bedroom")), $"{label}, storey {i + 1}: a bedroom is left ({string.Join(", ", names)})");
+                if (names.Count >= 3 && !names.Contains("Bathroom"))
+                    Assert.AreEqual(1, names.Count(n => n.StartsWith("Bedroom")), $"{label}, storey {i + 1}: the bathroom is kept ({string.Join(", ", names)})");
+            }
+        }
+
+        // no door or window of a storey over stairs starting there (but a door in the wall under a hall flight's high end)
+        static void AssertClearOfStairs(HouseLayout L, BuildingPlan p, string label)
+        {
+            foreach (var s in L.storeys)
+                foreach (var h in s.openings)
+                {
+                    var po = p.openings.Find(x => x.id == h.id);
+                    Assert.IsNull(PlanOpeningRules.Clash(p, po, p.openings.IndexOf(po)), $"{label}: {h.style} fits its wall");
+                    foreach (var fl in L.flights.Where(f => f.level == h.level))
+                    {
+                        if (h.door && !h.alongU && L.under.Exists(u => u.level == h.level && Mathf.Abs(u.at - h.at) < 1e-3f)) continue;
+                        var r = fl.foot;
+                        float half = po.width * 0.5f;
+                        bool over = h.alongU ? h.pos + half > r.xMin && h.pos - half < r.xMax && h.at > r.yMin - 0.05f && h.at < r.yMax + 0.05f
+                                             : h.pos + half > r.yMin && h.pos - half < r.yMax && h.at > r.xMin - 0.05f && h.at < r.xMax + 0.05f;
+                        Assert.IsFalse(over, $"{label}: {h.style} on storey {h.level + 1} over the stairs");
+                    }
+                }
+        }
+
+        [Test]
+        public void The96HouseMatrix_AllBuilt_EveryRoomReached_PrivateRoomsKept_NoClash()
+        {
+            var refused = new List<string>();
+            var times = new List<double>();
+            foreach (var themeName in new[] { "Brick", "Modern", "Rustic" })
+                foreach (int floors in new[] { 1, 2 })
+                    foreach (var (w, d) in Sizes)
+                    {
+                        string label = $"{themeName} {w}x{d} {floors} storey(s)";
+                        var sw = System.Diagnostics.Stopwatch.StartNew();
+                        var p = PlanHouse.Generate(HouseOptions.Box(w, d, floors, Theme(themeName)), out var L);
+                        times.Add(sw.Elapsed.TotalMilliseconds);
+                        if (p == null) { refused.Add($"{label}: {PlanHouse.LastProblem}"); continue; }
+                        Assert.IsNull(HouseValidator.Check(L, p), label);
+                        AssertPrivateRoomsKept(p, label);
+                        AssertClearOfStairs(L, p, label);
+                        // every room a door
+                        for (int li = 0; li < L.storeys.Count; li++)
+                            for (int k = 0; k < L.areas.Count; k++)
+                                Assert.IsTrue(L.storeys[li].openings.Any(h => h.door && (h.a == k || h.b == k)) || L.flights.Any(f => f.level + 1 == li && f.area == k) || L.areas.Count == 1,
+                                    $"{label}: storey {li + 1} {L.storeys[li].rooms[k].name} has a way in");
+                        if (floors > 1) Assert.AreEqual(1, p.stairs.Count, label);
+                    }
+            times.Sort();
+            System.IO.File.WriteAllText("Logs/house3_matrix.md", $"# 3.0 house matrix\nbuilt {96 - refused.Count}/96, median {times[times.Count / 2]:F1} ms, P95 {times[(int)(times.Count * 0.95f)]:F1} ms\n" + string.Join("\n", refused));
+            Assert.IsEmpty(refused, string.Join("\n", refused));
+        }
+
+        [Test]
+        public void TheHousesDoors_StaticInteractivePassageOrPrefab_AndShutDoorsAreJudgedApart()
+        {
+            var prefab = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            made.Add(prefab);
+            foreach (var mode in new[] { HouseDoors.Static, HouseDoors.Interactive, HouseDoors.Passage, HouseDoors.Prefab })
+            {
+                var o = HouseOptions.Box(11f, 9f, 2);
+                o.doors = mode;
+                o.doorPrefab = prefab;
+                o.blockPassage = mode == HouseDoors.Static;
+                var p = PlanHouse.Generate(o, out var L);
+                Assert.IsNotNull(p, $"{mode}: {PlanHouse.LastProblem}");
+                var doors = p.openings.Where(x => x.kind == OpeningKind.Door && x.fill != OpeningFill.None).ToList();
+                if (mode == HouseDoors.Passage) Assert.AreEqual(0, doors.Count, "passages only");
+                else Assert.Greater(doors.Count, 3, mode.ToString());
+                if (mode == HouseDoors.Static) Assert.IsTrue(doors.All(x => x.model.doorMode == DoorMode.Static && x.model.blockPassage), "Block Passage as asked");
+                if (mode == HouseDoors.Interactive) Assert.IsTrue(doors.All(x => x.model.doorMode == DoorMode.Interactive));
+                if (mode == HouseDoors.Prefab) Assert.IsTrue(doors.All(x => x.fill == OpeningFill.Prefab && x.prefab == prefab));
+                foreach (var h in L.storeys.SelectMany(x => x.openings).Where(x => x.doorway))
+                    Assert.AreEqual(OpeningFill.None, p.openings.Find(x => x.id == h.id).fill, "an open doorway stays a doorway");
+            }
+            // shut Interactive doors stop a capsule, open ones let it through: the house's way round counts them open
+            var io = HouseOptions.Box(11f, 9f, 1);
+            io.doors = HouseDoors.Interactive;
+            var d = PlanHouse.Create(new Vector3(500f, 0f, 0f), io);
+            Assert.IsNotNull(d, PlanHouse.LastProblem);
+            made.Add(d.gameObject);
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            var holder = d.transform.Find(PlanDoors.Holder);
+            Assert.IsNotNull(holder);
+            var all = holder.GetComponentsInChildren<BuilderDoor>();
+            Assert.Greater(all.Length, 3);
+            bool Through(BuilderDoor door)
+            {
+                var part = door.GetComponent<BuildingDoorPart>();
+                var po = d.Plan.openings.Find(x => x.id == part.opening);
+                var w = BuildingPlanOps.Wall(d.Plan, po.wall);
+                var at = BuildingPlanOps.OpeningPoint(w, po);
+                int e = BuildingPlanOps.EdgeStart(w, po.edge);
+                Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position, n = new Vector2(-(b - a).normalized.y, (b - a).normalized.x);
+                Vector3 from = d.transform.TransformPoint(new Vector3(at.x + n.x * 0.8f, 0.4f, at.y + n.y * 0.8f)), to = d.transform.TransformPoint(new Vector3(at.x - n.x * 0.8f, 0.4f, at.y - n.y * 0.8f));
+                return !Physics.CapsuleCast(from, from + Vector3.up * 1.2f, 0.25f, (to - from).normalized, (to - from).magnitude);
+            }
+            Physics.SyncTransforms();
+            foreach (var door in all) Assert.IsFalse(Through(door), $"{door.name} shut: in the way");
+            foreach (var door in all) door.SetOpen(true, true);
+            Physics.SyncTransforms();
+            foreach (var door in all) Assert.IsTrue(Through(door), $"{door.name} open: through");
+        }
     }
 }
