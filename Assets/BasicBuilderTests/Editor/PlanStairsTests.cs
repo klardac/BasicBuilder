@@ -114,6 +114,134 @@ namespace BasicBuilder.Tests
             Assert.GreaterOrEqual(top, 3.4f - 1e-3f);
         }
 
+        // stairs on a level of d at a plan point, going up along +x (rotation 90) or -x (270), one Undo step
+        static PartId Stairs(BuildingData d, int level, Vector2 at, float rotation, StairPreset kind = StairPreset.Straight)
+        {
+            var id = DirectEdit.AddStairs(d, d.Plan.levels[level].id, at);
+            Assert.IsFalse(id.IsNone);
+            Assert.IsTrue(PlanFields.Commit(d, "Stairs", q => { var st = BuildingPlanOps.Stairs(q, id); st.rotation = rotation; st.modules = StairOps.Modules(kind); }));
+            return id;
+        }
+
+        static int Wells(BuildingData d, int level)
+        {
+            int n = 0;
+            for (int i = 0; i < d.Plan.floors.Count; i++)
+                if (d.Plan.floors[i].level == d.Plan.levels[level].id) n += PlanGeometry.Floor(d.Plan, i).wells.Count;
+            return n;
+        }
+
+        // up every flight of the stairs: under each tread nothing within 2 m over it, and a 1.80 x 0.30 m person fits on
+        // it (clear of walls and floors) until the last half metre, where they step onto the floor above
+        static void Walk(BuildingData d, PartId id, string house)
+        {
+            var p = d.Plan;
+            var st = BuildingPlanOps.Stairs(p, id);
+            var spec = PlanGeometry.Stairs(p, st);
+            var lay = StairMesher.Plan(spec);
+            var origin = PlanGeometry.StairsOrigin(p, st);
+            var turn = PlanGeometry.StairsTurn(st);
+            Vector3 W(Vector3 local) => d.transform.TransformPoint(origin + turn * local);
+            int checkedAt = 0;
+            foreach (var pl in lay.modules)
+            {
+                float across = (pl.acrossMin + pl.acrossMax) * 0.5f;
+                for (float a = 0.15f; a < pl.length - 0.05f; a += 0.25f)
+                {
+                    float y = pl.y0 + (pl.y1 - pl.y0) * a / Mathf.Max(1e-3f, pl.length);
+                    if (y > spec.rise - 0.5f) break;
+                    var above = W(pl.Point(a, across, y + 0.6f));
+                    Assert.IsTrue(Physics.Raycast(above, Vector3.down, out var ground, 1.5f), $"{house}: no stairs under {above}");
+                    Assert.IsFalse(Physics.Raycast(ground.point + Vector3.up * 0.05f, Vector3.up, out var head, 2.0f),
+                        $"{house}: {Units.Length(head.distance + 0.05f)} headroom at {ground.point} (under {head.collider?.name})");
+                    const float r = 0.3f;
+                    Vector3 c0 = ground.point + Vector3.up * (r + 0.12f), c1 = ground.point + Vector3.up * (1.8f - r);
+                    var hits = Physics.OverlapCapsule(c0, c1, r * 0.95f).Where(c => c.name != "Roofs and Stairs").ToArray();
+                    Assert.AreEqual(0, hits.Length, $"{house}: a person on the stairs at {ground.point} hits {string.Join(", ", hits.Select(h => h.name))}");
+                    checkedAt++;
+                }
+            }
+            Assert.Greater(checkedAt, 8, house);
+        }
+
+        [Test]
+        public void EveryHouse_CanBeWalkedUp_TwoAndThreeStoreys()
+        {
+            float x = 100f;
+            foreach (var (w, dd) in new[] { (6f, 6f), (8f, 7f), (11f, 9f), (14f, 10f) })
+                foreach (int storeys in new[] { 2, 3 })
+                {
+                    string name = $"{w}x{dd}, {storeys} storeys";
+                    var d = House(made, x, w, dd, storeys);
+                    x += 30f;
+                    d.Plan.colliders = PartCollider.Simple;
+                    // up from each level: along the front, then back along the middle
+                    var ids = new List<PartId> { Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f) };
+                    if (storeys == 3) ids.Add(Stairs(d, 1, new Vector2(w - 0.8f, 3.1f), 270f));
+                    PlanMeshes.Build(d);
+                    Physics.SyncTransforms();
+                    for (int level = 1; level < storeys; level++) Assert.AreEqual(1, Wells(d, level), $"{name}: one stairwell on level {level + 1}");
+                    Assert.AreEqual(0, Wells(d, 0), name);
+                    foreach (var id in ids) Walk(d, id, name);
+                }
+        }
+
+        [Test]
+        public void AStairwell_MovesAndGoesWithItsStairs_HandMadeHolesStay()
+        {
+            var d = House(made, 400f, 8f, 7f, 2);
+            var floor = d.Plan.floors.FindIndex(f => f.level == d.Plan.levels[1].id);
+            Assert.IsFalse(DirectEdit.AddHole(d, d.Plan.floors[floor].id, new Vector2(6f, 5.5f)).IsNone, "a hole by hand");
+            int own = d.Plan.floors[floor].holes.Count;
+            var id = Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f);
+            var before = PlanGeometry.Floor(d.Plan, floor).wells[0][0].p;
+            Assert.IsTrue(PlanFields.Commit(d, "Position", q => BuildingPlanOps.Stairs(q, id).position = new Vector2(0.8f, 2.4f)));
+            var wells = PlanGeometry.Floor(d.Plan, floor).wells;
+            Assert.AreEqual(1, wells.Count, "the old one closed, a new one opened");
+            Assert.AreEqual(before.y + 1.5f, wells[0][0].p.y, 1e-3f, "where the stairs are now");
+            Assert.IsTrue(DirectEdit.RemovePart(d, id));
+            Assert.AreEqual(0, PlanGeometry.Floor(d.Plan, floor).wells.Count, "gone with them");
+            Assert.AreEqual(own, d.Plan.floors[floor].holes.Count, "the hole made by hand stays");
+            // a floor told not to cut them
+            Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f);
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            var tread = d.transform.TransformPoint(new Vector3(4.3f, 2.2f, 0.9f)); // high on the flight, under the floor above
+            Assert.IsFalse(Physics.Raycast(tread, Vector3.up, 2f), "the well is open over it");
+            Assert.IsTrue(PlanFields.Commit(d, "Stairwells", q => q.floors[floor].stairwells = false));
+            Assert.AreEqual(0, PlanGeometry.Floor(d.Plan, floor).wells.Count);
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            Assert.IsTrue(Physics.Raycast(tread, Vector3.up, 2f), "no well: the floor above is over the stairs");
+        }
+
+        [Test]
+        public void AStairwellOverTwoFloors_CutsBoth()
+        {
+            var d = House(made, 440f, 8f, 7f, 2);
+            var up = d.Plan.levels[1].id;
+            // the upper level: two floors of its own, side by side at x = 3
+            Assert.IsTrue(PlanFields.Commit(d, "Floors", q =>
+            {
+                q.floors.RemoveAll(f => f.level == up);
+                BuildingPlanOps.AddFloor(q, up, new[] { new Vector2(0f, 0f), new Vector2(3f, 0f), new Vector2(3f, 7f), new Vector2(0f, 7f) });
+                BuildingPlanOps.AddFloor(q, up, new[] { new Vector2(3f, 0f), new Vector2(8f, 0f), new Vector2(8f, 7f), new Vector2(3f, 7f) });
+            }));
+            Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f);
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            foreach (var i in Enumerable.Range(0, d.Plan.floors.Count).Where(i => d.Plan.floors[i].level == up))
+            {
+                var s = PlanGeometry.Floor(d.Plan, i);
+                Assert.AreEqual(1, s.wells.Count, $"floor {i} is cut");
+                var parts = PlanGeometry.FloorParts(s);
+                Assert.IsTrue(parts.Count > 1 || parts[0].holes.Count == 0, "over its edge: a notch, not a hole");
+            }
+            Walk(d, d.Plan.stairs[0].id, "two floors");
+        }
+
         [Test]
         public void OldFloors_CutStairwells()
         {

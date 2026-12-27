@@ -208,6 +208,8 @@ namespace BasicBuilder.EditorTools
         {
             public List<Node2> outline;
             public List<List<Node2>> holes;
+            /// <summary>Stairwells made from the plan (M4.2): cut as holes, or as notches where they run over the edge.</summary>
+            public List<List<Node2>> wells;
             public float bottom, top;
         }
 
@@ -319,7 +321,97 @@ namespace BasicBuilder.EditorTools
                 foreach (var c in h.corners) pts.Add(new PlanPoint(c.position, c.radius));
                 s.holes.Add(PlanOps.ToNodes(pts, true));
             }
+            s.wells = f.stairwells ? Stairwells(p, f, s) : new List<List<Node2>>();
             return s;
+        }
+
+        /// <summary>
+        /// The stairwells stairs cut into a floor they come up through, as 2.43's: over every tread with less than the floor's
+        /// headroom under its slab, with its margin on every side but the one the stairs arrive at. Made from the plan each
+        /// time, never stored: they move with the stairs and go with them; holes cut by hand are the floor's own (M4.2).
+        /// </summary>
+        static List<List<Node2>> Stairwells(BuildingPlan p, PlanFloor f, FloorShape s)
+        {
+            var wells = new List<List<Node2>>();
+            float thickness = s.top - s.bottom, headroom = Mathf.Max(1.5f, f.headroom), margin = Mathf.Max(0f, f.stairwellMargin);
+            foreach (var st in p.stairs)
+            {
+                var spec = Stairs(p, st);
+                var origin = StairsOrigin(p, st);
+                float up = s.top - origin.y; // the floor's top over the stairs' foot
+                if (up < 0.5f || up > spec.rise + 0.06f) continue; // under them, or above where they arrive
+                bool arrives = Mathf.Abs(up - spec.rise) <= 0.06f;
+                var lay = StairMesher.Plan(spec);
+                float need = up - thickness - headroom; // a tread above this has too little headroom
+                Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = -min;
+                bool any = false;
+                void Take(StairMesher.Placed pl, float along0, float along1)
+                {
+                    foreach (float a in new[] { along0, along1 })
+                        foreach (float c in new[] { pl.acrossMin, pl.acrossMax })
+                        {
+                            Vector3 q = pl.Point(a, c, 0f);
+                            min = Vector2.Min(min, new Vector2(q.x, q.z));
+                            max = Vector2.Max(max, new Vector2(q.x, q.z));
+                            any = true;
+                        }
+                }
+                foreach (var pl in lay.modules)
+                {
+                    if (pl.kind == StairModuleKind.Landing) { if (pl.y0 > need) Take(pl, 0f, pl.length); continue; }
+                    for (int k = 1; k <= pl.steps; k++)
+                        if (pl.y0 + k * lay.riser > need)
+                        {
+                            Take(pl, (k - 1) * spec.going - spec.nosing, pl.length);
+                            break;
+                        }
+                }
+                if (!any) continue;
+                Vector3 e = lay.endDir;
+                // where they arrive the well ends at the floor's edge; a floor they pass through has the margin all round
+                if (!(arrives && e.x > 0.5f)) max.x += margin;
+                if (!(arrives && e.x < -0.5f)) min.x -= margin;
+                if (!(arrives && e.z > 0.5f)) max.y += margin;
+                if (!(arrives && e.z < -0.5f)) min.y -= margin;
+                var turn = StairsTurn(st);
+                Node2 At(float x, float z) { var w = origin + turn * new Vector3(x, 0f, z); return new Node2(new Vector2(w.x, w.z)); }
+                var well = new List<Node2> { At(max.x, min.y), At(max.x, max.y), At(min.x, max.y), At(min.x, min.y) };
+                if (!Overlaps(well, s.outline)) continue; // stairs beside this floor
+                wells.Add(well);
+            }
+            return wells;
+        }
+
+        static bool Overlaps(List<Node2> a, List<Node2> b)
+        {
+            foreach (var n in a) if (Shapes.PointInPolygon(n.p, b)) return true;
+            foreach (var n in b) if (Shapes.PointInPolygon(n.p, a)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// The slab's pieces: its outline and holes, or, when a stairwell runs over its edge (or over another), the outline
+        /// less the wells (as 2.43's notches), each piece with the holes in it. <paramref name="refused"/>: holes of its own it could not keep.
+        /// </summary>
+        public static List<(List<Node2> outline, List<List<Node2>> holes)> FloorParts(FloorShape s, List<int> refused = null)
+        {
+            var parts = new List<(List<Node2>, List<List<Node2>>)>();
+            if (s.outline.Count < 3) return parts;
+            if (s.wells == null || s.wells.Count == 0) { parts.Add((s.outline, s.holes)); return parts; }
+            var all = new List<List<Node2>>(s.holes);
+            all.AddRange(s.wells);
+            int own = s.holes.Count;
+            var pieces = Shapes.Notch(s.outline, all, i => i >= own);
+            if (pieces == null) { parts.Add((s.outline, all)); return parts; }
+            foreach (var piece in pieces)
+            {
+                var ph = piece.holes.ConvertAll(i => all[i]);
+                ph.AddRange(piece.extra);
+                parts.Add((piece.outline, ph));
+            }
+            if (refused != null)
+                for (int i = 0; i < own; i++) if (!pieces.Exists(pc => pc.holes.Contains(i))) refused.Add(i);
+            return parts;
         }
 
         /// <summary>Top, underside, edges; empty ones as 2.43 fills them (an edge with no material of its own takes the top's).</summary>
@@ -335,7 +427,8 @@ namespace BasicBuilder.EditorTools
         {
             mb.EnsureSubmeshes(3);
             if (s.outline.Count < 3) return;
-            Shapes.Slab(mb, s.outline, s.holes, s.bottom, s.top, 2, 0, 1, refused);
+            if (s.wells == null || s.wells.Count == 0) { Shapes.Slab(mb, s.outline, s.holes, s.bottom, s.top, 2, 0, 1, refused); return; }
+            foreach (var (outline, holes) in FloorParts(s, refused)) Shapes.Slab(mb, outline, holes, s.bottom, s.top, 2, 0, 1);
         }
 
         /// <summary>A floor whose holes all fit inside its outline (else the edit that made it so is stopped).</summary>
@@ -474,6 +567,7 @@ namespace BasicBuilder.EditorTools
             sb.Append('F');
             foreach (var n in s.outline) { F(n.p.x); F(n.p.y); F(n.tangent.x); F(n.tangent.y); sb.Append(n.hard ? 'h' : 's'); }
             foreach (var h in s.holes) { sb.Append('H'); foreach (var n in h) { F(n.p.x); F(n.p.y); sb.Append(n.hard ? 'h' : 's'); } }
+            if (s.wells != null) foreach (var h in s.wells) { sb.Append('W'); foreach (var n in h) { F(n.p.x); F(n.p.y); } }
             sb.Append('|'); F(s.bottom); F(s.top);
             Materials(sb, mats);
             sb.Append(BuilderSystem.GeometryVersionId).Append(Version);

@@ -269,13 +269,15 @@ namespace BasicBuilder.EditorTools
                 pf.autoThickness = fl.autoThickness; pf.thickness = fl.thickness;
                 pf.topOffset = m.MultiplyPoint3x4(Vector3.zero).y - level.elevation + fl.topOffset;
                 pf.topMaterial = fl.topMaterial; pf.bottomMaterial = fl.bottomMaterial; pf.edgeMaterial = fl.edgeMaterial;
+                pf.stairwells = fl.stairwells; pf.headroom = fl.headroom; pf.stairwellMargin = fl.stairwellMargin;
                 if (fl.edgeMaterial == null) plainEdges++;
                 foreach (var h in FloorHoles.Collect(fl, BuilderSystem.FloorThickness(fl), out _, out _))
                 {
                     if (h.cutter != null) { r.blockers.Add($"{Name(fl)} is cut by {h.cutter.name}: 3.0 has no cutters yet"); continue; }
+                    // a stairwell is made from the stairs in 3.0 (M4.2): it moves and goes with them
+                    if (h.name != null && h.name.StartsWith("Stairwell")) { r.notes.Add($"{Name(fl)}: the stairwell {h.name} is made from the stairs"); continue; }
                     var hp = h.outline.ConvertAll(n => Plan(m, n.p));
                     if (!BuildingPlanOps.AddHole(p, id, hp).IsNone) r.holes++;
-                    if (h.name != null && h.name.StartsWith("Stairwell")) r.notes.Add($"{Name(fl)}: the stairwell {h.name} becomes a hole of its own (it no longer follows the stairs)");
                 }
                 r.floors++;
             }

@@ -233,9 +233,12 @@ namespace BasicBuilder.EditorTools
         // 2.43's floor colliders: boxes for square sides, else convex pieces (a box when one is a rectangle)
         static void Floor(Transform holder, PlanGeometry.FloorShape s, System.Func<System.Action<MeshBuilder>, Mesh> meshOf)
         {
-            var outline = s.outline.ConvertAll(n => n.p);
-            var holes = s.holes.ConvertAll(h => h.ConvertAll(n => n.p));
-            float bottom = s.bottom, top = s.top;
+            // stairwells (M4.2): each piece of the slab, its holes and wells open
+            foreach (var (o, h) in PlanGeometry.FloorParts(s)) Floor(holder, o.ConvertAll(n => n.p), h.ConvertAll(x => x.ConvertAll(n => n.p)), s.bottom, s.top, meshOf);
+        }
+
+        static void Floor(Transform holder, List<Vector2> outline, List<List<Vector2>> holes, float bottom, float top, System.Func<System.Action<MeshBuilder>, Mesh> meshOf)
+        {
             void B(Vector2 c, Vector2 size, Vector2 axis) => Box(holder, new Vector3(c.x, (bottom + top) * 0.5f, c.y),
                 Quaternion.FromToRotation(Vector3.right, new Vector3(axis.x, 0f, axis.y)), new Vector3(size.x, top - bottom, size.y));
             var pieces = SimpleColliders.Rectilinear(outline, holes) ? null : SimpleColliders.ConvexPieces(outline, holes);
