@@ -55,6 +55,7 @@ namespace BasicBuilder.EditorTools
         [MenuItem(Menu + "Create roofed sample")]
         internal static BuildingData CreateRoofedSample()
         {
+            int group = Undo.GetCurrentGroup();
             var d = CreateSample();
             PlanEdits.Edit(d, "Roofed sample", p =>
             {
@@ -73,7 +74,9 @@ namespace BasicBuilder.EditorTools
             own.Changed();
             PlanMeshes.Build(own);
             Undo.RegisterCreatedObjectUndo(go, "Create Basic Builder 3 Own Roof");
-            Undo.ClearAll(); // the check starts from here
+            // one undo step removes the whole sample; the user's earlier undo history stays
+            Undo.CollapseUndoOperations(group);
+            Undo.SetCurrentGroupName("Create Basic Builder 3 Roofed Sample");
             return d;
         }
 
