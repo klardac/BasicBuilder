@@ -31,6 +31,7 @@ namespace BasicBuilder
             p.railings ??= new List<PlanRailing>();
             p.columns ??= new List<PlanColumn>(); // M7.1
             p.arrays ??= new List<PlanArray>(); // M7.2
+            p.cutters ??= new List<PlanCutter>(); // M7.3
             foreach (var w in p.walls) if (w != null) w.faces ??= new List<PlanFace>(); // M6.5a
             foreach (var r in p.roofs) if (r != null) r.parts ??= new List<PlanRoofPart>();
             return true;
@@ -180,6 +181,16 @@ namespace BasicBuilder
                     if (!levels.Contains(c.level)) Bad("column " + c.id + " is on no level");
                     if (!Finite(c.position.x) || !Finite(c.position.y) || !Finite(c.rotation) || !Finite(c.baseOffset) || !(c.width > 0f) || !(c.depth > 0f) || !(c.height > 0f)
                         || !Finite(c.taper) || !Finite(c.entasis) || c.sides < 3 || c.cornerSegments < 1 || c.shaftSegments < 1 || (int)c.section < 0 || (int)c.section > 2) Bad("column " + c.id + " has a bad size");
+                }
+            if (p.cutters != null)
+                foreach (var c in p.cutters)
+                {
+                    if (c == null || c.targets == null) { Bad("a cutter is missing"); continue; }
+                    Id(c.id, "cutter");
+                    if (!levels.Contains(c.level)) Bad("cutter " + c.id + " is on no level");
+                    if (!(c.size.x > 0f) || !(c.size.y > 0f) || !(c.size.z > 0f) || !Finite(c.size.x) || !Finite(c.size.y) || !Finite(c.size.z)
+                        || !Finite(c.position.x) || !Finite(c.position.y) || !Finite(c.position.z) || !Finite(c.rotation) || c.sides < 3 || c.sides > 64
+                        || (int)c.shape < 0 || (int)c.shape > 2 || (int)c.targetMode < 0 || (int)c.targetMode > 3) Bad("cutter " + c.id + " has a bad size");
                 }
             if (p.arrays != null)
                 foreach (var a in p.arrays)
@@ -527,6 +538,23 @@ namespace BasicBuilder
 
         public static PlanArray Array(BuildingPlan p, PartId id) => p.arrays?.Find(a => a.id == id);
 
+        /// <summary>A cutter on a level (M7.3); its settings as given, else a 1 m box.</summary>
+        public static PartId AddCutter(BuildingPlan p, PartId level, PlanCutter settings = null)
+        {
+            if (!p.levels.Exists(l => l.id == level)) return PartId.None;
+            var c = settings ?? new PlanCutter();
+            c.id = PartId.New();
+            c.level = level;
+            c.targets ??= new List<PartId>();
+            p.cutters ??= new List<PlanCutter>();
+            p.cutters.Add(c);
+            return c.id;
+        }
+
+        public static PlanCutter Cutter(BuildingPlan p, PartId id) => p.cutters?.Find(c => c.id == id);
+
+        public static bool RemoveCutter(BuildingPlan p, PartId id) => p.cutters != null && p.cutters.RemoveAll(c => c.id == id) > 0;
+
         public static bool RemoveArray(BuildingPlan p, PartId id) => p.arrays != null && p.arrays.RemoveAll(a => a.id == id) > 0;
 
         public static bool RemoveRailing(BuildingPlan p, PartId id) => p.railings.RemoveAll(r => r.id == id) > 0;
@@ -573,6 +601,7 @@ namespace BasicBuilder
             foreach (var st in p.stairs.FindAll(s => s.level == level)) RemoveStairs(p, st.id);
             p.railings.RemoveAll(r => r.level == level);
             p.columns?.RemoveAll(c => c.level == level);
+            p.cutters?.RemoveAll(c => c.level == level);
             p.levels.RemoveAll(l => l.id == level);
             foreach (var st in arriving)
             {

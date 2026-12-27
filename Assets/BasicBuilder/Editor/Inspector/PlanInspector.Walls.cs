@@ -49,6 +49,7 @@ namespace BasicBuilder.EditorTools
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Wall, i);
             ArrayFold(d, w.id);
+            CutFold(d, w.id);
             if (Fold($"Openings ({openings.Count})", false))
                 foreach (var o in openings)
                 {

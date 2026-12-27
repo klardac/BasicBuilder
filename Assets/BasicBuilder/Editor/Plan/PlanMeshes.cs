@@ -41,6 +41,10 @@ namespace BasicBuilder.EditorTools
             public MeshBuilder mb;
             public Material[] mats;
             public int[] slotOf = new int[0];
+            // M7.3: its geometry before its cutters (null: not cut), and the box of that geometry
+            public MeshBuilder uncut;
+            public MeshBuilder boxed;
+            public Bounds box;
         }
 
         sealed class Live
@@ -504,6 +508,7 @@ namespace BasicBuilder.EditorTools
                     var mats = PlanGeometry.ColumnMaterials(p, c);
                     Extra(l, kept, sb, c.id, PartKind.Column, i, PlanGeometry.ColumnSignature(p, c, mats), mats, mb => PlanGeometry.MeshColumn(mb, p, c));
                 }
+            using (PlanTiming.Time("build: cuts")) Cuts(p, l, sb);
             l.parts = kept;
             // which of the parts' slots share a material: the submesh layout, the only thing of the materials in the key
             LayOut(l.order, l.materials);
@@ -538,6 +543,63 @@ namespace BasicBuilder.EditorTools
                 pruneAt = Mathf.Max(1024, geometry.Count * 2);
             }
             return mb;
+        }
+
+        // ------------------------------------------------------------------ M7.3: cutters
+
+        // a part's cut geometry by its signature and its cutters', shared as the parts' geometry is
+        static readonly Dictionary<string, System.WeakReference<MeshBuilder>> cuts = new Dictionary<string, System.WeakReference<MeshBuilder>>();
+
+        static Bounds Box(Piece piece)
+        {
+            if (piece.boxed == piece.mb) return piece.box;
+            var mb = piece.mb;
+            var b = new Bounds(mb.VertexCount > 0 ? mb.Position(0) : Vector3.zero, Vector3.zero);
+            for (int i = 1; i < mb.VertexCount; i++) b.Encapsulate(mb.Position(i));
+            piece.boxed = mb;
+            return piece.box = b;
+        }
+
+        // the parts the cutters touch made with their cuts (only theirs: the other parts' keys stay as they were)
+        static void Cuts(BuildingPlan p, Live l, StringBuilder sb)
+        {
+            foreach (var piece in l.order)
+            {
+                if (piece.uncut != null) { piece.mb = piece.uncut; piece.uncut = null; } // as made this time, before its cut
+                if (p.cutters == null || p.cutters.Count == 0 || !PlanCutters.Cuts(piece.kind)) continue;
+                var cutters = PlanCutters.For(p, piece.kind, piece.index, Box(piece));
+                if (cutters == null) continue;
+                var id = piece.kind switch
+                {
+                    PartKind.Wall => p.walls[piece.index].id, PartKind.Floor => p.floors[piece.index].id, PartKind.Roof => p.roofs[piece.index].id,
+                    PartKind.Column => p.columns[piece.index].id, _ => p.stairs[piece.index].id,
+                };
+                int first = Mathf.Max(piece.mb.SubmeshCount, piece.mats.Length);
+                string key = piece.sig + "|" + first + PlanCutters.Signature(p, cutters);
+                if (!cuts.TryGetValue(key, out var weak) || !weak.TryGetTarget(out var cut))
+                {
+                    cut = PlanCutters.Cut(piece.mb, p, cutters, first, out string why);
+                    if (cut == null) { PlanCutters.Failed[id] = why; Debug.LogWarning($"Basic Builder 3: a cut of {piece.kind} {id} failed ({why}); it is left uncut."); continue; }
+                    cuts[key] = new System.WeakReference<MeshBuilder>(cut);
+                }
+                PlanCutters.Failed.Remove(id);
+                sb.Append(key.Substring(piece.sig.Length)).Append('#');
+                if (cut == piece.mb) continue; // its box met a cutter, its geometry did not
+                var mats = new Material[first + cutters.Count];
+                for (int s = 0; s < first; s++) mats[s] = s < piece.mats.Length ? piece.mats[s] : piece.mats[0];
+                for (int k = 0; k < cutters.Count; k++) mats[first + k] = cutters[k].material != null ? cutters[k].material : piece.mats[0];
+                piece.uncut = piece.mb;
+                piece.mb = cut;
+                piece.mats = mats;
+            }
+        }
+
+        /// <summary>The building's parts cut by its cutters as made last (their kind, index in the resolved plan and geometry).</summary>
+        internal static List<(PartKind kind, int index, MeshBuilder mb)> CutParts(BuildingData d)
+        {
+            var r = new List<(PartKind, int, MeshBuilder)>();
+            foreach (var piece in Track(d).order) if (piece.uncut != null) r.Add((piece.kind, piece.index, piece.mb));
+            return r;
         }
 
         // a part made by one call: kept while its signature is the same

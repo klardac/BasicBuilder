@@ -34,6 +34,8 @@ namespace BasicBuilder
         public List<PlanColumn> columns = new List<PlanColumn>();
         /// <summary>Arrays (M7.2): copies of parts made from them, never written into the plan.</summary>
         public List<PlanArray> arrays = new List<PlanArray>();
+        /// <summary>Boolean cutters (M7.3): shapes taken out of the parts they target.</summary>
+        public List<PlanCutter> cutters = new List<PlanCutter>();
         /// <summary>The building's colliders (A4.3): boxes and few convex pieces (Simple), its exact mesh (Mesh), or none.</summary>
         public PartCollider colliders = PartCollider.Simple;
         /// <summary>
@@ -292,6 +294,33 @@ namespace BasicBuilder
     }
 
     public enum ArrayType { Linear = 0, Grid = 1, Mirror = 2 }
+
+    public enum PlanCutterShape { Box = 0, Cylinder = 1, Prism = 2 }
+
+    /// <summary>What a cutter cuts (on its level): the parts it names (none: nothing), every wall, every floor, or every part it can.</summary>
+    public enum CutTargetMode { SelectedParts = 0, AllWalls = 1, AllFloors = 2, EntireLevel = 3 }
+
+    /// <summary>
+    /// A boolean cutter (M7.3): a box, a cylinder or a prism of <see cref="sides"/> taken out of the parts it targets (walls,
+    /// floors, roofs, columns, stairs; an array's copy too, by its id), after the arrays are made. Not an object: drawn and
+    /// moved in the Scene view. <see cref="position"/> is its middle: plan x, height above its level's floor, plan z.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanCutter
+    {
+        public PartId id;
+        public PartId level;
+        public PlanCutterShape shape;
+        public Vector3 position = new Vector3(0f, 1.2f, 0f);
+        public float rotation;
+        /// <summary>Width (x), height (y), depth (z); a cylinder's and a prism's are across their corners.</summary>
+        public Vector3 size = new Vector3(1f, 1f, 1f);
+        [Range(3, 64)] public int sides = 24;
+        public CutTargetMode targetMode;
+        public List<PartId> targets = new List<PartId>();
+        /// <summary>The faces the cut opens (empty: the material of the part it cuts).</summary>
+        public Material material;
+    }
 
     /// <summary>A copy an array does not make (M7.2c: removed, or made a part of its own).</summary>
     [Serializable]

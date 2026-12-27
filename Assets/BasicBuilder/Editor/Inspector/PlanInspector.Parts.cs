@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -55,6 +56,7 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Floor, i), q => PlanPaint.ResetOverrides(q, PartKind.Floor, i));
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Floor, i);
+            CutFold(d, fl.id);
             Buttons(("Unlink Outline", fl.source != OutlineSource.Independent, () => DirectEdit.UnlinkFloor(d, id)), ("Select Building", true, () => SelectBuilding(d)));
         }
 
@@ -99,6 +101,7 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Roof, i), q => PlanPaint.ResetOverrides(q, PartKind.Roof, i));
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Roof, i);
+            CutFold(d, r.id);
             if (Fold($"Roof Parts ({r.parts.Count})", false))
                 foreach (var rp in r.parts)
                 {
@@ -204,8 +207,108 @@ namespace BasicBuilder.EditorTools
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Stairs, i);
             ArrayFold(d, id);
+            CutFold(d, id);
             var railing = f.plan.railings.FirstOrDefault(r => r.stairs == id);
             Buttons(("Select Railing", railing != null, () => Select(d, railing.id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        // ------------------------------------------------------------------ cutters (M7.3)
+
+        // on a part a cutter can cut: the cutters that cut it, or a new one
+        static void CutFold(BuildingData d, PartId id)
+        {
+            var p = d.Plan;
+            if (!Fold("Cut", false)) return;
+            if (PlanCutters.Failed.TryGetValue(id, out var why)) EditorGUILayout.HelpBox("Its last cut failed, so it is shown uncut: " + why, MessageType.Warning);
+            if (p.cutters != null)
+                foreach (var c in p.cutters)
+                    if (c.targetMode == CutTargetMode.SelectedParts && c.targets.Contains(id) && GUILayout.Button($"Select Cutter ({c.shape})", EditorStyles.miniButton)) Select(d, c.id);
+            if (GUILayout.Button(new GUIContent("Add Cutter", "A box cutting this part only: move and size it in the Scene view or here."), EditorStyles.miniButton)) AddCutter(d, id);
+        }
+
+        /// <summary>A 1 m box cutter on a part (its middle), cutting it only; selected. One Undo step.</summary>
+        internal static PartId AddCutter(BuildingData d, PartId part)
+        {
+            var p = d.Plan;
+            if (!d.TryFind(part, out var found)) return PartId.None;
+            var level = BuilderContext.LevelOf(d, part);
+            float elevation = p.levels.Find(l => l.id == level).elevation;
+            var c = new PlanCutter { targetMode = CutTargetMode.SelectedParts, targets = new List<PartId> { part } };
+            switch (found.kind)
+            {
+                case PartKind.Wall:
+                {
+                    var w = p.walls[found.index];
+                    Vector2 a = w.corners[0].position, b = w.corners[1 % w.corners.Count].position, m = (a + b) * 0.5f;
+                    c.position = new Vector3(m.x, 1.2f, m.y);
+                    c.rotation = Mathf.Atan2(b.x - a.x, b.y - a.y) * Mathf.Rad2Deg - 90f;
+                    c.size = new Vector3(1f, 1f, w.thickness + 0.4f);
+                    break;
+                }
+                case PartKind.Floor:
+                {
+                    var m = Vector2.zero; foreach (var q in p.floors[found.index].corners) m += q.position; m /= Mathf.Max(1, p.floors[found.index].corners.Count);
+                    c.position = new Vector3(m.x, 0f, m.y);
+                    break;
+                }
+                case PartKind.Roof:
+                {
+                    var m = Vector2.zero; foreach (var q in p.roofs[found.index].corners) m += q.position; m /= Mathf.Max(1, p.roofs[found.index].corners.Count);
+                    c.position = new Vector3(m.x, p.levels.Find(l => l.id == level).height + 1f, m.y);
+                    break;
+                }
+                case PartKind.Column: { var x = p.columns[found.index]; c.position = new Vector3(x.position.x, 1.2f, x.position.y); break; }
+                case PartKind.Stairs: { var x = p.stairs[found.index]; c.position = new Vector3(x.position.x, 1f, x.position.y); break; }
+                default: return PartId.None;
+            }
+            var made = PartId.None;
+            if (!PlanFields.Commit(d, "Add Cutter", q => made = BuildingPlanOps.AddCutter(q, level, c))) return PartId.None;
+            Select(d, made);
+            return made;
+        }
+
+        static void Cutter(BuildingData d, PartId id)
+        {
+            if (!d.TryFind(id, out var part)) return;
+            int i = part.index;
+            var f = new PlanFields(d, PartKind.Cutter, i, id);
+            var c = f.plan.cutters[i];
+            Title("Cutter");
+            if (Fold("Shape"))
+            {
+                f.Enum("Shape", c.shape, (q, v) => q.cutters[i].shape = v);
+                if (c.shape == PlanCutterShape.Prism) f.Int("Sides", c.sides, (q, v) => q.cutters[i].sides = v, 3, 64);
+                if (c.shape == PlanCutterShape.Cylinder) f.Int("Segments", c.sides, (q, v) => q.cutters[i].sides = v, 8, 64);
+                f.Length("Width", c.size.x, (q, v) => q.cutters[i].size.x = v, 0.01f, 50f);
+                f.Length("Height", c.size.y, (q, v) => q.cutters[i].size.y = v, 0.01f, 50f);
+                f.Length("Depth", c.size.z, (q, v) => q.cutters[i].size.z = v, 0.01f, 50f);
+                f.Length("X", c.position.x, (q, v) => q.cutters[i].position.x = v, -1000f, 1000f);
+                f.Length("Height Above Floor", c.position.y, (q, v) => q.cutters[i].position.y = v, -50f, 100f, "Its middle, above its level's floor.");
+                f.Length("Z", c.position.z, (q, v) => q.cutters[i].position.z = v, -1000f, 1000f);
+                f.Angle("Rotation", c.rotation, (q, v) => q.cutters[i].rotation = v, -180f, 180f);
+            }
+            if (Fold("Targets"))
+            {
+                f.Enum("Target Mode", c.targetMode, (q, v) => q.cutters[i].targetMode = v, "Selected Parts: those listed (none: nothing is cut). The others: on its level.");
+                if (c.targetMode == CutTargetMode.SelectedParts)
+                {
+                    if (c.targets.Count == 0) EditorGUILayout.HelpBox("No part listed: it cuts nothing.", MessageType.Info);
+                    foreach (var t in c.targets.ToList())
+                        using (new EditorGUILayout.HorizontalScope())
+                        {
+                            bool live = d.TryFind(t, out var tp);
+                            bool copy = !live && PlanArrays.CopyOf(d, t, out _);
+                            GUILayout.Label(live ? tp.kind.ToString() : copy ? "An array's copy" : "(gone)");
+                            if (live && GUILayout.Button("Select", EditorStyles.miniButton, GUILayout.Width(55f))) Select(d, t);
+                            var gone = t;
+                            if (GUILayout.Button("Remove", EditorStyles.miniButton, GUILayout.Width(60f))) PlanFields.Commit(d, "Cutter Target", q => q.cutters[i].targets.Remove(gone));
+                        }
+                }
+                if (c.targetMode != CutTargetMode.SelectedParts && c.targetMode != CutTargetMode.AllFloors && f.plan.colliders == PartCollider.Simple)
+                    EditorGUILayout.HelpBox("Stairs it cuts keep their ramp collider.", MessageType.None);
+            }
+            if (Fold("Surfaces")) f.Material("Cut Faces", c.material, (q, v) => q.cutters[i].material = v, "The faces the cut opens. Empty: the material of the part it cuts.");
+            Buttons(("Delete Cutter", true, () => { if (PlanFields.Commit(d, "Delete Cutter", q => BuildingPlanOps.RemoveCutter(q, id))) SelectBuilding(d); }), ("Select Building", true, () => SelectBuilding(d)));
         }
 
         // ------------------------------------------------------------------ arrays (M7.2)
@@ -366,6 +469,7 @@ namespace BasicBuilder.EditorTools
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Column, i);
             ArrayFold(d, id);
+            CutFold(d, id);
             Buttons(("Place More Like This", true, () => { Select(d, id); PlaceColumnsTool.Activate(); }), ("Select Building", true, () => SelectBuilding(d)));
         }
 

@@ -342,6 +342,7 @@ namespace BasicBuilder.EditorTools
                 PartKind.Railing => p => BuildingPlanOps.RemoveRailing(p, id),
                 PartKind.Column => p => BuildingPlanOps.RemoveColumn(p, id),
                 PartKind.Array => p => BuildingPlanOps.RemoveArray(p, id),
+                PartKind.Cutter => p => BuildingPlanOps.RemoveCutter(p, id),
                 PartKind.Room => p =>
                 {
                     // its floor and roof go with it, as in 2.x; its walls stay (another room may use them)

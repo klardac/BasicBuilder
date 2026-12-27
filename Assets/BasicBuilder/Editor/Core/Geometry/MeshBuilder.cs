@@ -99,6 +99,19 @@ namespace BasicBuilder.EditorTools
         /// <summary>Makes sure the mesh has at least this many submeshes (empty ones are allowed).</summary>
         public void EnsureSubmeshes(int count) { if (count > 0) Sub(count - 1); }
 
+        /// <summary>M7.3: what a cut made (its positions, normals, first UVs in metres and submeshes), as a builder.</summary>
+        internal static MeshBuilder From(CutResult r)
+        {
+            var mb = new MeshBuilder { keepPrimitives = false };
+            var uv = r.uvs != null && r.uvs.Length > 0 ? r.uvs[0] : null;
+            for (int i = 0; i < r.positions.Count; i++)
+                mb.AddVertex(r.positions[i], i < r.normals.Count ? r.normals[i] : Vector3.up, uv != null && i < uv.Count ? uv[i] : Vector2.zero);
+            mb.EnsureSubmeshes(r.submeshes.Length);
+            for (int s = 0; s < r.submeshes.Length; s++)
+                for (int i = 0; i + 2 < r.submeshes[s].Count; i += 3) mb.AddTriangle(r.submeshes[s][i], r.submeshes[s][i + 1], r.submeshes[s][i + 2], s);
+            return mb;
+        }
+
         /// <summary>
         /// Adds the quad a-b-c-d. Corners go clockwise seen from the front (Unity's winding).
         /// A quad with two equal corners is added as a triangle; a quad with no area is skipped.

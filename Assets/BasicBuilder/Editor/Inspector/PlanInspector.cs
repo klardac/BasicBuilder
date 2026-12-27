@@ -43,6 +43,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Railing: Railing(d, sel.PartId); break;
                 case PartKind.Column: Column(d, sel.PartId); break;
                 case PartKind.Array: Array(d, sel.PartId); break;
+                case PartKind.Cutter: Cutter(d, sel.PartId); break;
                 case PartKind.Level: Level(d, sel.PartId); break;
                 default: Building(d); break;
             }

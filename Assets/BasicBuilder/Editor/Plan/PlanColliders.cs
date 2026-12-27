@@ -63,7 +63,9 @@ namespace BasicBuilder.EditorTools
             {
                 // M5.7a: the colliders there are set again rather than destroyed and made again (a MouseUp's largest cost)
                 Reuse(holder);
-                try { Simple(p, holder, want, settings); }
+                var cut = new Dictionary<(PartKind, int), MeshBuilder>();
+                if (p.cutters != null && p.cutters.Count > 0) foreach (var (k, i, mb) in PlanMeshes.CutParts(d)) cut[(k, i)] = mb;
+                try { Simple(p, holder, want, settings, cut); }
                 finally { Unused(); }
             }
             foreach (var c in holder.GetComponentsInChildren<Collider>(true))
@@ -266,7 +268,7 @@ namespace BasicBuilder.EditorTools
             b.size = size;
         }
 
-        static void Simple(BuildingPlan p, Transform holder, string key, BuildingColliders settings)
+        static void Simple(BuildingPlan p, Transform holder, string key, BuildingColliders settings, Dictionary<(PartKind, int), MeshBuilder> cut)
         {
             // made again when not there, or lost (after a reload); the holders using them stay listed
             bool made = !meshes.TryGetValue(key, out var e) || e.meshes.Exists(m => m == null);
@@ -288,10 +290,16 @@ namespace BasicBuilder.EditorTools
             if (p.mergeColliders) pending = new Dictionary<string, (Quaternion, List<Bounds>)>();
             try
             {
-                for (int i = 0; i < p.walls.Count; i++) Walls(holder, PlanGeometry.Spec(p, i));
-                for (int i = 0; i < p.floors.Count; i++) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
+                // M7.3: a part a cutter cut is no box: its cut mesh is its collider (no invisible wall where the cut is)
+                for (int i = 0; i < p.walls.Count; i++) if (!cut.ContainsKey((PartKind.Wall, i))) Walls(holder, PlanGeometry.Spec(p, i));
+                for (int i = 0; i < p.floors.Count; i++) if (!cut.ContainsKey((PartKind.Floor, i))) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
                 foreach (var rl in p.railings) Railing(holder, PlanGeometry.Railing(p, rl, out var turn, out var at), turn, at);
-                if (p.columns != null) foreach (var c in p.columns) Column(holder, p, c);
+                if (p.columns != null) for (int i = 0; i < p.columns.Count; i++) if (!cut.ContainsKey((PartKind.Column, i))) Column(holder, p, p.columns[i]);
+                if (cut.Count > 0)
+                {
+                    var cm = MeshOf(mb => { foreach (var kv in cut) if (kv.Key.Item1 != PartKind.Roof && kv.Key.Item1 != PartKind.Stairs) mb.Append(kv.Value, new int[kv.Value.SubmeshCount]); });
+                    if (cm != null && cm.vertexCount > 0) Add<MeshCollider>(holder, "Cut Parts").sharedMesh = cm;
+                }
             }
             finally
             {
@@ -320,9 +328,13 @@ namespace BasicBuilder.EditorTools
                     {
                         var spec = PlanGeometry.Roof(p, i, out float bottom);
                         int from = mb.VertexCount;
-                        var part = new MeshBuilder { keepPrimitives = false };
-                        PlanGeometry.MeshRoof(part, spec, bottom);
-                        mb.Append(part, One);
+                        if (cut.TryGetValue((PartKind.Roof, i), out var cr)) mb.Append(cr, new int[cr.SubmeshCount]);
+                        else
+                        {
+                            var part = new MeshBuilder { keepPrimitives = false };
+                            PlanGeometry.MeshRoof(part, spec, bottom);
+                            mb.Append(part, One);
+                        }
                         RoofMesher.Surface surface = null;
                         foreach (var rp in p.roofs[i].parts)
                         {
