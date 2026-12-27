@@ -181,6 +181,7 @@ namespace BasicBuilder.EditorTools
                         0 => (() => f.topMaterial, m => f.topMaterial = m),
                         1 => (() => f.bottomMaterial, m => f.bottomMaterial = m),
                         2 => (() => f.edgeMaterial, m => f.edgeMaterial = m),
+                        3 => (() => p.foundationMaterial, m => p.foundationMaterial = m), // the foundation skirt (the building's)
                         _ => null,
                     };
                 case PartKind.Roof:

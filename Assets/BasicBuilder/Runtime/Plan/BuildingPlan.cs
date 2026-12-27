@@ -43,6 +43,13 @@ namespace BasicBuilder
         /// that one box. The same shape for physics, fewer colliders. Off: a box for each piece, as before.
         /// </summary>
         public bool mergeColliders;
+        /// <summary>
+        /// A foundation skirt (M7.4) round the outside of the first level's floors, from their slab down to this far below the
+        /// level's floor (m), for uneven ground, as 2.43's. 0: none.
+        /// </summary>
+        public float foundationDepth;
+        /// <summary>The foundation skirt's material. None: the theme's outside wall material, else the walls' default.</summary>
+        public Material foundationMaterial;
     }
 
     /// <summary>

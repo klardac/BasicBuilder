@@ -47,6 +47,7 @@ namespace BasicBuilder
             if (p.schema < 1 || p.schema > BuildingPlan.Current) { Bad("schema " + p.schema + " is not 1.." + BuildingPlan.Current); return false; }
             if (p.building.IsNone) Bad("the building has no id");
             if (p.levels == null || p.walls == null || p.openings == null) { Bad("a part list is missing"); return false; }
+            if (!(p.foundationDepth >= 0f && p.foundationDepth <= 100f)) Bad("the foundation depth " + p.foundationDepth + " is not 0..100 m");
 
             var seen = new HashSet<PartId>();
             void Id(PartId id, string what) { if (id.IsNone) Bad(what + " has no id"); else if (!seen.Add(id)) Bad(what + " " + id + " uses an id already taken"); }

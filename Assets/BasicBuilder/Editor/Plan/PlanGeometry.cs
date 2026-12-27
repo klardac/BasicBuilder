@@ -249,6 +249,9 @@ namespace BasicBuilder.EditorTools
             /// <summary>Stairwells made from the plan (M4.2): cut as holes, or as notches where they run over the edge.</summary>
             public List<List<Node2>> wells;
             public float bottom, top;
+            /// <summary>The foundation skirt (M7.4): the outline's edges it hangs from (none: no skirt) and how far down it goes.</summary>
+            public List<(Vector2 a, Vector2 b)> skirt;
+            public float skirtBottom;
         }
 
         /// <summary>
@@ -369,7 +372,43 @@ namespace BasicBuilder.EditorTools
                 s.holes.Add(PlanOps.ToNodes(pts, true));
             }
             s.wells = f.stairwells ? Stairwells(p, f, s) : new List<List<Node2>>();
+            if (Founded(p, f))
+            {
+                s.skirt = Skirt(p, f, s.outline);
+                s.skirtBottom = Mathf.Min(s.bottom - 0.01f, elevation - p.foundationDepth);
+            }
             return s;
+        }
+
+        /// <summary>Whether the floor has a foundation skirt: the building has one and the floor is on its first level (as 2.43's).</summary>
+        public static bool Founded(BuildingPlan p, PlanFloor f) => p.foundationDepth > 0f && p.levels.Count > 0 && f.level == p.levels[0].id;
+
+        // the outline's edges, anticlockwise, but those another floor of the level shares (inside the building)
+        static List<(Vector2, Vector2)> Skirt(BuildingPlan p, PlanFloor f, List<Node2> outline)
+        {
+            var pts = outline.ConvertAll(n => n.p);
+            float area = 0f;
+            for (int i = 0; i < pts.Count; i++) { var a = pts[i]; var b = pts[(i + 1) % pts.Count]; area += a.x * b.y - b.x * a.y; }
+            if (area < 0f) pts.Reverse();
+            var shared = new List<List<Vector2>>();
+            foreach (var g in p.floors) if (g != f && g.level == f.level) shared.Add(FloorOutline(p, g).ConvertAll(q => q.position));
+            bool Shared(Vector2 a, Vector2 b)
+            {
+                foreach (var o in shared)
+                    for (int i = 0; i < o.Count; i++)
+                    {
+                        Vector2 c = o[i], d = o[(i + 1) % o.Count];
+                        if ((a - c).sqrMagnitude < 1e-6f && (b - d).sqrMagnitude < 1e-6f || (a - d).sqrMagnitude < 1e-6f && (b - c).sqrMagnitude < 1e-6f) return true;
+                    }
+                return false;
+            }
+            var r = new List<(Vector2, Vector2)>(pts.Count);
+            for (int i = 0; i < pts.Count; i++)
+            {
+                var a = pts[i]; var b = pts[(i + 1) % pts.Count];
+                if ((b - a).sqrMagnitude > 1e-8f && !Shared(a, b)) r.Add((a, b));
+            }
+            return r;
         }
 
         /// <summary>
@@ -466,16 +505,28 @@ namespace BasicBuilder.EditorTools
         {
             var t = p.theme;
             var top = Own(f.topMaterial, t != null ? t.floor : null, BuilderSystem.DefaultMaterial(BuilderSettings.instance.floorMaterial));
-            return new[] { top, Own(f.bottomMaterial, t != null ? t.ceiling : null, top), Own(f.edgeMaterial, t != null ? t.floorEdge : null, top) };
+            var bottom = Own(f.bottomMaterial, t != null ? t.ceiling : null, top);
+            var edge = Own(f.edgeMaterial, t != null ? t.floorEdge : null, top);
+            if (!Founded(p, f)) return new[] { top, bottom, edge };
+            return new[] { top, bottom, edge, Own(p.foundationMaterial, t != null ? t.wallOutside : null, BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial)) };
         }
 
         /// <summary>The slab, as 2.43's floor makes it; the holes it could not keep in <paramref name="refused"/>.</summary>
         public static void MeshFloor(MeshBuilder mb, FloorShape s, List<int> refused = null)
         {
-            mb.EnsureSubmeshes(3);
+            mb.EnsureSubmeshes(s.skirt != null ? 4 : 3);
             if (s.outline.Count < 3) return;
-            if (s.wells == null || s.wells.Count == 0) { Shapes.Slab(mb, s.outline, s.holes, s.bottom, s.top, 2, 0, 1, refused); return; }
-            foreach (var (outline, holes) in FloorParts(s, refused)) Shapes.Slab(mb, outline, holes, s.bottom, s.top, 2, 0, 1);
+            if (s.wells == null || s.wells.Count == 0) Shapes.Slab(mb, s.outline, s.holes, s.bottom, s.top, 2, 0, 1, refused);
+            else foreach (var (outline, holes) in FloorParts(s, refused)) Shapes.Slab(mb, outline, holes, s.bottom, s.top, 2, 0, 1);
+            if (s.skirt == null) return;
+            // the foundation skirt (M7.4): from the slab's bottom down, facing out like the edge, as 2.43's
+            foreach (var (a, b) in s.skirt)
+            {
+                var d = b - a;
+                var n = new Vector3(d.y, 0f, -d.x).normalized;
+                PlanarFill.Add(mb, new List<Vector3> { new Vector3(a.x, s.skirtBottom, a.y), new Vector3(b.x, s.skirtBottom, b.y), new Vector3(b.x, s.bottom, b.y), new Vector3(a.x, s.bottom, a.y) },
+                    n, UvFrame.Planar(n, new Vector3(0f, s.bottom, 0f)), 3);
+            }
         }
 
         /// <summary>A floor whose holes all fit inside its outline (else the edit that made it so is stopped).</summary>
@@ -616,6 +667,7 @@ namespace BasicBuilder.EditorTools
             foreach (var h in s.holes) { sb.Append('H'); foreach (var n in h) { F(n.p.x); F(n.p.y); sb.Append(n.hard ? 'h' : 's'); } }
             if (s.wells != null) foreach (var h in s.wells) { sb.Append('W'); foreach (var n in h) { F(n.p.x); F(n.p.y); } }
             sb.Append('|'); F(s.bottom); F(s.top);
+            if (s.skirt != null) { sb.Append('K'); F(s.skirtBottom); foreach (var (a, b) in s.skirt) { F(a.x); F(a.y); F(b.x); F(b.y); } }
             Materials(sb, mats);
             sb.Append(BuilderSystem.GeometryVersionId).Append(Version);
             return sb.ToString();

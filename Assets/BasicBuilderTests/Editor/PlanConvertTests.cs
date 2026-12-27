@@ -293,6 +293,21 @@ namespace BasicBuilder.Tests
             Assert.Greater(converted, 0, sb.ToString());
         }
 
+        [Test]
+        public void A243Foundation_IsThe3Foundation_NoBlocker()
+        {
+            var h = HouseOps.Create(new Vector3(-60f, 0f, 0f), new List<Vector2> { new Vector2(-5, -4), new Vector2(5, -4), new Vector2(5, 4), new Vector2(-5, 4) }, 1, 0.2f, null, HouseSide.MinusZ);
+            var b = Keep(h.GetComponent<Building>());
+            b.foundationDepth = 0.5f;
+            foreach (var f in b.GetComponentsInChildren<BuilderFloor>()) BuilderSystem.Refresh(f, true); // 2.43's skirt made
+            Assert.AreEqual(-0.5f, b.GetComponentsInChildren<MeshRenderer>().Min(r => r.bounds.min.y), 1e-3f);
+            var report = PlanConvert.Analyze(b);
+            Assert.IsTrue(report.Supported, report.ToMarkdown());
+            var d = Convert(b);
+            Assert.AreEqual(0.5f, d.Plan.foundationDepth);
+            Assert.AreEqual(-0.5f, d.GetComponent<MeshFilter>().sharedMesh.bounds.min.y, 1e-4f, "the skirt made");
+        }
+
         static int CountOf(Transform root, string holder)
         {
             var h = root.Find(holder);

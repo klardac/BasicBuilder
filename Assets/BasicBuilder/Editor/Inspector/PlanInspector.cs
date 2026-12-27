@@ -200,6 +200,10 @@ namespace BasicBuilder.EditorTools
                     using (new EditorGUI.IndentLevelScope())
                         f.Toggle("Merge Boxes", f.plan.mergeColliders, (q, v) => q.mergeColliders = v,
                             "Boxes that together make exactly one box become that box: the same shape, fewer colliders. Openings stay open.");
+                f.Length("Foundation Depth", f.plan.foundationDepth, (q, v) => q.foundationDepth = v, 0f, 100f, "A skirt round the outside of the first level's floors, this far down below its floor, for uneven ground. 0: none.");
+                if (f.plan.foundationDepth > 0f)
+                    using (new EditorGUI.IndentLevelScope())
+                        f.Material("Foundation Material", f.plan.foundationMaterial, (q, v) => q.foundationMaterial = v, "Empty: the theme's outside wall material.");
                 var theme = (BuildingTheme)EditorGUILayout.ObjectField(new GUIContent("Theme", "The materials the building's parts take where they have none of their own."), f.plan.theme, typeof(BuildingTheme), false);
                 if (theme != f.plan.theme) PlanFields.Commit(d, "Theme", q => q.theme = theme);
             }

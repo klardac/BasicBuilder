@@ -36,7 +36,7 @@ namespace BasicBuilder.EditorTools
     /// <see cref="Convert"/> of a building with nothing blocking it: a backup prefab, checked; the same root GameObject (its
     /// name, place, tag, layer and what refers to it stay) gets the plan; window and door models and the user's objects stay,
     /// those in an opening anchored to it; the 2.x parts go. One Undo step; anything failing puts the scene back as it was.
-    /// What 3.0 cannot hold yet blocks (mouldings, cutters, arrays, rugs, spiral stairs, foundations, a reference
+    /// What 3.0 cannot hold yet blocks (mouldings, cutters, arrays, rugs, spiral stairs, a reference
     /// from outside to a part), so an unsupported building is left as it is.
     /// </summary>
     internal static class PlanConvert
@@ -92,7 +92,6 @@ namespace BasicBuilder.EditorTools
             var f = new Found();
             var root = b.transform;
             if (b.GetComponent<MeshRenderer>() != null || b.GetComponent<BuildingData>() != null) r.blockers.Add("the building's own object already has a mesh renderer or a 3.0 plan");
-            if (b.foundationDepth > 0f) r.blockers.Add($"a foundation {b.foundationDepth} m deep: 3.0 has no foundation skirt yet");
             if (Mathf.Abs(root.lossyScale.x - 1f) > 1e-4f || Mathf.Abs(root.lossyScale.y - 1f) > 1e-4f || Mathf.Abs(root.lossyScale.z - 1f) > 1e-4f) r.notes.Add("the building is scaled: its 3.0 plan is in its own (scaled) space");
 
             // ------------------------------------------------------------------ what is in it
@@ -171,6 +170,8 @@ namespace BasicBuilder.EditorTools
             var p = BuildingPlanOps.New();
             p.levels.Clear();
             p.theme = b.theme;
+            p.foundationDepth = b.foundationDepth;
+            p.foundationMaterial = b.foundationMaterial;
             var levelOf = new Dictionary<BuildingLevel, PlanLevel>();
             var levels = b.GetLevels();
             foreach (var l in levels)
