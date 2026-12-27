@@ -485,6 +485,9 @@ namespace BasicBuilder.EditorTools
                     if (c.TryGetComponent<BuilderOpening>(out var o)) openings.Add(o);
             bool changed = r.hidden.RemoveAll(o => o == null) > 0;
             foreach (var o in r.hidden) if (!openings.Contains(o)) openings.Add(o);
+            // one kept hidden under the room that the list lost (an undo puts the list back, not where the opening was moved)
+            foreach (Transform c in r.transform)
+                if (c.TryGetComponent<BuilderOpening>(out var o) && !openings.Contains(o)) { openings.Add(o); r.hidden.Add(o); }
             while (walls.Count < Mathf.Max(1, pieces.Count)) walls.Add(NewPart<BuilderWall>(r, "Wall", walls.Count > 0 ? walls[0] : null));
 
             for (int k = 0; k < pieces.Count; k++)
@@ -811,6 +814,14 @@ namespace BasicBuilder.EditorTools
             // ------------------------------------------------------------------ lean-to roofs
 
         const string LeanToName = "Lean-to Roofs";
+
+        /// <summary>The room a roof belongs to (its own roof, or one of its lean-tos), whose walls give its outline and gable thickness; else null.</summary>
+        internal static BuilderRoom RoofOwner(BuilderRoof roof)
+        {
+            var p = roof != null ? roof.transform.parent : null;
+            if (p != null && p.name == LeanToName) p = p.parent;
+            return p != null ? p.GetComponent<BuilderRoom>() : null;
+        }
 
         /// <summary>
         /// A room without a roof of its own whose top a room on the level above covers only in part: the rest gets roofs that

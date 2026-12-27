@@ -528,16 +528,20 @@ namespace BasicBuilder.EditorTools
                 : r0.type == RoofType.Flat ? $"Flat · {Units.Length(r0.thickness)} thick · {Units.Length(r0.overhang)} overhang"
                 : $"{r0.type} · {r0.pitch:0}° · {Units.Length(r0.overhang)} overhang";
             InspectorUI.Header("Roof", summary, targets.Length == 1 ? BuilderSystem.Warnings(r0) : null, "Roof");
-            BuilderRoomEditor.Note(r0);
+            BuilderRoomEditor.Note(RoomLayout.RoofOwner(r0), "its outline follows the rooms under it, and its gable walls are as thick as this room's walls (set that on the room).");
             serializedObject.Update();
             EditorGUI.BeginChangeCheck();
             var type = serializedObject.FindProperty("type");
             var kind = type.hasMultipleDifferentValues ? (RoofType)(-1) : (RoofType)type.enumValueIndex;
             var wall = serializedObject.FindProperty("wall");
             bool follows = wall.objectReferenceValue != null && !wall.hasMultipleDifferentValues;
+            // a room's roof (or lean-to): its outline and gable walls are the room's, its wall thickness the room's
+            var rooms = targets.Select(t => RoomLayout.RoofOwner((BuilderRoof)t)).ToArray();
+            bool someRoomed = rooms.Any(x => x != null);
             using (InspectorUI.Section("Shape", "A roof that follows a wall takes its outline, top and thickness. Without one, drag the corners and side middles in the Scene view."))
             {
-                EditorGUILayout.PropertyField(wall, InspectorUI.Tip(wall, "Follows Wall"));
+                using (new EditorGUI.DisabledScope(someRoomed))
+                    EditorGUILayout.PropertyField(wall, InspectorUI.Tip(wall, "Follows Wall"));
                 InspectorUI.IconEnum(type, "Type", InspectorUI.RoofTypes);
                 if (kind != RoofType.Flat) InspectorUI.Angle(serializedObject.FindProperty("pitch"), "Pitch", 5f, 70f);
                 InspectorUI.Length(serializedObject.FindProperty("overhang"), "Overhang", 0f, 1.5f);
@@ -549,7 +553,11 @@ namespace BasicBuilder.EditorTools
                     var fill = serializedObject.FindProperty("fillGables");
                     EditorGUILayout.PropertyField(fill, InspectorUI.Tip(fill, "Gable Walls"));
                 }
-                if (kind != RoofType.Flat && !follows) InspectorUI.Length(serializedObject.FindProperty("gableThickness"), "Wall Thickness", 0.05f, 1f);
+                // a room's roof: its gable walls are as thick as the walls of the room it is on (the oldest of the rooms under it),
+                // shown, not set here (set the room's thickness)
+                if (kind != RoofType.Flat && !follows)
+                    using (new EditorGUI.DisabledScope(someRoomed))
+                        InspectorUI.Length(serializedObject.FindProperty("gableThickness"), someRoomed ? "Wall Thickness (room)" : "Wall Thickness", 0.05f, 1f);
                 if (kind != RoofType.Flat)
                 {
                     EditorGUILayout.PropertyField(serializedObject.FindProperty("ceiling"));

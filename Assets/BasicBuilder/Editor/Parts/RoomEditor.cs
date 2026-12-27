@@ -124,13 +124,14 @@ namespace BasicBuilder.EditorTools
         internal static BuilderRoom Owner(Component part) => part != null && part.transform.parent != null ? part.transform.parent.GetComponent<BuilderRoom>() : null;
 
         /// <summary>For a room's part: where its shape is edited.</summary>
-        internal static void Note(Component part)
+        internal static void Note(Component part) => Note(Owner(part));
+
+        internal static void Note(BuilderRoom room, string follows = "its shape follows the room.")
         {
-            var room = Owner(part);
             if (room == null) return;
             using (new EditorGUILayout.HorizontalScope())
             {
-                EditorGUILayout.HelpBox($"Part of the room '{room.name}': its shape follows the room.", MessageType.None);
+                EditorGUILayout.HelpBox($"Part of the room '{room.name}': {follows}", MessageType.None);
                 if (GUILayout.Button("Select Room", GUILayout.Width(90f), GUILayout.Height(38f))) Selection.activeGameObject = room.gameObject;
             }
         }

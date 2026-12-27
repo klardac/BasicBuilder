@@ -334,6 +334,227 @@ namespace BasicBuilder.Tests
             AssertWalkable(st, "after undo");
         }
 
+        // ------------------------------------------------------------------ S3/S5: a house from an empty scene, used
+
+        /// <summary>
+        /// The morning goal: from an empty scene a two-storey house (the Draw tool's House), every room walked to and both
+        /// flights walked, after inspector edits (an arched door, a flipped window, a room's wall thickness), undo and redo,
+        /// and saving and opening the scene again.
+        /// </summary>
+        [Test]
+        public void TwoStoreyHouse_FromAnEmptyScene_StaysUsable_ThroughEditsUndoAndSaving()
+        {
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            var h = HouseOps.Create(Vector3.zero, 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+            Assert.IsNotNull(h, HouseOps.LastProblem);
+            var b = h.GetComponent<Building>();
+            void Usable(string step)
+            {
+                BuilderSystem.RefreshAll();
+                Assert.IsEmpty(Unreachable(b), $"{step}: cannot be reached{Ways}");
+                var stairs = b.GetComponentsInChildren<BuilderStairs>();
+                Assert.AreEqual(1, stairs.Length, step);
+                foreach (var st in stairs) AssertWalkable(st, step);
+                var issues = b.GetComponentsInChildren<BuilderOpening>().Where(o => BuilderSystem.OpeningIssues.ContainsKey(o)).Select(o => $"{o.name}: {BuilderSystem.OpeningIssues[o]}");
+                Assert.IsEmpty(issues, step);
+            }
+            void Inspector(Object target, string label, System.Action<SerializedObject> change)
+            {
+                Undo.IncrementCurrentGroup();
+                var so = new SerializedObject(target);
+                change(so);
+                so.ApplyModifiedProperties();
+                Undo.SetCurrentGroupName(label);
+            }
+            Usable("built");
+
+            var door = b.GetComponentsInChildren<BuilderOpening>().First(o => o.name == "Interior Door");
+            Inspector(door, "Arch", so => so.FindProperty("shape").enumValueIndex = (int)OpeningShape.Arch);
+            Usable("an interior door made an arch");
+            Assert.AreEqual(OpeningShape.Arch, door.Shape);
+
+            var window = b.GetComponentsInChildren<BuilderOpening>().First(o => o.kind == OpeningKind.Window);
+            var facing = window.transform.forward;
+            OpeningOps.Flip(window);
+            Usable("a window flipped");
+            Assert.Less(Vector3.Dot(facing, window.transform.forward), -0.99f, "the window faces the other way");
+
+            var room = b.GetLevels()[0].GetComponentsInChildren<BuilderRoom>().First(r => r.name == "Living Room");
+            float before = room.Thickness;
+            Undo.IncrementCurrentGroup();
+            BuilderWallEditor.SetRoomThickness(new[] { room }, 0.25f);
+            Usable("a room's walls made thicker");
+            Assert.AreEqual(0.25f, room.Thickness, 1e-4f);
+            Undo.PerformUndo();
+            BuilderSystem.RefreshAll();
+            Assert.AreEqual(before, room.Thickness, 1e-4f, "undo");
+            Undo.PerformRedo();
+            Usable("redo");
+            Assert.AreEqual(0.25f, room.Thickness, 1e-4f, "redo");
+
+            int openings = b.GetComponentsInChildren<BuilderOpening>().Length, floors = b.GetComponentsInChildren<BuilderFloor>().Length;
+            string path = $"{Folder}/Stability House.unity";
+            Assert.IsTrue(UnityEditor.SceneManagement.EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), path));
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path);
+            b = Object.FindObjectsByType<BuilderHouse>(FindObjectsSortMode.None).Single().GetComponent<Building>();
+            Usable("saved and opened again");
+            Assert.AreEqual(openings, b.GetComponentsInChildren<BuilderOpening>().Length);
+            Assert.AreEqual(floors, b.GetComponentsInChildren<BuilderFloor>().Length);
+            Assert.IsTrue(b.GetComponentsInChildren<BuilderOpening>().Any(o => o.Shape == OpeningShape.Arch), "the arched door is saved");
+            Assert.AreEqual(0.25f, b.GetLevels()[0].GetComponentsInChildren<BuilderRoom>().First(r => r.name == "Living Room").Thickness, 1e-4f);
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+        }
+
+        [Test]
+        public void RoomMadeWider_ThenUndone_KeepsEveryDoorOnItsWall()
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            var h = HouseOps.Create(new Vector3(900f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+            made.Add(h.gameObject);
+            BuilderSystem.RefreshAll();
+            var b = h.GetComponent<Building>();
+            var doors = b.GetComponentsInChildren<BuilderOpening>().Where(o => o.kind == OpeningKind.Door).ToList();
+            var hall = b.GetLevels()[0].GetComponentsInChildren<BuilderRoom>().First(r => r.name == "Hall");
+            Undo.IncrementCurrentGroup();
+            var so = new SerializedObject(hall);
+            so.FindProperty("width").floatValue += 0.2f; // over the rooms beside it: a door on a side cut away is kept hidden
+            so.ApplyModifiedProperties();
+            BuilderSystem.RefreshAll();
+            Undo.PerformUndo();
+            BuilderSystem.RefreshAll();
+            foreach (var d in doors)
+            {
+                Assert.IsTrue(d.gameObject.activeInHierarchy, $"{d.name} is back after the undo (under {d.transform.parent.name})");
+                Assert.IsNotNull(d.transform.parent.GetComponent<BuilderWall>(), $"{d.name} is on a wall");
+            }
+            Assert.IsEmpty(Unreachable(b), Ways);
+        }
+
+        // ------------------------------------------------------------------ S4: no inspector field quietly goes back
+
+        /// <summary>
+        /// Every field the inspector lets one change on a house's parts (and on a lone wall), changed as the inspector does
+        /// and the parts built again, still holds what was set. Writes Logs/stability_fields.md.
+        /// </summary>
+        [Test]
+        public void InspectorFields_HoldWhatIsSet()
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            var h = HouseOps.Create(new Vector3(600f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+            made.Add(h.gameObject);
+            BuilderSystem.RefreshAll();
+            var b = h.GetComponent<Building>();
+            var lone = PartOps.CreateWall(new[] { new PlanPoint(new Vector2(0f, 0f)), new PlanPoint(new Vector2(4f, 0f)) }, false, root.transform, 0.2f, "Stability Lone Wall");
+            var targets = new List<(string label, Object o, string[] off)>
+            {
+                ("lone wall", lone, new string[0]),
+                // greyed out in the inspector for a room's wall (the room keeps them)
+                ("room wall", b.GetComponentsInChildren<BuilderWall>().First(w => w.GetComponentInParent<BuilderRoom>() != null), new[] { "thickness", "alignment", "closed", "autoJoin", "points" }),
+                ("room", b.GetComponentsInChildren<BuilderRoom>().First(), new string[0]),
+                ("window", b.GetComponentsInChildren<BuilderOpening>().First(o => o.kind == OpeningKind.Window), new string[0]),
+                ("door", b.GetComponentsInChildren<BuilderOpening>().First(o => o.name == "Interior Door"), new[] { "sillHeight" }),
+                ("floor", b.GetComponentsInChildren<BuilderFloor>().First(), new string[0]),
+                // a room's roof: its wall thickness is the room's (the inspector sets the room's instead, below)
+                ("roof", b.GetComponentsInChildren<BuilderRoof>().First(), new[] { "gableThickness" }),
+                ("stairs", b.GetComponentInChildren<BuilderStairs>(), new string[0]),
+                ("railing", b.GetComponentInChildren<BuilderRailing>(), new string[0]),
+            };
+            var report = new System.Text.StringBuilder("# Stability: inspector fields\n");
+            var back = new List<string>();
+            var quiet = new List<string>();
+            var parked = new HashSet<string>();
+            // what the scene looks like: every mesh (its size and place), material and collider of the house and the lone wall
+            string Look()
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (var g in new[] { b.gameObject, root })
+                {
+                    foreach (var f in g.GetComponentsInChildren<MeshFilter>()) if (f.sharedMesh != null) sb.Append(f.sharedMesh.vertexCount).Append(f.sharedMesh.bounds).Append(f.transform.position).Append(f.transform.rotation);
+                    foreach (var r in g.GetComponentsInChildren<MeshRenderer>()) sb.Append(string.Join(",", r.sharedMaterials.Select(m => m ? m.name : "-"))).Append(r.enabled);
+                    foreach (var c in g.GetComponentsInChildren<Collider>()) sb.Append(c.bounds).Append(c.enabled);
+                    sb.Append(g.GetComponentsInChildren<Transform>().Length);
+                }
+                return sb.ToString();
+            }
+            foreach (var (label, target, off) in targets)
+            {
+                if (target == null) { report.AppendLine($"- {label}: none in the house"); continue; }
+                var tc = (Component)target;
+                report.AppendLine($"- {label}: {tc.transform.parent?.parent?.name}/{tc.transform.parent?.name}/{tc.name} in the house {tc.transform.IsChildOf(b.transform) || tc.transform.IsChildOf(root.transform)} active {tc.gameObject.activeInHierarchy}");
+                var names = new List<string>();
+                var it = new SerializedObject(target).GetIterator();
+                for (bool enter = true; it.NextVisible(enter); enter = false)
+                    if (it.name != "m_Script" && !off.Contains(it.name)) names.Add(it.name);
+                int changed = 0;
+                foreach (var name in names)
+                {
+                    var so = new SerializedObject(target);
+                    var prop = so.FindProperty(name);
+                    var field = target.GetType().GetField(name, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                    var range = field?.GetCustomAttributes(typeof(UnityEngine.RangeAttribute), true).OfType<UnityEngine.RangeAttribute>().FirstOrDefault();
+                    var min = field?.GetCustomAttributes(typeof(MinAttribute), true).OfType<MinAttribute>().FirstOrDefault();
+                    string want;
+                    switch (prop.propertyType)
+                    {
+                        case SerializedPropertyType.Boolean: prop.boolValue = !prop.boolValue; want = prop.boolValue.ToString(); break;
+                        case SerializedPropertyType.Float:
+                        {
+                            float v = prop.floatValue, n = range != null ? Mathf.Lerp(range.min, range.max, Mathf.Abs(v - Mathf.Lerp(range.min, range.max, 0.4f)) < 1e-3f ? 0.6f : 0.4f)
+                                : Mathf.Max(min != null ? min.min : float.MinValue, v + Mathf.Max(0.05f, Mathf.Abs(v) * 0.1f));
+                            n = Mathf.Round(n * 1000f) / 1000f;
+                            prop.floatValue = n; want = n.ToString("0.###"); break;
+                        }
+                        case SerializedPropertyType.Integer:
+                        {
+                            int v = prop.intValue, n = range != null ? (v == (int)range.min ? (int)range.min + 1 : (int)range.min) : v + 1;
+                            prop.intValue = n; want = n.ToString(); break;
+                        }
+                        case SerializedPropertyType.Enum:
+                            if (prop.enumNames.Length < 2) continue;
+                            prop.enumValueIndex = (prop.enumValueIndex + 1) % prop.enumNames.Length; want = prop.enumNames[prop.enumValueIndex]; break;
+                        default: continue;
+                    }
+                    string look = Look();
+                    Undo.IncrementCurrentGroup();
+                    so.ApplyModifiedProperties();
+                    BuilderSystem.RefreshAll();
+                    if (Look() == look) quiet.Add($"{label}.{name} ({want})");
+                    var now = new SerializedObject(target).FindProperty(name);
+                    string got = now.propertyType switch
+                    {
+                        SerializedPropertyType.Boolean => now.boolValue.ToString(),
+                        SerializedPropertyType.Float => now.floatValue.ToString("0.###"),
+                        SerializedPropertyType.Integer => now.intValue.ToString(),
+                        _ => now.enumValueIndex >= 0 && now.enumValueIndex < now.enumNames.Length ? now.enumNames[now.enumValueIndex] : now.enumValueIndex.ToString(),
+                    };
+                    changed++;
+                    if (got != want) back.Add($"{label}.{name}: set {want}, holds {got}");
+                    Undo.PerformUndo();
+                    BuilderSystem.RefreshAll();
+                    foreach (var (l2, t2, _) in targets)
+                        if (t2 is Component c2 && c2 != null && !c2.gameObject.activeInHierarchy && !parked.Contains(l2))
+                        {
+                            parked.Add(l2);
+                            back.Add($"{l2} switched off (now under {c2.transform.parent?.name}) after {label}.{name} was set to {want} and undone");
+                        }
+                }
+                report.AppendLine($"- {label}: {changed} field(s) changed");
+            }
+            // a room's roof keeps its gable walls as thick as its room's walls (the inspector shows that field greyed out)
+            var roomRoof = b.GetComponentsInChildren<BuilderRoof>().First(x => RoomLayout.RoofOwner(x) != null);
+            var owner = RoomLayout.RoofOwner(roomRoof);
+            BuilderWallEditor.SetRoomThickness(b.GetLevels()[1].GetComponentsInChildren<BuilderRoom>(), 0.3f);
+            BuilderSystem.RefreshAll();
+            roomRoof = b.GetComponentsInChildren<BuilderRoof>().First(x => RoomLayout.RoofOwner(x) != null);
+            if (Mathf.Abs(roomRoof.gableThickness - 0.3f) > 1e-4f) back.Add($"a room roof's wall thickness: rooms 0.3, roof {roomRoof.gableThickness}");
+            foreach (var x in back) report.AppendLine("  - went back: " + x);
+            report.AppendLine($"- no change to any mesh, material or collider (may be right: hidden until another field is on, or not in this house): {string.Join(", ", quiet)}");
+            System.IO.File.WriteAllText("Logs/stability_fields.md", report.ToString());
+            Assert.IsEmpty(back, string.Join("\n", back));
+        }
+
         // ------------------------------------------------------------------ S1.2: every room can be reached
 
         /// <summary>
