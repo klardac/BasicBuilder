@@ -470,6 +470,7 @@ namespace BasicBuilder.EditorTools
             {
                 Mode.Walls => PlanDraw.Wall(target, pts, closed, Thickness, Style, SurfaceMaterial, FloorUnderRoom),
                 Mode.Room => PlanDraw.Room(target, pts[0], pts[1], Thickness, Style, SurfaceMaterial, RoofOnRoom),
+                Mode.Floor => PlanDraw.Floor(target, pts, SurfaceMaterial),
                 _ => PartId.None,
             };
             if (made.IsNone) BuilderToolRouter.Refuse("That would break the building's plan, so nothing was made.");

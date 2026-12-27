@@ -76,6 +76,20 @@ namespace BasicBuilder.EditorTools
                 return room;
             });
 
+        // a floor drawn by its corners, as the 2.x tool makes it: turning the plan's way (counter-clockwise), the tool's material
+        // on top
+        public static PartId Floor(DrawTarget t, IList<Vector3> world, Material top) =>
+            Write(t, "Draw Floor", world[0], (q, d, level) =>
+            {
+                var pts = Plan(d, world);
+                float area = 0f;
+                for (int i = 0; i < pts.Count; i++) area += pts[i].x * pts[(i + 1) % pts.Count].y - pts[(i + 1) % pts.Count].x * pts[i].y;
+                if (area < 0f) pts.Reverse();
+                var id = BuildingPlanOps.AddFloor(q, level, pts);
+                if (!id.IsNone && top != null) q.floors[Last(q.floors)].topMaterial = top;
+                return id;
+            });
+
         static void Style(PlanWall w, WallStyle style, Material front)
         {
             if (style == null) { if (front != null) w.frontMaterial = front; return; }

@@ -198,6 +198,38 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void AFloorDrawnOnA3Building_IsItsOwn_TurningThePlansWay()
+        {
+            var d = Plan(280f);
+            Selection.activeGameObject = d.gameObject;
+            BuilderContext.Refresh();
+            Assert.IsTrue(BuilderToolRouter.CanRun(Capability.DrawFloor));
+            int floors = d.Plan.floors.Count, legacy = Count<BuilderFloor>();
+            var shader = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var top = new Material(shader) { name = "Draw Floor Test" };
+            try
+            {
+                int group = Undo.GetCurrentGroup();
+                // drawn clockwise
+                var id = PlanDraw.Floor(DrawTarget.Current(), Line(d, new Vector2(10f, 10f), new Vector2(10f, 14f), new Vector2(16f, 14f), new Vector2(16f, 10f)), top);
+                Assert.IsFalse(id.IsNone);
+                var f = d.Plan.floors.Last();
+                Assert.AreEqual(floors + 1, d.Plan.floors.Count);
+                Assert.AreEqual(OutlineSource.Independent, f.source);
+                Assert.AreEqual(4, f.corners.Count);
+                float area = 0f;
+                for (int i = 0; i < 4; i++) area += f.corners[i].position.x * f.corners[(i + 1) % 4].position.y - f.corners[(i + 1) % 4].position.x * f.corners[i].position.y;
+                Assert.Greater(area, 0f, "counter-clockwise");
+                Assert.AreSame(top, f.topMaterial);
+                Assert.AreEqual(legacy, Count<BuilderFloor>(), "no 2.x floor on the way");
+                Assert.AreEqual(group + 1, Undo.GetCurrentGroup());
+                Undo.PerformUndo();
+                Assert.AreEqual(floors, d.Plan.floors.Count);
+            }
+            finally { Object.DestroyImmediate(top); }
+        }
+
+        [Test]
         public void HundredDrawsUndone_LeaveNoMesh()
         {
             var d = Plan(200f);
