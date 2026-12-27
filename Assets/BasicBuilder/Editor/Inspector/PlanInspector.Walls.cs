@@ -38,6 +38,7 @@ namespace BasicBuilder.EditorTools
                 else f.Length("Height", w.height, (q, v) => q.walls[i].height = v, 0.05f, 8f);
                 f.Enum("Line Is On", w.alignment, (q, v) => q.walls[i].alignment = v, "Where the drawn line runs through the wall: its centre, or one of its faces.");
                 f.Toggle("Closed Loop", w.closed, (q, v) => q.walls[i].closed = v, "The last corner joins the first.");
+                if (!w.closed) f.Toggle("Auto Join", w.autoJoin, (q, v) => q.walls[i].autoJoin = v, "Its ends are cut where they meet other walls. Off: they stay square, as drawn (other walls still join it).");
             }
             if (Fold("Surfaces"))
             {

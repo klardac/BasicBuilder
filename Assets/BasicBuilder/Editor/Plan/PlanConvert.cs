@@ -214,7 +214,6 @@ namespace BasicBuilder.EditorTools
                 var level = LevelOf(w, out bool lok);
                 var m = Space(w, out bool sok);
                 if (!lok || !sok) continue;
-                if (!w.autoJoin) r.blockers.Add($"{Name(w)} does not join the walls it meets: 3.0 walls always join");
                 var pts = new List<Vector2>();
                 foreach (var q in w.points)
                 {
@@ -227,6 +226,7 @@ namespace BasicBuilder.EditorTools
                 var pw = BuildingPlanOps.Wall(p, id);
                 for (int i = 0; i < pw.corners.Count; i++) { var c = pw.corners[i]; c.radius = w.points[i].radius; pw.corners[i] = c; }
                 pw.autoHeight = w.autoHeight; pw.height = w.height;
+                pw.autoJoin = w.autoJoin;
                 pw.baseOffset = w.baseOffset + m.MultiplyPoint3x4(Vector3.zero).y - level.elevation;
                 pw.alignment = w.alignment;
                 pw.frontMaterial = w.frontMaterial; pw.backMaterial = w.backMaterial; pw.edgeMaterial = w.edgeMaterial; pw.jambMaterial = w.jambMaterial;

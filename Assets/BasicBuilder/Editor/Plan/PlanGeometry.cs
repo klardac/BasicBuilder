@@ -80,7 +80,7 @@ namespace BasicBuilder.EditorTools
             };
             spec.top = spec.bottom + (w.autoHeight ? Mathf.Max(0.05f, ClearHeight(p, level) - w.baseOffset) : Mathf.Max(0.05f, w.height));
 
-            if (!spec.closed)
+            if (!spec.closed && w.autoJoin)
             {
                 var others = new List<WallJoins.Other>();
                 for (int k = 0; k < p.walls.Count; k++)

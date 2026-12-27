@@ -324,6 +324,19 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(d.Plan.levels[0].manualElevation);
         }
 
+        [Test]
+        public void A243WallThatDoesNotJoin_IsA3WallWithoutAutoJoin()
+        {
+            var o = OldHouse("Join", 120f);
+            var open = PartOps.CreateWall(new[] { new PlanPoint(12f, 0f), new PlanPoint(16f, 0f) }, false, o.b.GetLevels()[0].transform, 0.2f);
+            open.autoJoin = false;
+            BuilderSystem.Refresh(open, true);
+            Assert.IsTrue(PlanConvert.Analyze(o.b).Supported, PlanConvert.Analyze(o.b).ToMarkdown());
+            var d = Convert(o.b);
+            Assert.IsFalse(d.Plan.walls.Find(w => !w.closed).autoJoin);
+            Assert.IsTrue(d.Plan.walls.Find(w => w.closed).autoJoin);
+        }
+
         static int CountOf(Transform root, string holder)
         {
             var h = root.Find(holder);

@@ -386,6 +386,8 @@ namespace BasicBuilder
         public List<PlanCorner> corners = new List<PlanCorner>();
         public bool closed;
         [Min(0.01f)] public float thickness = 0.2f;
+        /// <summary>Auto Join (M7.4, 2.43's Join Other Walls): an open wall's ends cut where they meet other walls. Off: they stay square, as drawn (other walls still join it).</summary>
+        public bool autoJoin = true;
         public bool autoHeight = true;
         [Min(0.05f)] public float height = 2.8f;
         public float baseOffset;
