@@ -239,7 +239,6 @@ namespace BasicBuilder.EditorTools
                 foreach (var o in w.GetComponentsInChildren<BuilderOpening>(true))
                 {
                     if (o.Wall != w) continue;
-                    if (o.kind == OpeningKind.Niche && Mathf.Abs(o.nicheDepth - 0.1f) > 1e-4f) r.blockers.Add($"{Name(o)} is a niche {o.nicheDepth} m deep: 3.0 niches are 0.1 m");
                     if (o.shape != OpeningShape.Rectangle && o.smoothness != 4) r.blockers.Add($"{Name(o)} rounds in {o.smoothness} pieces: 3.0 rounds in 4");
                     var ot = o.transform;
                     Vector3 c = w.transform.InverseTransformPoint(ot.TransformPoint(new Vector3(o.holeOffset.x, o.holeOffset.y + o.height * 0.5f, 0f)));
@@ -265,6 +264,14 @@ namespace BasicBuilder.EditorTools
                     po.shape = o.shape; po.archRise = o.archRise; po.faceBack = o.faceBack; po.jambMaterial = o.jambMaterial;
                     po.trim = o.trim; po.trimSides = o.trimSides; po.trimWidth = o.trimWidth; po.trimDepth = o.trimDepth; po.trimMaterial = o.trimMaterial;
                     po.sill = o.sill; po.sillDepth = o.sillDepth; po.sillOverhang = o.sillOverhang; po.sillThickness = o.sillThickness;
+                    po.nicheDepth = o.nicheDepth;
+                    // its anchor (the 2.x opening's own place, where its models sit) from the hole, along the edge and up
+                    if (o.holeOffset != Vector2.zero)
+                    {
+                        Vector3 pivot = w.transform.InverseTransformPoint(ot.position);
+                        Vector2 a0 = pw.corners[best].position, ab0 = pw.corners[(best + 1) % pw.corners.Count].position - a0;
+                        po.holeOffset = new Vector2(along - Vector2.Dot(Plan(m, new Vector2(pivot.x, pivot.z)) - a0, ab0.normalized), bot.y - pivot.y);
+                    }
                     p.openings[k] = po;
                     r.openings++;
                     bool model = o.TryGetComponent(out MeshFilter mf) && mf.sharedMesh != null;

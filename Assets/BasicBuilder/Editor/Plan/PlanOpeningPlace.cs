@@ -128,6 +128,7 @@ namespace BasicBuilder.EditorTools
             o.sillOverhang = src.sillOverhang;
             o.sillThickness = src.sillThickness;
             o.smoothness = src.smoothness;
+            o.nicheDepth = src.nicheDepth;
             if (src.TryGetComponent(out BuilderOpeningModel m)) { o.fill = OpeningFill.Generated; o.model = From(m); }
             return o;
         }
@@ -208,6 +209,7 @@ namespace BasicBuilder.EditorTools
             o.sillOverhang = s.sillOverhang;
             o.sillThickness = s.sillThickness;
             o.smoothness = s.smoothness;
+            o.nicheDepth = s.nicheDepth;
             return Model(s, o);
         }
     }

@@ -124,6 +124,17 @@ namespace BasicBuilder.EditorTools
                 f.Length("Position", o.along, (q, v) => Set(q, i, (ref PlanOpening x) => x.along = v), 0f, 30f, "Its middle, from the start of its wall's side.");
                 if (!door) f.Length("Sill Height", o.bottom, (q, v) => Set(q, i, (ref PlanOpening x) => x.bottom = v), 0f, 3f, "Its bottom's height above the wall's bottom.");
                 f.Toggle("Flip", o.faceBack, (q, v) => Set(q, i, (ref PlanOpening x) => x.faceBack = v), "Faces the wall's other side (its trim, sill and model go with it).");
+                if (niche)
+                {
+                    float t = Mathf.Max(0.01f, BuildingPlanOps.Wall(f.plan, o.wall)?.thickness ?? 0.2f);
+                    float depth = BuildingPlanOps.NicheDepth(o);
+                    f.Length("Niche Depth", depth, (q, v) => Set(q, i, (ref PlanOpening x) => x.nicheDepth = v), 0.02f, Mathf.Max(0.02f, t - 0.01f), "How deep it goes into the wall from the face it faces (Flip: the other face). Never through the wall.");
+                    if (depth > t - 0.01f) EditorGUILayout.HelpBox($"The wall is {Units.Length(t)} thick: the niche is made {Units.Length(Mathf.Max(0.005f, t - 0.01f))} deep (never through).", MessageType.Info);
+                }
+                f.Length("Hole Offset X", o.holeOffset.x, (q, v) => Set(q, i, (ref PlanOpening x) => { x.along += v - x.holeOffset.x; x.holeOffset.x = v; }), -2f, 2f,
+                    "The hole from its anchor (what your own prefab and anchored objects sit on), along the wall: the hole moves, they stay.");
+                f.Length("Hole Offset Y", o.holeOffset.y, (q, v) => Set(q, i, (ref PlanOpening x) => { if (x.kind != OpeningKind.Door) x.bottom = Mathf.Max(0f, x.bottom + v - x.holeOffset.y); x.holeOffset.y = v; }), -2f, 2f,
+                    "The hole from its anchor, up (a door stays on the floor: its anchor moves instead).");
             }
             if (!niche && Fold("Model"))
             {

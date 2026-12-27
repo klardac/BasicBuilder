@@ -438,6 +438,13 @@ namespace BasicBuilder
         public Material sillMaterial;
         /// <summary>Segments per quarter circle of a round top (arch, circle); 0: 2.43's 4.</summary>
         [Range(0, 16)] public int smoothness;
+        /// <summary>A niche's depth into its wall from the face it faces (M7.5); 0: 2.43's 0.1 m. Never through: kept 1 cm short of the wall's thickness.</summary>
+        [Min(0f)] public float nicheDepth;
+        /// <summary>
+        /// Where the hole is from the opening's anchor (2.43's hole offset, M7.5): x along its wall's side, y up. The anchor is
+        /// what your own prefab and objects anchored to the opening sit on; the hole, its trim, sill and generated model are here.
+        /// </summary>
+        public Vector2 holeOffset;
         /// <summary>What fills the hole (M3.3): nothing (a door without one is a passage), a generated window or door, or your own prefab.</summary>
         public OpeningFill fill;
         /// <summary>The generated window or door (as 2.43's opening model), when <see cref="fill"/> is Generated.</summary>

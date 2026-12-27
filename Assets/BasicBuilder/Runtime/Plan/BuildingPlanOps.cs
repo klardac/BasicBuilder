@@ -80,6 +80,7 @@ namespace BasicBuilder
                 if (!edges.TryGetValue(o.edge, out var wall) || wall != o.wall) Bad("opening " + o.id + " is on no edge of its wall");
                 if (!Finite(o.along) || !(o.width > 0f) || !(o.height > 0f) || !(o.bottom >= 0f)) Bad("opening " + o.id + " has a bad size");
                 if (!(o.trimWidth >= 0f) || !(o.trimDepth >= 0f) || !(o.sillDepth >= 0f) || !(o.sillOverhang >= 0f) || !(o.sillThickness >= 0f)) Bad("opening " + o.id + " has a bad trim or sill");
+                if (!(o.nicheDepth >= 0f && o.nicheDepth <= 10f) || !Finite(o.holeOffset.x) || !Finite(o.holeOffset.y)) Bad("opening " + o.id + " has a bad niche depth or hole offset");
             }
             if (p.floors == null || p.rooms == null || p.roofs == null) { Bad("the floor, room or roof list is missing"); return false; }
             var rooms = new HashSet<PartId>();
@@ -295,6 +296,9 @@ namespace BasicBuilder
         public static float EdgeLength(PlanWall w, int start) => Vector2.Distance(Pos(w, start), Pos(w, start + 1));
 
         /// <summary>The plan point of an opening's middle.</summary>
+        /// <summary>A niche's depth: its own, else 2.43's 0.1 m.</summary>
+        public static float NicheDepth(PlanOpening o) => o.nicheDepth > 0f ? o.nicheDepth : 0.1f;
+
         public static Vector2 OpeningPoint(PlanWall w, PlanOpening o)
         {
             int i = EdgeStart(w, o.edge);

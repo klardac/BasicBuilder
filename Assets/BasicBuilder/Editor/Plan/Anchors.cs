@@ -29,7 +29,8 @@ namespace BasicBuilder.EditorTools
                 wall = BuildingPlanOps.Wall(p, o.wall);
                 if (wall == null) return false;
                 edge = BuildingPlanOps.EdgeStart(wall, o.edge);
-                opening = true; oAlong = o.along; oBottom = o.kind == OpeningKind.Door ? 0f : o.bottom;
+                // its anchor: the hole less its offset
+                opening = true; oAlong = o.along - o.holeOffset.x; oBottom = (o.kind == OpeningKind.Door ? 0f : o.bottom) - o.holeOffset.y;
                 break;
             }
             if (wall == null)

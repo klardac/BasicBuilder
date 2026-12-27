@@ -337,6 +337,32 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(d.Plan.walls.Find(w => w.closed).autoJoin);
         }
 
+        [Test]
+        public void A243NichesDepth_AndAHoleOffset_AreCarriedOver_TheHoleAndAnchorWhereTheyWere()
+        {
+            var o = OldHouse("Niche", 200f);
+            var niche = OldOpening(o.wall, new Vector3(6f, 1f, 0f), OpeningKind.Niche);
+            niche.nicheDepth = 0.15f;
+            o.window.holeOffset = new Vector2(0.3f, 0.1f);
+            BuilderSystem.Refresh(o.wall, true);
+            var wt = o.window.transform;
+            Vector3 hole = wt.TransformPoint(new Vector3(0.3f, 0.1f, 0f)), pivot = wt.position;
+            Assert.IsTrue(PlanConvert.Analyze(o.b).Supported, PlanConvert.Analyze(o.b).ToMarkdown());
+            var d = Convert(o.b);
+            var pn = d.Plan.openings.Find(x => x.kind == OpeningKind.Niche);
+            Assert.AreEqual(0.15f, pn.nicheDepth, 1e-5f);
+            var pw = d.Plan.openings.Find(x => x.kind == OpeningKind.Window);
+            Assert.AreEqual(0.3f, Mathf.Abs(pw.holeOffset.x), 1e-4f);
+            Assert.AreEqual(0.1f, pw.holeOffset.y, 1e-4f);
+            var at = BuildingPlanOps.OpeningPoint(d.Plan.walls.Find(w => w.id == pw.wall), pw);
+            var local = d.transform.InverseTransformPoint(hole);
+            Assert.AreEqual(local.x, at.x, 1e-3f, "the hole where it was");
+            Assert.AreEqual(local.y, pw.bottom, 1e-3f);
+            Assert.IsTrue(Anchors.Frame(d.Plan, pw.id, pw.faceBack, out var origin, out _, out _, out _));
+            var lp = d.transform.InverseTransformPoint(pivot);
+            Assert.AreEqual((lp.x, lp.y), (origin.x, origin.y), "its anchor where the 2.43 opening was");
+        }
+
         static int CountOf(Transform root, string holder)
         {
             var h = root.Find(holder);

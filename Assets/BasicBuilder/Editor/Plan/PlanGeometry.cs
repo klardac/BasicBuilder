@@ -153,7 +153,7 @@ namespace BasicBuilder.EditorTools
                     shape = o.shape,
                     rise = o.archRise,
                     quarterSegments = Segments(o),
-                    nicheDepth = 0.1f,
+                    nicheDepth = BuildingPlanOps.NicheDepth(o), // the mesher keeps it 1 cm short of the thickness: never through
                     back = o.faceBack,
                     trim = o.trim,
                     trimSides = o.trimSides,

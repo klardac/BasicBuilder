@@ -218,6 +218,7 @@ namespace BasicBuilder.EditorTools
                                 {
                                     // along its edge the other way; a door hinged on its left is hinged on its right (it opens to the same side)
                                     oc.along = (lengths.TryGetValue(oc.edge, out float len) ? len : 0f) - o.along;
+                                    oc.holeOffset.x = -o.holeOffset.x;
                                     if (o.model.leaves != DoorLeaves.Double) oc.model.leaves = o.model.leaves == DoorLeaves.HingeLeft ? DoorLeaves.HingeRight : DoorLeaves.HingeLeft;
                                 }
                                 p.openings.Add(oc);
