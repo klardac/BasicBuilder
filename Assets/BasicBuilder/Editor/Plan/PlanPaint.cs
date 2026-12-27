@@ -308,7 +308,13 @@ namespace BasicBuilder.EditorTools
         {
             w.faces ??= new List<PlanFace>();
             int i = w.faces.FindIndex(f => f.edge == edge && f.back == back);
-            if (m == null) { if (i < 0) return false; w.faces.RemoveAt(i); return true; }
+            if (m == null)
+            {
+                if (i < 0 || w.faces[i].material == null) return false;
+                if (w.faces[i].uv.on) { var kept = w.faces[i]; kept.material = null; w.faces[i] = kept; } // its UV override stays
+                else w.faces.RemoveAt(i);
+                return true;
+            }
             if (i >= 0) { if (w.faces[i].material == m) return false; var f = w.faces[i]; f.material = m; w.faces[i] = f; return true; }
             w.faces.Add(new PlanFace { edge = edge, back = back, material = m });
             return true;

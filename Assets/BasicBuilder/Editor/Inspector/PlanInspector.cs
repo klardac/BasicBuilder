@@ -206,6 +206,7 @@ namespace BasicBuilder.EditorTools
                         f.Material("Foundation Material", f.plan.foundationMaterial, (q, v) => q.foundationMaterial = v, "Empty: the theme's outside wall material.");
                 f.Length("New Level Height", f.plan.defaultLevelHeight, (q, v) => q.defaultLevelHeight = v, 0.5f, 20f, "Floor-to-floor height of new levels.");
                 f.Length("New Level Slab", f.plan.defaultSlab, (q, v) => q.defaultSlab = v, 0f, 2f, "Slab thickness of new levels.");
+                UvFields(f, "UV Override", f.plan.uv, q => q.uv, (q, u) => q.uv = u, "the materials' own tiling");
                 var theme = (BuildingTheme)EditorGUILayout.ObjectField(new GUIContent("Theme", "The materials the building's parts take where they have none of their own."), f.plan.theme, typeof(BuildingTheme), false);
                 if (theme != f.plan.theme) PlanFields.Commit(d, "Theme", q => q.theme = theme);
             }
@@ -265,6 +266,28 @@ namespace BasicBuilder.EditorTools
         }
 
         internal delegate void Mod<T>(ref T x);
+
+        /// <summary>
+        /// A UV override's fields (M7.5): on, scale, rotation, offset, Reset Override; <paramref name="get"/> reads it from the
+        /// plan being changed, <paramref name="put"/> writes it back.
+        /// </summary>
+        static void UvFields(PlanFields f, string what, PlanUv uv, System.Func<BuildingPlan, PlanUv> get, System.Action<BuildingPlan, PlanUv> put, string under)
+        {
+            void Mod(BuildingPlan q, Mod<PlanUv> m) { var u = get(q); m(ref u); put(q, u); }
+            f.Toggle(what, uv.on, (q, v) => Mod(q, (ref PlanUv u) => { if (v && u.scale == Vector2.zero) u = PlanUv.Default; u.on = v; }),
+                $"Its textures scaled, turned and moved on top of each material's own tiling, instead of {under}.");
+            if (!uv.on) return;
+            using (new EditorGUI.IndentLevelScope())
+            {
+                f.Number("Scale X", uv.scale.x, (q, v) => Mod(q, (ref PlanUv u) => u.scale.x = v), 0.05f, 10f, "How many times bigger the texture is drawn across (2: twice as big).");
+                f.Number("Scale Y", uv.scale.y, (q, v) => Mod(q, (ref PlanUv u) => u.scale.y = v), 0.05f, 10f, "How many times bigger the texture is drawn up.");
+                f.Angle("Rotation", uv.rotation, (q, v) => Mod(q, (ref PlanUv u) => u.rotation = v), -180f, 180f);
+                f.Length("Offset X", uv.offset.x, (q, v) => Mod(q, (ref PlanUv u) => u.offset.x = v), -5f, 5f);
+                f.Length("Offset Y", uv.offset.y, (q, v) => Mod(q, (ref PlanUv u) => u.offset.y = v), -5f, 5f);
+                if (GUILayout.Button(new GUIContent("Reset UV Override", $"Off again: {under} shows."), EditorStyles.miniButton))
+                    PlanFields.Commit(f.data, "Reset UV Override", q => Mod(q, (ref PlanUv u) => u = default));
+            }
+        }
 
         static void Set(BuildingPlan q, int i, Mod<PlanLevel> m) { var l = q.levels[i]; m(ref l); q.levels[i] = l; }
         // an opening's change keeps it clear of its wall's ends, top, joints and other openings (refused with why under the field)

@@ -54,6 +54,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Bottom", fl.bottomMaterial, (q, v) => q.floors[i].bottomMaterial = v);
                 f.Material("Edges", fl.edgeMaterial, (q, v) => q.floors[i].edgeMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Floor, i), q => PlanPaint.ResetOverrides(q, PartKind.Floor, i));
+                UvFields(f, "UV Override", fl.uv, q => q.floors[i].uv, (q, u) => q.floors[i].uv = u, "the building's");
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Floor, i);
             CutFold(d, fl.id);
@@ -99,6 +100,7 @@ namespace BasicBuilder.EditorTools
                 if (r.fillGables) f.Material("Gables", r.gableMaterial, (q, v) => q.roofs[i].gableMaterial = v);
                 if (r.gutters) f.Material("Gutters", r.gutterMaterial, (q, v) => q.roofs[i].gutterMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Roof, i), q => PlanPaint.ResetOverrides(q, PartKind.Roof, i));
+                UvFields(f, "UV Override", r.uv, q => q.roofs[i].uv, (q, u) => q.roofs[i].uv = u, "the building's");
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Roof, i);
             CutFold(d, r.id);

@@ -47,14 +47,19 @@ namespace BasicBuilder.EditorTools
             typeof(BuilderRoof), typeof(BuilderRoofWindow), typeof(BuilderChimney), typeof(BuilderSolar), typeof(BuilderStairs), typeof(BuilderRailing),
             typeof(BuilderColumn), // M7.1
             typeof(BuilderArray), typeof(BuilderArrayCopy), // M7.2c: Line, Fit and Grid arrays of columns, walls, stairs and railings
+            typeof(BuilderUv), // M7.5: on the building, a wall, a floor or a roof (else a blocker)
         };
         // generators and bake hints: their parts are converted, their settings go (said in the report)
         static readonly HashSet<Type> Dropped = new HashSet<Type> { typeof(BuilderHouse), typeof(BuilderRoom), typeof(BuilderBakeScope) };
         static readonly HashSet<Type> Blocking = new HashSet<Type>
         {
             typeof(BuilderMoulding), typeof(BuilderBooleanCutter),
-            typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderSpiralStairs), typeof(BuilderUv), typeof(BuilderPlanImage),
+            typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderSpiralStairs), typeof(BuilderPlanImage),
         };
+
+        // a 2.x part's Texture Tiling (UV) as a 3.0 UV override (off: none, or it is turned off)
+        static PlanUv Uv(Component c) =>
+            c.TryGetComponent<BuilderUv>(out var u) && u.enabled ? new PlanUv { on = true, scale = u.scale, rotation = u.rotation, offset = u.offset } : default;
 
         sealed class Found
         {
@@ -170,6 +175,10 @@ namespace BasicBuilder.EditorTools
             var p = BuildingPlanOps.New();
             p.levels.Clear();
             p.theme = b.theme;
+            p.uv = Uv(b);
+            foreach (var u in b.GetComponentsInChildren<BuilderUv>(true))
+                if (!(u.TryGetComponent<Building>(out _) || u.TryGetComponent<BuilderWall>(out _) || u.TryGetComponent<BuilderFloor>(out _) || u.TryGetComponent<BuilderRoof>(out _)))
+                    r.blockers.Add($"{Name(u)} has a UV override: 3.0 has them on the building, walls, floors and roofs");
             p.foundationDepth = b.foundationDepth;
             p.foundationMaterial = b.foundationMaterial;
             p.defaultLevelHeight = b.DefaultLevelHeight;
@@ -227,6 +236,7 @@ namespace BasicBuilder.EditorTools
                 for (int i = 0; i < pw.corners.Count; i++) { var c = pw.corners[i]; c.radius = w.points[i].radius; pw.corners[i] = c; }
                 pw.autoHeight = w.autoHeight; pw.height = w.height;
                 pw.autoJoin = w.autoJoin;
+                pw.uv = Uv(w);
                 pw.baseOffset = w.baseOffset + m.MultiplyPoint3x4(Vector3.zero).y - level.elevation;
                 pw.alignment = w.alignment;
                 pw.frontMaterial = w.frontMaterial; pw.backMaterial = w.backMaterial; pw.edgeMaterial = w.edgeMaterial; pw.jambMaterial = w.jambMaterial;
@@ -298,6 +308,7 @@ namespace BasicBuilder.EditorTools
                 var pf = BuildingPlanOps.Floor(p, id);
                 for (int i = 0; i < pf.corners.Count; i++) { var c = pf.corners[i]; c.radius = fl.points[i].radius; pf.corners[i] = c; }
                 pf.autoThickness = fl.autoThickness; pf.thickness = fl.thickness;
+                pf.uv = Uv(fl);
                 pf.topOffset = m.MultiplyPoint3x4(Vector3.zero).y - level.elevation + fl.topOffset;
                 pf.topMaterial = fl.topMaterial; pf.bottomMaterial = fl.bottomMaterial; pf.edgeMaterial = fl.edgeMaterial;
                 pf.stairwells = fl.stairwells; pf.headroom = fl.headroom; pf.stairwellMargin = fl.stairwellMargin;
@@ -426,6 +437,7 @@ namespace BasicBuilder.EditorTools
                 }
                 if (id.IsNone) { r.blockers.Add($"{Name(rf)} cannot be made in 3.0"); continue; }
                 var pr = BuildingPlanOps.Roof(p, id);
+                pr.uv = Uv(rf);
                 pr.level = level.id;
                 pr.type = rf.type; pr.pitch = rf.pitch; pr.overhang = rf.overhang; pr.thickness = rf.thickness; pr.turn = rf.turn; pr.fillGables = rf.fillGables;
                 pr.gableThickness = rf.gableThickness; pr.ceiling = rf.ceiling; pr.gutters = rf.gutters; pr.downpipes = rf.downpipes; pr.ridgeTiles = rf.ridgeTiles; pr.parapet = rf.parapet;

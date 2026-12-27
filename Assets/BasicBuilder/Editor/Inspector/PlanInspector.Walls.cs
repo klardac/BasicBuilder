@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -47,6 +48,16 @@ namespace BasicBuilder.EditorTools
                 f.Material("Top / Ends", w.edgeMaterial, (q, v) => q.walls[i].edgeMaterial = v);
                 f.Material("Reveals", w.jambMaterial, (q, v) => q.walls[i].jambMaterial = v, "The inner faces of its openings' holes.");
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Wall, i), q => PlanPaint.ResetOverrides(q, PartKind.Wall, i));
+                UvFields(f, "UV Override", w.uv, q => q.walls[i].uv, (q, u) => q.walls[i].uv = u, "the building's");
+                if (face >= 0)
+                {
+                    var edge = sel.SubElementId;
+                    foreach (bool back in new[] { false, true })
+                    {
+                        var fc = w.faces?.Find(x => x.edge == edge && x.back == back) ?? default;
+                        UvFields(f, back ? "Back Face UV" : "Front Face UV", fc.uv, q => FaceUv(q.walls[i], edge, back), (q, u) => SetFaceUv(q.walls[i], edge, back, u), "the wall's");
+                    }
+                }
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Wall, i);
             ArrayFold(d, w.id);
@@ -90,6 +101,18 @@ namespace BasicBuilder.EditorTools
             }
             var room = f.plan.rooms.FirstOrDefault(r => r.sides.Any(s => s.wall == id));
             Buttons(("Select Room", room != null, () => Select(d, room.id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        static PlanUv FaceUv(PlanWall w, PartId edge, bool back) => w.faces?.Find(x => x.edge == edge && x.back == back).uv ?? default;
+
+        // a face's UV override: kept on its face (made for it), the face dropped when it has neither a material nor an override
+        static void SetFaceUv(PlanWall w, PartId edge, bool back, PlanUv u)
+        {
+            w.faces ??= new List<PlanFace>();
+            int k = w.faces.FindIndex(x => x.edge == edge && x.back == back);
+            if (k < 0) { if (!u.on) return; w.faces.Add(new PlanFace { edge = edge, back = back, uv = u }); return; }
+            var fc = w.faces[k]; fc.uv = u;
+            if (!u.on && fc.material == null) w.faces.RemoveAt(k); else w.faces[k] = fc;
         }
 
         static void Zone(BuildingPlan q, int wall, int zone, Mod<MaterialZone> m) { var z = q.walls[wall].zones[zone]; m(ref z); q.walls[wall].zones[zone] = z; }

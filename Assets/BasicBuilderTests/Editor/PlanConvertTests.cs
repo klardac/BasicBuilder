@@ -363,6 +363,25 @@ namespace BasicBuilder.Tests
             Assert.AreEqual((lp.x, lp.y), (origin.x, origin.y), "its anchor where the 2.43 opening was");
         }
 
+        [Test]
+        public void A243TextureTiling_OnTheBuildingAWallAndTheRoof_IsTheirUvOverride_OnAWindowABlocker()
+        {
+            var o = OldHouse("Uv", 280f);
+            var bu = o.b.gameObject.AddComponent<BuilderUv>(); bu.scale = new Vector2(1.5f, 1.5f);
+            var wu = o.wall.gameObject.AddComponent<BuilderUv>(); wu.scale = new Vector2(2f, 1f); wu.rotation = 90f; wu.offset = new Vector2(0.5f, 0f);
+            var ru = o.roof.gameObject.AddComponent<BuilderUv>(); ru.scale = new Vector2(3f, 3f);
+            Assert.IsTrue(PlanConvert.Analyze(o.b).Supported, PlanConvert.Analyze(o.b).ToMarkdown());
+            var window = o.window.gameObject.AddComponent<BuilderUv>();
+            Assert.IsFalse(PlanConvert.Analyze(o.b).Supported, "on a window: no 3.0 override there");
+            Object.DestroyImmediate(window);
+            var d = Convert(o.b);
+            Assert.AreEqual((true, new Vector2(1.5f, 1.5f)), (d.Plan.uv.on, d.Plan.uv.scale));
+            var w = d.Plan.walls[0].uv;
+            Assert.AreEqual((true, new Vector2(2f, 1f), 90f, new Vector2(0.5f, 0f)), (w.on, w.scale, w.rotation, w.offset));
+            Assert.AreEqual(new Vector2(3f, 3f), d.Plan.roofs[0].uv.scale);
+            Assert.IsFalse(d.Plan.floors.Exists(f => f.uv.on));
+        }
+
         static int CountOf(Transform root, string holder)
         {
             var h = root.Find(holder);

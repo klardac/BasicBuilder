@@ -117,7 +117,8 @@ namespace BasicBuilder.EditorTools
                     float to = from + BuildingPlanOps.EdgeLength(w, e);
                     var edge = w.corners[e].edge;
                     for (int k = 0; k < w.faces.Count; k++)
-                        if (w.faces[k].edge == edge && SlotOf(w.faces[k].material, new SlotRole(SlotKind.Face, k)) is int fs && to > from)
+                        // a face with a UV override alone: a slot of its own in the wall's material on that side
+                        if (w.faces[k].edge == edge && SlotOf(w.faces[k].material ?? (w.faces[k].uv.on ? mats[w.faces[k].back ? 1 : 0] : null), new SlotRole(SlotKind.Face, k)) is int fs && to > from)
                             spec.zones.Add((w.faces[k].back ? -1 : 1, from, to, float.MaxValue, fs));
                     from = to;
                 }

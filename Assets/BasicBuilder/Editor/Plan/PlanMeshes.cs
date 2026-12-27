@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using System.Globalization;
 using UnityEditor;
 using UnityEngine;
 
@@ -51,6 +52,8 @@ namespace BasicBuilder.EditorTools
             public Material[] plain;
             public MeshBuilder lastCut;
             public Material[] lastMats;
+            // M7.5: each slot's UV override (null: none on any)
+            public PlanUv[] uv;
         }
 
         sealed class Live
@@ -378,6 +381,7 @@ namespace BasicBuilder.EditorTools
                     piece.kind = PartKind.Column; piece.index = i;
                     l.order.Add(piece);
                 }
+            Mapped(preview, l.order, null);
             // shortcut: the arrays' copies stay as last made while a part is dragged (made again on letting go), until drags need them live
             foreach (var copy in PlanArrays.Copies(d).Keys)
                 if (l.parts.TryGetValue(copy, out var piece)) l.order.Add(piece);
@@ -533,6 +537,7 @@ namespace BasicBuilder.EditorTools
                     Extra(l, kept, sb, c.id, PartKind.Column, i, PlanGeometry.ColumnSignature(p, c, mats), mats, mb => PlanGeometry.MeshColumn(mb, p, c));
                 }
             using (PlanTiming.Time("build: cuts")) Cuts(p, l, sb);
+            Mapped(p, l.order, sb);
             l.parts = kept;
             // which of the parts' slots share a material: the submesh layout, the only thing of the materials in the key
             LayOut(l.order, l.materials);
@@ -1077,7 +1082,7 @@ namespace BasicBuilder.EditorTools
                                 var job = PlanCutters.Begin(on, p, new List<PlanCutter> { moved }, first, out _, now);
                                 if (job != null) { pending[key] = System.Threading.Tasks.Task.Run(() => PlanCutters.Run(job)); wanted.Add(key); flying[part] = key; }
                             }
-                            if (lastShown.TryGetValue(part, out var last)) order.Add(new Piece { kind = piece.kind, index = piece.index, sig = piece.sig, mb = last.mb, mats = last.mats });
+                            if (lastShown.TryGetValue(part, out var last)) order.Add(new Piece { kind = piece.kind, index = piece.index, sig = piece.sig, mb = last.mb, mats = last.mats, uv = Cut(piece.uv, last.mb) });
                             else order.Add(piece);
                             continue;
                         }
@@ -1086,7 +1091,7 @@ namespace BasicBuilder.EditorTools
                         mats = Mats(piece.plain, first, p, now);
                     }
                     lastShown[part] = (mb, mats);
-                    order.Add(new Piece { kind = piece.kind, index = piece.index, sig = piece.sig, mb = mb, mats = mats });
+                    order.Add(new Piece { kind = piece.kind, index = piece.index, sig = piece.sig, mb = mb, mats = mats, uv = Cut(piece.uv, mb) });
                 }
                 if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
                 List<Material> shown;
@@ -1146,12 +1151,64 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        // ------------------------------------------------------------------ M7.5: UV overrides
+
+        static readonly List<Material> uvMats = new List<Material>();
+        static readonly List<PlanGeometry.SlotRole> uvRoles = new List<PlanGeometry.SlotRole>();
+
+        /// <summary>
+        /// Each piece's slots' UV override (a wall face's, else its part's, else the building's), written in the mesh key
+        /// (<paramref name="sb"/>) so only buildings mapped alike share a mesh; the pieces' own geometry stays as made (shared).
+        /// The cut faces of a part take its override. shortcut: copies in an array's cells take none, until cells are mapped.
+        /// </summary>
+        static void Mapped(BuildingPlan p, List<Piece> order, StringBuilder sb)
+        {
+            bool any = p.uv.on || p.walls.Exists(w => w.uv.on || w.faces != null && w.faces.Exists(f => f.uv.on)) || p.floors.Exists(f => f.uv.on) || p.roofs.Exists(r => r.uv.on);
+            foreach (var piece in order)
+            {
+                piece.uv = null;
+                if (!any) continue;
+                var own = piece.kind switch
+                {
+                    PartKind.Wall when piece.index < p.walls.Count => p.walls[piece.index].uv,
+                    PartKind.Floor when piece.index < p.floors.Count => p.floors[piece.index].uv,
+                    PartKind.Roof when piece.index < p.roofs.Count => p.roofs[piece.index].uv,
+                    _ => default,
+                };
+                var on = own.on ? own : p.uv;
+                var w = piece.kind == PartKind.Wall && piece.index < p.walls.Count ? p.walls[piece.index] : null;
+                bool faces = w != null && w.faces != null && w.faces.Exists(f => f.uv.on);
+                if (!on.on && !faces) continue;
+                var uv = new PlanUv[piece.mb.SubmeshCount];
+                for (int s = 0; s < uv.Length; s++) uv[s] = on;
+                if (faces)
+                {
+                    PlanGeometry.Spec(p, piece.index, uvMats, uvRoles);
+                    for (int s = 0; s < uvRoles.Count && s < uv.Length; s++)
+                        if (uvRoles[s].kind == PlanGeometry.SlotKind.Face && w.faces[uvRoles[s].index].uv.on) uv[s] = w.faces[uvRoles[s].index].uv;
+                }
+                piece.uv = uv;
+                if (sb == null) continue;
+                sb.Append('V').Append(order.IndexOf(piece)).Append(':');
+                foreach (var u in uv) { if (!u.on) { sb.Append('-'); continue; } sb.Append(u.scale.x.ToString("R", CultureInfo.InvariantCulture)).Append(',').Append(u.scale.y.ToString("R", CultureInfo.InvariantCulture)).Append(',').Append(u.rotation.ToString("R", CultureInfo.InvariantCulture)).Append(',').Append(u.offset.x.ToString("R", CultureInfo.InvariantCulture)).Append(',').Append(u.offset.y.ToString("R", CultureInfo.InvariantCulture)).Append(';'); }
+            }
+        }
+
+        // a piece's overrides on its cut (more slots: the cut faces take the part's, its first slot's)
+        static PlanUv[] Cut(PlanUv[] uv, MeshBuilder mb)
+        {
+            if (uv == null || mb.SubmeshCount <= uv.Length) return uv;
+            var r = new PlanUv[mb.SubmeshCount];
+            for (int s = 0; s < r.Length; s++) r[s] = s < uv.Length ? uv[s] : uv[0];
+            return r;
+        }
+
         /// <summary>The pieces in one mesh, one submesh per distinct material; returns the materials in submesh order (a list kept for the next call).</summary>
         static List<Material> Combine(List<Piece> pieces, Mesh into, bool dragging = false, bool lightmap = false)
         {
             LayOut(pieces, distinct);
             all.Clear();
-            foreach (var piece in pieces) all.Append(piece.mb, piece.slotOf);
+            foreach (var piece in pieces) all.Append(piece.mb, piece.slotOf, piece.uv);
             surfaces.Clear();
             foreach (var m in distinct)
             {

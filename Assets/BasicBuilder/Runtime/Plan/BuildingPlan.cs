@@ -54,6 +54,8 @@ namespace BasicBuilder
         public float defaultLevelHeight = 3f;
         /// <summary>Slab thickness of new levels (m).</summary>
         public float defaultSlab = 0.2f;
+        /// <summary>The building's UV override (M7.5): every part's, where neither it nor its face has one.</summary>
+        public PlanUv uv;
     }
 
     /// <summary>
@@ -65,6 +67,8 @@ namespace BasicBuilder
     public sealed class PlanRoof
     {
         public PartId id;
+        /// <summary>Its UV override (M7.5).</summary>
+        public PlanUv uv;
         public PartId level;
         public OutlineSource source;
         public PartId follow;
@@ -229,6 +233,8 @@ namespace BasicBuilder
     public sealed class PlanFloor
     {
         public PartId id;
+        /// <summary>Its UV override (M7.5).</summary>
+        public PlanUv uv;
         public PartId level;
         public OutlineSource source;
         /// <summary>The wall (or room) followed; none for an independent floor.</summary>
@@ -367,14 +373,31 @@ namespace BasicBuilder
         public List<ArrayInstance> excluded = new List<ArrayInstance>();
     }
 
-    /// <summary>A material on one side of one wall edge (M6.5a).</summary>
+    /// <summary>
+    /// A UV override (M7.5, 2.43's Texture Tiling): textures drawn <see cref="scale"/> times bigger, turned, moved (metres), on
+    /// top of each material's own tiling. The finest one on wins: a face's, else its part's, else the building's.
+    /// </summary>
+    [Serializable]
+    public struct PlanUv
+    {
+        public bool on;
+        public Vector2 scale;
+        public float rotation;
+        public Vector2 offset;
+
+        public static PlanUv Default => new PlanUv { on = true, scale = Vector2.one };
+    }
+
+    /// <summary>A material on one side of one wall edge (M6.5a), and its own UV override (M7.5).</summary>
     [Serializable]
     public struct PlanFace
     {
         public PartId edge;
         /// <summary>The edge's back (left of its direction), else its front.</summary>
         public bool back;
+        /// <summary>Its material; none: the wall's (a face may have a UV override alone).</summary>
         public Material material;
+        public PlanUv uv;
     }
 
     /// <summary>A wall along a line of corners on a level, open or closed.</summary>
@@ -382,6 +405,8 @@ namespace BasicBuilder
     public sealed class PlanWall
     {
         public PartId id;
+        /// <summary>Its UV override (M7.5); a face's own wins on that face.</summary>
+        public PlanUv uv;
         public PartId level;
         public List<PlanCorner> corners = new List<PlanCorner>();
         public bool closed;

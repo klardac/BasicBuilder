@@ -207,6 +207,44 @@ namespace BasicBuilder.EditorTools
             TriangleCount += other.TriangleCount;
         }
 
+        /// <summary>
+        /// As <see cref="Append(MeshBuilder, IReadOnlyList{int})"/>, slot s's UVs (metres) moved by <paramref name="uv"/>[s] where it
+        /// is on (M7.5: q = (turned p + offset) / scale, so a material's own tiling comes on top as 2.43's). Its vertices are
+        /// copied for it: a vertex of two slots keeps each one's UVs.
+        /// </summary>
+        public void Append(MeshBuilder other, IReadOnlyList<int> slotOf, PlanUv[] uv)
+        {
+            if (uv == null) { Append(other, slotOf); return; }
+            int at = positions.Count;
+            positions.AddRange(other.positions);
+            normals.AddRange(other.normals);
+            uvs.AddRange(other.uvs);
+            var copied = new Dictionary<int, int>();
+            for (int s = 0; s < other.triangles.Count; s++)
+            {
+                var dst = Sub(slotOf[s]);
+                var u = s < uv.Length ? uv[s] : default;
+                if (!u.on) { foreach (int v in other.triangles[s]) dst.Add(v + at); continue; }
+                float r = u.rotation * Mathf.Deg2Rad, c = Mathf.Cos(r), sn = Mathf.Sin(r);
+                copied.Clear();
+                foreach (int v in other.triangles[s])
+                {
+                    if (!copied.TryGetValue(v, out int o))
+                    {
+                        o = positions.Count;
+                        positions.Add(other.positions[v]);
+                        normals.Add(other.normals[v]);
+                        var p = other.uvs[v];
+                        uvs.Add(new Vector2((c * p.x - sn * p.y + u.offset.x) / u.scale.x, (sn * p.x + c * p.y + u.offset.y) / u.scale.y));
+                        copied[v] = o;
+                    }
+                    dst.Add(o);
+                }
+            }
+            QuadCount += other.QuadCount;
+            TriangleCount += other.TriangleCount;
+        }
+
         bool Same(int a, int b) => a == b || (positions[a] - positions[b]).sqrMagnitude < 1e-12f;
 
         // ToMesh's working lists, kept between calls (the editor's main thread only): a mesh made again allocates nothing here

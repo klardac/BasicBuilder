@@ -48,6 +48,9 @@ namespace BasicBuilder
             if (p.building.IsNone) Bad("the building has no id");
             if (p.levels == null || p.walls == null || p.openings == null) { Bad("a part list is missing"); return false; }
             if (!(p.foundationDepth >= 0f && p.foundationDepth <= 100f)) Bad("the foundation depth " + p.foundationDepth + " is not 0..100 m");
+            bool UvBad(PlanUv u) => u.on && !(u.scale.x > 1e-3f && u.scale.y > 1e-3f && u.scale.x < 1e4f && u.scale.y < 1e4f && Finite(u.rotation) && Finite(u.offset.x) && Finite(u.offset.y));
+            if (UvBad(p.uv) || p.walls != null && p.walls.Exists(w => UvBad(w.uv) || w.faces != null && w.faces.Exists(f => UvBad(f.uv))) || p.floors != null && p.floors.Exists(f => UvBad(f.uv)) || p.roofs != null && p.roofs.Exists(r => UvBad(r.uv)))
+                Bad("a UV override's scale is not above 0, or it is not a number");
             if (!(p.defaultLevelHeight >= 0.5f && p.defaultLevelHeight <= 100f) || !(p.defaultSlab >= 0f && p.defaultSlab <= 10f)) Bad("the new levels' height or slab is out of range");
 
             var seen = new HashSet<PartId>();
