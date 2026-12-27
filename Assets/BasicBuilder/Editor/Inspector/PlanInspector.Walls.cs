@@ -89,37 +89,86 @@ namespace BasicBuilder.EditorTools
 
         static void Zone(BuildingPlan q, int wall, int zone, Mod<MaterialZone> m) { var z = q.walls[wall].zones[zone]; m(ref z); q.walls[wall].zones[zone] = z; }
 
+        // M3.4: Opening, Placement, Model, Frame & Trim, Sill / Threshold, Arch, Materials, Advanced; fields that do nothing
+        // for this opening are left out
         static void Opening(BuildingData d, PartId id)
         {
             if (!d.TryFind(id, out var part)) return;
             int i = part.index;
             var f = new PlanFields(d, PartKind.Opening, i, id);
             var o = f.plan.openings[i];
-            Title(ObjectNames.NicifyVariableName(o.kind.ToString()));
+            bool door = o.kind == OpeningKind.Door, window = o.kind == OpeningKind.Window, niche = o.kind == OpeningKind.Niche;
+            bool generated = o.fill == OpeningFill.Generated && !niche;
+            var m = o.model;
+            Title(door && o.fill == OpeningFill.None ? "Passage" : ObjectNames.NicifyVariableName(o.kind.ToString()));
             PlanFields.Info("Size", $"{Units.Length(o.width)} × {Units.Length(o.height)}");
-            if (Fold("Shape"))
+            if (Fold("Opening"))
             {
-                f.Enum("Kind", o.kind, (q, v) => Set(q, i, (ref PlanOpening x) => x.kind = v));
+                f.Enum("Type", o.kind, (q, v) => Set(q, i, (ref PlanOpening x) =>
+                {
+                    x.kind = v;
+                    if (v == OpeningKind.Door) { x.bottom = 0f; x.sill = false; }
+                    if (x.fill == OpeningFill.Generated) x.model.style = v == OpeningKind.Door ? OpeningModelStyle.Door : OpeningModelStyle.Window;
+                }));
                 f.Enum("Shape", o.shape, (q, v) => Set(q, i, (ref PlanOpening x) => x.shape = v));
                 f.Length("Width", o.width, (q, v) => Set(q, i, (ref PlanOpening x) => x.width = v), 0.2f, 4f);
                 f.Length("Height", o.height, (q, v) => Set(q, i, (ref PlanOpening x) => x.height = v), 0.2f, 4f);
-                if (o.shape == OpeningShape.Arch) f.Length("Arch Rise", o.archRise, (q, v) => Set(q, i, (ref PlanOpening x) => x.archRise = v), 0f, 2f, "0: a half circle.");
             }
-            if (Fold("Surfaces"))
+            if (Fold("Placement"))
             {
-                f.Material("Reveals", o.jambMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.jambMaterial = v), "The hole's inner faces (empty: the wall's).");
+                f.Length("Position", o.along, (q, v) => Set(q, i, (ref PlanOpening x) => x.along = v), 0f, 30f, "Its middle, from the start of its wall's side.");
+                if (!door) f.Length("Sill Height", o.bottom, (q, v) => Set(q, i, (ref PlanOpening x) => x.bottom = v), 0f, 3f, "Its bottom's height above the wall's bottom.");
+                f.Toggle("Flip", o.faceBack, (q, v) => Set(q, i, (ref PlanOpening x) => x.faceBack = v), "Faces the wall's other side (its trim, sill and model go with it).");
+            }
+            if (!niche && Fold("Model"))
+            {
+                f.Enum("Model", o.fill, (q, v) => Set(q, i, (ref PlanOpening x) =>
+                {
+                    if (v == OpeningFill.Prefab) { PlanFields.Reject("place your own model with the Place Openings tool or from the Library"); return; }
+                    if (v == OpeningFill.Generated && x.model.frameWidth <= 0f) x.model = PlanOpeningModel.For(x.kind);
+                    x.fill = v;
+                }), door ? "None: a passage (no leaf). Generated: a frame and a leaf, made with the building." : "None: the hole alone. Generated: a frame, bars and glass, made with the building.");
+                if (o.fill == OpeningFill.Prefab)
+                    using (new EditorGUI.DisabledScope(true)) EditorGUILayout.ObjectField("Prefab", o.prefab, typeof(GameObject), false);
+                if (generated)
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        f.Enum("Style", m.style, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.style = v));
+                        if (m.style != OpeningModelStyle.Door)
+                        {
+                            f.Int("Panes Across", m.columns, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.columns = v), 1, 8);
+                            f.Int("Panes Up", m.rows, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.rows = v), 1, 8);
+                        }
+                        else
+                        {
+                            f.Enum("Leaf", m.leafDesign, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.leafDesign = v));
+                            if (m.leafDesign == LeafDesign.Panels) f.Int("Panels", m.leafPanels, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.leafPanels = v), 1, 6);
+                            f.Enum("Leaves", m.leaves, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.leaves = v));
+                            f.Toggle("Handle", m.handle, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.handle = v));
+                        }
+                        if (window && o.shape != OpeningShape.Circle) f.Toggle("Shutters", m.shutters, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.shutters = v));
+                        if (window) f.Toggle("Flower Box", m.flowerBox, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.flowerBox = v));
+                        f.Length("Frame Width", m.frameWidth, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.frameWidth = v), 0.01f, 0.3f, "Seen from the front.");
+                    }
+                else if (door && o.fill == OpeningFill.None) EditorGUILayout.LabelField("A passage: nothing fills the hole.", EditorStyles.miniLabel);
+            }
+            if (Fold("Frame & Trim"))
+            {
                 bool trim = EditorGUILayout.Toggle(new GUIContent("Trim", "A frame (casing) around the hole on the wall's face."), o.trim);
                 if (trim != o.trim) DirectEdit.SetTrim(d, id, trim, o.sill);
                 if (o.trim)
                     using (new EditorGUI.IndentLevelScope())
                     {
-                        if (o.kind != OpeningKind.Niche) f.Enum("Sides", o.trimSides, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimSides = v), "Outside is the face the opening faces.");
+                        if (!niche) f.Enum("Sides", o.trimSides, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimSides = v), "Outside is the face the opening faces.");
                         f.Length("Width", o.trimWidth, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimWidth = v), 0.01f, 0.4f);
                         f.Length("Thickness", o.trimDepth, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimDepth = v), 0.005f, 0.15f, "How far it stands out from the wall.");
                     }
-                if (o.kind == OpeningKind.Window)
+            }
+            if ((window || door && generated) && Fold("Sill / Threshold"))
+            {
+                if (window)
                 {
-                    bool sill = EditorGUILayout.Toggle(new GUIContent("Sill", "A sill under the window on the side it faces."), o.sill);
+                    bool sill = EditorGUILayout.Toggle(new GUIContent("Sill", "A sill under the window on the side it faces (with or without a trim)."), o.sill);
                     if (sill != o.sill) DirectEdit.SetTrim(d, id, o.trim, sill);
                     if (o.sill)
                         using (new EditorGUI.IndentLevelScope())
@@ -129,14 +178,33 @@ namespace BasicBuilder.EditorTools
                             f.Length("Thickness", o.sillThickness, (q, v) => Set(q, i, (ref PlanOpening x) => x.sillThickness = v), 0.01f, 0.15f);
                         }
                 }
-                else if (o.kind == OpeningKind.Door) EditorGUILayout.LabelField("Doors have no sill.", EditorStyles.miniLabel);
-                if (o.trim || o.sill) f.Material("Trim / Sill", o.trimMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimMaterial = v), "Empty: the reveals' material.");
+                else f.Length("Threshold", m.threshold, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.threshold = v), 0f, Mathf.Max(0.01f, o.height * 0.25f), "Its height across the bottom, in the frame's material; the leaf is as much shorter. 0: none.");
             }
-            if (Fold("Placement"))
+            if (o.shape != OpeningShape.Rectangle && Fold("Arch"))
             {
-                f.Length("Position Along", o.along, (q, v) => Set(q, i, (ref PlanOpening x) => x.along = v), 0f, 30f, "From the start of its wall's side.");
-                f.Length("Bottom", o.bottom, (q, v) => Set(q, i, (ref PlanOpening x) => x.bottom = v), 0f, 3f, "Its bottom's height above the wall's bottom (a door's is 0).");
-                f.Toggle("Faces Back", o.faceBack, (q, v) => Set(q, i, (ref PlanOpening x) => x.faceBack = v), "Its outside (trim, sill) on the wall's back face.");
+                if (o.shape == OpeningShape.Arch) f.Length("Rise", o.archRise, (q, v) => Set(q, i, (ref PlanOpening x) => x.archRise = v), 0f, 2f, "0: a half circle.");
+                f.Int("Smoothness", PlanGeometry.Segments(o), (q, v) => Set(q, i, (ref PlanOpening x) => x.smoothness = v), 1, 16, "Segments per quarter circle.");
+            }
+            if (Fold("Materials"))
+            {
+                f.Material("Reveals", o.jambMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.jambMaterial = v), "The hole's inner faces (empty: the wall's).");
+                if (o.trim || o.sill) f.Material("Trim / Sill", o.trimMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimMaterial = v), "Empty: the theme's trim, else the reveals'.");
+                if (generated)
+                {
+                    f.Material("Frame", m.frameMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.frameMaterial = v), "The frame and bars (empty: the theme's).");
+                    if (m.style != OpeningModelStyle.Door || m.leafDesign == LeafDesign.Glazed) f.Material("Glass", m.glassMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.glassMaterial = v), "Empty: the theme's, else the frame's.");
+                    if (m.style == OpeningModelStyle.Door) f.Material("Leaf", m.leafMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.leafMaterial = v), "Empty: the theme's door, else the frame's.");
+                    if (m.style == OpeningModelStyle.Door && m.handle) f.Material("Handle", m.handleMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.handleMaterial = v), "Empty: the frame's.");
+                    if (m.shutters || m.flowerBox) f.Material("Shutters", m.shutterMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.shutterMaterial = v), "Shutters and flower box (empty: the leaf's).");
+                }
+            }
+            if (generated && Fold("Advanced", false))
+            {
+                f.Length("Frame Depth", m.frameDepth, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.frameDepth = v), 0.01f, 0.5f, "Through the wall (never more than the wall).");
+                f.Length("Depth Offset", m.offset, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.offset = v), -0.3f, 0.3f, "Where the frame sits in the wall, from its middle (+: towards the side it faces).");
+                if (m.style != OpeningModelStyle.Door) f.Length("Bar Width", m.barWidth, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.barWidth = v), 0.005f, 0.2f);
+                if (m.style != OpeningModelStyle.Door || m.leafDesign == LeafDesign.Glazed) f.Length("Glass Thickness", m.glassThickness, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.glassThickness = v), 0.002f, 0.05f);
+                if (m.style == OpeningModelStyle.Door) f.Length("Leaf Thickness", m.leafThickness, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.leafThickness = v), 0.01f, 0.15f);
             }
             var wall = o.wall;
             Buttons(("Select Wall", d.TryFind(wall, out _), () => Select(d, wall)), ("Select Building", true, () => SelectBuilding(d)));

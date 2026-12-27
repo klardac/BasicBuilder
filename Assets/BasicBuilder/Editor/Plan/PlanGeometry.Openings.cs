@@ -19,7 +19,7 @@ namespace BasicBuilder.EditorTools
         public static OpeningModelSpec OpeningModel(BuildingPlan p, PlanOpening o, out Vector3 at, out Quaternion turn)
         {
             at = Vector3.zero; turn = Quaternion.identity;
-            if (o.fill != OpeningFill.Generated) return null;
+            if (o.fill != OpeningFill.Generated || o.kind == OpeningKind.Niche) return null;
             var w = BuildingPlanOps.Wall(p, o.wall);
             int e = w == null ? -1 : BuildingPlanOps.EdgeStart(w, o.edge);
             if (e < 0) return null;

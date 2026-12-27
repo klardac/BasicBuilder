@@ -20,8 +20,18 @@ namespace BasicBuilder.EditorTools
         readonly int index;
         readonly PartId id;
 
-        /// <summary>Why the last change was refused (shown under the fields), null when none was.</summary>
+        /// <summary>Why the last change was refused (shown under its field), null when none was.</summary>
         internal static string Refused;
+        // which field of the pass it was (fields are drawn in the same order each pass), and whether it was shown under it
+        static int refusedAt = -1, changing = -1;
+        int drawn;
+        /// <summary>The refusal was shown under its field this pass (else the inspector shows it at the end).</summary>
+        internal static bool ShownUnder { get; private set; }
+        // why a field's change was refused by the part's own rules (see Reject), null when it was not
+        static string rejected;
+
+        /// <summary>A field's change breaks a rule of its part (an opening over another, say): refused, with why.</summary>
+        internal static void Reject(string why) => rejected ??= why;
 
         public PlanFields(BuildingData data, PartKind kind, int index, PartId id)
         {
@@ -31,6 +41,14 @@ namespace BasicBuilder.EditorTools
             this.id = id;
             Drag.Poll();
             plan = Drag.data == data && Drag.plan != null ? Drag.plan : data.Plan;
+            ShownUnder = false;
+        }
+
+        // after each field: its refusal under it
+        void Under()
+        {
+            if (Refused != null && refusedAt == drawn) { EditorGUILayout.HelpBox(Refused, MessageType.Warning); ShownUnder = true; }
+            drawn++;
         }
 
         // ------------------------------------------------------------------ fields
@@ -41,12 +59,14 @@ namespace BasicBuilder.EditorTools
             float k = cm ? 100f : 1f;
             float v = Slider($"{label} ({(cm ? "cm" : "m")})", tip, value * k, min * k, Mathf.Max(max, value) * k, out bool dragged);
             if (!Mathf.Approximately(v, value * k)) Change(label, p => set(p, v / k), dragged);
+            Under();
         }
 
         public void Angle(string label, float value, Action<BuildingPlan, float> set, float min, float max, string tip = null)
         {
             float v = Slider(label + " (°)", tip, value, min, max, out bool dragged);
             if (!Mathf.Approximately(v, value)) Change(label, p => set(p, v), dragged);
+            Under();
         }
 
         public void Int(string label, int value, Action<BuildingPlan, int> set, int min, int max, string tip = null)
@@ -54,30 +74,35 @@ namespace BasicBuilder.EditorTools
             float v = Slider(label, tip, value, min, Mathf.Max(max, value), out bool dragged, whole: true);
             int n = Mathf.RoundToInt(v);
             if (n != value) Change(label, p => set(p, n), dragged);
+            Under();
         }
 
         public void Toggle(string label, bool value, Action<BuildingPlan, bool> set, string tip = null)
         {
             bool v = EditorGUILayout.Toggle(new GUIContent(label, tip), value);
             if (v != value) Change(label, p => set(p, v), false);
+            Under();
         }
 
         public void Enum<T>(string label, T value, Action<BuildingPlan, T> set, string tip = null) where T : Enum
         {
             var v = (T)EditorGUILayout.EnumPopup(new GUIContent(label, tip), value);
             if (!v.Equals(value)) Change(label, p => set(p, v), false);
+            Under();
         }
 
         public void Material(string label, Material value, Action<BuildingPlan, Material> set, string tip = null)
         {
             var v = (Material)EditorGUILayout.ObjectField(new GUIContent(label, tip), value, typeof(Material), false);
             if (v != value) Change(label, p => set(p, v), false);
+            Under();
         }
 
         public void Text(string label, string value, Action<BuildingPlan, string> set, string tip = null)
         {
             string v = EditorGUILayout.DelayedTextField(new GUIContent(label, tip), value ?? "");
             if (v != (value ?? "")) Change(label, p => set(p, v), false);
+            Under();
         }
 
         /// <summary>A value another part keeps: shown greyed out, with why.</summary>
@@ -115,6 +140,7 @@ namespace BasicBuilder.EditorTools
         void Change(string label, Action<BuildingPlan> set, bool dragged)
         {
             Refused = null;
+            changing = drawn;
             if (dragged) { Drag.Move(data, label, set, kind, index, id); return; }
             Drag.Commit();
             Commit(data, label, set);
@@ -123,8 +149,10 @@ namespace BasicBuilder.EditorTools
         /// <summary>One change, one Undo step; the building's geometry made again where it changed. False when refused.</summary>
         internal static bool Commit(BuildingData d, string label, Action<BuildingPlan> set)
         {
-            bool ok = PlanEdits.Edit(d, label, p => { set(p); return true; });
-            if (!ok) Refused = $"{label}: that value would break the building, so it was not changed.";
+            rejected = null;
+            bool ok = PlanEdits.Edit(d, label, p => { set(p); return rejected == null; });
+            if (!ok) { Refused = $"{label}: {(rejected ?? "that value would break the building").TrimEnd('.')}, so it was not changed."; refusedAt = changing; }
+            rejected = null;
             PlanMeshes.Build(d);
             SceneView.RepaintAll();
             return ok;
@@ -172,15 +200,18 @@ namespace BasicBuilder.EditorTools
                     EditorApplication.update -= Poll;
                     EditorApplication.update += Poll;
                 }
+                rejected = null;
                 set(plan);
-                if (BuildingPlanOps.Validate(plan)) last = set;
+                if (rejected == null && BuildingPlanOps.Validate(plan)) last = set;
                 else
                 {
                     // stays at the last value that kept the plan whole
                     plan = Copy(d.Plan);
                     last?.Invoke(plan);
-                    Refused = $"{name}: that value would break the building; it stays at the last one that does not.";
+                    Refused = $"{name}: {(rejected ?? "that value would break the building").TrimEnd('.')}; it stays at the last one that does not.";
+                    refusedAt = changing;
                 }
+                rejected = null;
                 PlanMeshes.Preview(d, plan, kind, i, id);
                 SceneView.RepaintAll();
             }

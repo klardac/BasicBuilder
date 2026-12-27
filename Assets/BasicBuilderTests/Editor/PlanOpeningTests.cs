@@ -1,3 +1,4 @@
+using UnityEngine.TestTools;
 using System.Collections.Generic;
 using System.Linq;
 using BasicBuilder.EditorTools;
@@ -305,6 +306,53 @@ namespace BasicBuilder.Tests
                 Assert.AreEqual(d.transform.TransformPoint(new Vector3(c0.x, 0f, c0.y)).z, go.transform.position.z, 1e-3f);
             }
             finally { AssetDatabase.DeleteAsset(path); }
+        }
+
+        [Test]
+        public void AnInspectorChange_ThatBreaksAnOpeningsRules_IsRefusedWithWhy()
+        {
+            var d = Empty(360f);
+            Room(d, 0f, 0f, 6f, 4f);
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 1.5f, up = 1f };
+            PlanOpeningPlace.Place(h, OpeningKind.Window, 1.5f, 1.0f, 1.2f, 0.9f);
+            PlanOpeningPlace.Place(h, OpeningKind.Window, 3.5f, 1.0f, 1.2f, 0.9f);
+            // as wide as to reach the other one: refused, why under the field
+            Assert.IsFalse(PlanFields.Commit(d, "Position", q => PlanInspector.Set(q, 0, (ref PlanOpening x) => x.along = 2.6f)));
+            StringAssert.Contains("overlap", PlanFields.Refused);
+            Assert.AreEqual(1.5f, d.Plan.openings[0].along, 1e-4f, "not changed");
+            Assert.IsFalse(PlanFields.Commit(d, "Height", q => PlanInspector.Set(q, 0, (ref PlanOpening x) => x.height = 9f)));
+            StringAssert.Contains("taller", PlanFields.Refused);
+            Assert.IsTrue(PlanFields.Commit(d, "Width", q => PlanInspector.Set(q, 0, (ref PlanOpening x) => x.width = 1.2f)));
+            Assert.AreEqual(1.2f, d.Plan.openings[0].width, 1e-4f);
+        }
+
+        [Test]
+        public void TheOpeningInspector_DrawsEveryKindAndModel()
+        {
+            var d = Empty(400f);
+            Room(d, 0f, 0f, 12f, 4f);
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 1f, up = 1f };
+            var ids = new List<PartId>
+            {
+                PlanOpeningPlace.Place(h, OpeningKind.Window, 1f, 1f, 1.2f, 0.9f),
+                PlanOpeningPlace.Place(h, OpeningKind.Window, 3f, 1f, 1.2f, 0.9f, o => { o.shape = OpeningShape.Arch; o.fill = OpeningFill.Generated; o.model = PlanOpeningModel.For(OpeningKind.Window); o.model.shutters = true; o.sill = true; return o; }),
+                PlanOpeningPlace.Place(h, OpeningKind.Door, 5f, 0.9f, 2.1f, 0f),
+                PlanOpeningPlace.Place(h, OpeningKind.Door, 7f, 0.9f, 2.1f, 0f, o => { o.fill = OpeningFill.Generated; o.model = PlanOpeningModel.For(OpeningKind.Door); o.model.handle = true; o.model.threshold = 0.02f; return o; }),
+                PlanOpeningPlace.Place(h, OpeningKind.Niche, 9f, 0.6f, 0.8f, 1f, o => { o.shape = OpeningShape.Circle; o.height = 0.6f; return o; }),
+            };
+            PlanMeshes.Build(d);
+            BasicBuilderInspector.Open();
+            var window = Resources.FindObjectsOfTypeAll<BasicBuilderInspector>().First();
+            var repaint = typeof(EditorWindow).GetMethod("RepaintImmediately", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            Assume.That(repaint, Is.Not.Null);
+            foreach (var id in ids)
+            {
+                Assert.IsFalse(id.IsNone);
+                DirectEdit.SelectId(d, id);
+                repaint.Invoke(window, null);
+            }
+            DirectEdit.ClearSelection();
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]

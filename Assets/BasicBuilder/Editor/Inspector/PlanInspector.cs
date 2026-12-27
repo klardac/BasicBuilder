@@ -43,7 +43,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Level: Level(d, sel.PartId); break;
                 default: Building(d); break;
             }
-            if (PlanFields.Refused != null) EditorGUILayout.HelpBox(PlanFields.Refused, MessageType.Warning);
+            if (PlanFields.Refused != null && !PlanFields.ShownUnder) EditorGUILayout.HelpBox(PlanFields.Refused, MessageType.Warning);
         }
 
         // ------------------------------------------------------------------ header
@@ -168,9 +168,14 @@ namespace BasicBuilder.EditorTools
             Buttons(("Select Building", true, () => SelectBuilding(d)));
         }
 
-        delegate void Mod<T>(ref T x);
+        internal delegate void Mod<T>(ref T x);
 
         static void Set(BuildingPlan q, int i, Mod<PlanLevel> m) { var l = q.levels[i]; m(ref l); q.levels[i] = l; }
-        static void Set(BuildingPlan q, int i, Mod<PlanOpening> m) { var o = q.openings[i]; m(ref o); q.openings[i] = o; }
+        // an opening's change keeps it clear of its wall's ends, top, joints and other openings (refused with why under the field)
+        internal static void Set(BuildingPlan q, int i, Mod<PlanOpening> m)
+        {
+            var o = q.openings[i]; m(ref o); q.openings[i] = o;
+            if (PlanOpeningRules.Clash(q, o, i) is string why) PlanFields.Reject(why);
+        }
     }
 }
