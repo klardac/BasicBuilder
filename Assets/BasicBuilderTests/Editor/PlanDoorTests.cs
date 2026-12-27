@@ -291,6 +291,7 @@ namespace BasicBuilder.Tests
             string plan = JsonUtility.ToJson(d.Plan);
             PlanDoors.Preview(d, a, true);
             Assert.IsTrue(PlanDoors.Previewing(d, a));
+            Assert.IsTrue(PlanDoors.Hidden(door.transform), "the shut leaf is not drawn as well as the open one");
             var pose = PlanDoors.OpenPose(door).Single();
             SceneView.RepaintAll();
             Assert.AreEqual(shut, door.transform.localRotation, "not moved");
@@ -303,6 +304,7 @@ namespace BasicBuilder.Tests
             door.SetOpen(false, true);
             PlanDoors.Preview(d, a, false);
             Assert.IsFalse(PlanDoors.Previewing(d, a));
+            Assert.IsFalse(PlanDoors.Hidden(door.transform), "shown again");
         }
 
         [Test]

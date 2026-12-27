@@ -143,8 +143,22 @@ namespace BasicBuilder.EditorTools
         public static void Preview(BuildingData d, PartId opening, bool on)
         {
             if (on) previewed.Add((d, opening)); else previewed.Remove((d, opening));
+            // the shut leaves hidden while it is drawn open (the Scene view's own visibility, not saved with the scene)
+            var holder = d != null ? d.transform.Find(Holder) : null;
+            if (holder != null)
+                foreach (var door in holder.GetComponentsInChildren<BuilderDoor>())
+                    if (door.TryGetComponent(out BuildingDoorPart part) && part.opening == opening)
+                        foreach (var l in door.leaves)
+                            if (l != null)
+                            {
+                                if (on) SceneVisibilityManager.instance.Hide(l.gameObject, false);
+                                else SceneVisibilityManager.instance.Show(l.gameObject, false);
+                            }
             SceneView.RepaintAll();
         }
+
+        /// <summary>Whether a leaf is hidden in the Scene view (it is being previewed open).</summary>
+        internal static bool Hidden(Transform leaf) => SceneVisibilityManager.instance.IsHidden(leaf.gameObject, false);
 
         [InitializeOnLoadMethod]
         static void Hook() => SceneView.duringSceneGui += DrawPreviews;
