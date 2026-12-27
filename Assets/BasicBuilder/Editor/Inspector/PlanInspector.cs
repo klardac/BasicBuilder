@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -124,6 +125,17 @@ namespace BasicBuilder.EditorTools
 
         static string presetName = "";
         static int presetPick;
+        static string presetNote;
+
+        // M6.5c: materials that are not assets, asked about before saving (they would be lost)
+        static UnsavedMaterials Ask(List<Material> unsaved)
+        {
+            if (unsaved.Count == 0) return UnsavedMaterials.Skip;
+            int c = EditorUtility.DisplayDialogComplex("Materials that are not assets",
+                $"{unsaved.Count} material(s) of this are not assets ({string.Join(", ", unsaved.Take(4).Select(m => m.name))}). A preset cannot keep them as they are.",
+                "Save Materials as Assets", "Cancel", "Skip Unsaved Materials");
+            return c == 0 ? UnsavedMaterials.SaveAsAssets : c == 2 ? UnsavedMaterials.Skip : UnsavedMaterials.Cancel;
+        }
 
         /// <summary>M6.3: the part's presets: one applied (its place and shape kept), this part saved as one, one updated or duplicated; 2.43's too.</summary>
         internal static void Presets(BuildingData d, PartKind kind, int index)
@@ -140,19 +152,29 @@ namespace BasicBuilder.EditorTools
                     if (GUILayout.Button("Apply", EditorStyles.miniButton, GUILayout.Width(50)))
                     {
                         var x = fit[presetPick];
+                        presetNote = null;
                         if (x is PlanPartPreset pp) PlanPresets.Apply(d, pp, kind, index);
-                        else PlanPresets.Apply(d, (UnityEditor.Presets.Preset)x, kind, index);
+                        else if (PlanPresets.Apply(d, (UnityEditor.Presets.Preset)x, kind, index, out var left) && left.Count > 0)
+                            presetNote = $"From {x.name}, left out (no such setting in 3.0): {string.Join(", ", left)}.";
                     }
             }
+            if (presetNote != null) EditorGUILayout.HelpBox(presetNote, MessageType.Info);
             presetName = EditorGUILayout.TextField(new GUIContent("Name", "A new preset's name (empty: the part's kind)."), presetName);
             using (new EditorGUILayout.HorizontalScope())
             {
                 if (GUILayout.Button(new GUIContent("Save As New", "This part's settings as a preset (not its place or shape)."), EditorStyles.miniButton))
-                    EditorGUIUtility.PingObject(PlanPresets.Save(d.Plan, kind, index, presetName));
+                {
+                    var how = Ask(PlanPresets.Unsaved(d.Plan, kind, index));
+                    if (how != UnsavedMaterials.Cancel) EditorGUIUtility.PingObject(PlanPresets.Save(d.Plan, kind, index, presetName, how));
+                }
                 var chosen = fit.Count > 0 ? fit[presetPick] as PlanPartPreset : null;
                 using (new EditorGUI.DisabledScope(chosen == null))
                 {
-                    if (GUILayout.Button(new GUIContent("Update", "The chosen preset made again from this part."), EditorStyles.miniButton)) PlanPresets.Update(chosen, d.Plan, kind, index);
+                    if (GUILayout.Button(new GUIContent("Update", "The chosen preset made again from this part."), EditorStyles.miniButton))
+                    {
+                        var how = Ask(PlanPresets.Unsaved(d.Plan, kind, index));
+                        if (how != UnsavedMaterials.Cancel) PlanPresets.Update(chosen, d.Plan, kind, index, how);
+                    }
                     if (GUILayout.Button(new GUIContent("Duplicate", "A copy of the chosen preset."), EditorStyles.miniButton)) EditorGUIUtility.PingObject(PlanPresets.Duplicate(chosen));
                 }
             }
@@ -182,7 +204,10 @@ namespace BasicBuilder.EditorTools
             {
                 presetName = EditorGUILayout.TextField(new GUIContent("Name", "The preset's name (empty: the building's)."), presetName);
                 if (GUILayout.Button(new GUIContent("Save Building Preset", "The whole building as an asset: placed again, it is a building of its own.")))
-                    EditorGUIUtility.PingObject(PlanPresets.SaveBuilding(d, presetName));
+                {
+                    var how = Ask(PlanPresets.Unsaved(d.Plan));
+                    if (how != UnsavedMaterials.Cancel) EditorGUIUtility.PingObject(PlanPresets.SaveBuilding(d, presetName, how));
+                }
             }
             if (Fold($"Levels ({p.levels.Count})"))
                 foreach (var l in p.levels)

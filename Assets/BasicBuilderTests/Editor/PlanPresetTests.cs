@@ -156,5 +156,54 @@ namespace BasicBuilder.Tests
             Undo.PerformUndo();
             Assert.IsTrue(c == null, "placing is one Undo step");
         }
+    
+        [Test]
+        public void MaterialsThatAreNotAssets_AreSavedAsAssets_SkippedOrTheSaveCancelled_NeverLostUnsaid()
+        {
+            var d = Room(400f);
+            var loose = new Material(BuilderSystem.DefaultMaterial(null)) { name = "Loose" };
+            made.Add(loose);
+            Assert.IsTrue(PlanFields.Commit(d, "Loose", q => q.walls[0].frontMaterial = loose));
+            CollectionAssert.AreEqual(new[] { loose }, PlanPresets.Unsaved(d.Plan, PartKind.Wall, 0));
+            Assert.IsNull(PlanPresets.Save(d.Plan, PartKind.Wall, 0, "Cancelled", UnsavedMaterials.Cancel), "cancelled: nothing saved");
+            Assert.AreEqual(0, PlanPresets.All(PartKind.Wall).Count(x => AssetDatabase.GetAssetPath(x).StartsWith(Folder)));
+            var skipped = PlanPresets.Save(d.Plan, PartKind.Wall, 0, "Skipped", UnsavedMaterials.Skip);
+            Assert.IsNull(skipped.wall.frontMaterial, "skipped: left out");
+            var saved = new List<Material>();
+            var kept = PlanPresets.Save(d.Plan, PartKind.Wall, 0, "Kept", UnsavedMaterials.SaveAsAssets, saved);
+            Assert.AreEqual(1, saved.Count);
+            Assert.IsTrue(EditorUtility.IsPersistent(loose), "made an asset");
+            StringAssert.StartsWith(Folder + "/Materials/", AssetDatabase.GetAssetPath(loose));
+            Assert.AreSame(loose, kept.wall.frontMaterial);
+            made.Remove(loose);
+            // an opening's (a struct, its model nested) and a whole building's too
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 2f, up = 1f };
+            var glass = new Material(BuilderSystem.DefaultMaterial(null)) { name = "Loose Glass" };
+            made.Add(glass);
+            var win = PlanOpeningPlace.Place(h, OpeningKind.Window, 2f, 1.2f, 1.2f, 0.9f, o => { o.fill = OpeningFill.Generated; o.model = PlanOpeningModel.For(OpeningKind.Window); o.model.glassMaterial = glass; return o; });
+            int wi = d.Plan.openings.FindIndex(o => o.id == win);
+            CollectionAssert.AreEqual(new[] { glass }, PlanPresets.Unsaved(d.Plan, PartKind.Opening, wi));
+            var op = PlanPresets.Save(d.Plan, PartKind.Opening, wi, "Window", UnsavedMaterials.Skip);
+            Assert.IsNull(op.opening.model.glassMaterial);
+            Assert.AreSame(glass, d.Plan.openings[wi].model.glassMaterial, "the building's own kept");
+            var b = PlanPresets.SaveBuilding(d, "House", UnsavedMaterials.Skip);
+            Assert.IsNull(b.plan.openings.Single(o => o.id == win).model.glassMaterial);
+            Assert.AreEqual(AssetDatabase.GetAssetPath(loose), AssetDatabase.GetAssetPath(b.plan.walls[0].frontMaterial), "an asset kept");
+        }
+
+        [Test]
+        public void A243Preset_SaysWhichOfItsSettingsA30PartHasNot()
+        {
+            var go = new GameObject("2.43 Wall");
+            made.Add(go);
+            var legacy = go.AddComponent<BuilderWall>();
+            var preset = new Preset(legacy);
+            made.Add(preset);
+            var d = Room(500f);
+            Assert.IsTrue(PlanPresets.Apply(d, preset, PartKind.Wall, 0, out var left));
+            Assert.IsFalse(left.Contains("Points"), "its shape is no setting");
+            Assert.IsFalse(left.Contains("Thickness"));
+            TestContext.WriteLine("left out: " + string.Join(", ", left));
+        }
     }
 }

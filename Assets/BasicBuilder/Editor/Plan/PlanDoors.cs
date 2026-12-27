@@ -151,7 +151,11 @@ namespace BasicBuilder.EditorTools
 
         // M5.7d: the shut leaves are not drawn while it is drawn open: Renderer.forceRenderingOff, which is not saved, not
         // in Undo and leaves the user's own Scene visibility as it is (hiding with SceneVisibilityManager slowed the Scene
-        // view with the GPU Resident Drawer on, 60 to 26 FPS for one hidden object)
+        // view with the GPU Resident Drawer on, 60 to 26 FPS for one hidden object). Its limit: while previewed the shut leaf
+        // is not drawn by any camera (a Game view or another camera in edit mode too); every preview ends before Play.
+        // What it was before is put back as it was (a script of the user's may have set it).
+        static readonly Dictionary<MeshRenderer, bool> hiddenWas = new Dictionary<MeshRenderer, bool>();
+
         static void Hide(BuildingData d, PartId opening, bool on)
         {
             var holder = d != null ? d.transform.Find(Holder) : null;
@@ -159,7 +163,19 @@ namespace BasicBuilder.EditorTools
             foreach (var door in holder.GetComponentsInChildren<BuilderDoor>())
                 if (door.TryGetComponent(out BuildingDoorPart part) && part.opening == opening)
                     foreach (var l in door.leaves)
-                        if (l != null && l.TryGetComponent(out MeshRenderer r)) r.forceRenderingOff = on;
+                    {
+                        if (l == null || !l.TryGetComponent(out MeshRenderer r)) continue;
+                        if (on)
+                        {
+                            if (!hiddenWas.ContainsKey(r)) hiddenWas[r] = r.forceRenderingOff;
+                            r.forceRenderingOff = true;
+                        }
+                        else
+                        {
+                            r.forceRenderingOff = hiddenWas.TryGetValue(r, out bool was) && was;
+                            hiddenWas.Remove(r);
+                        }
+                    }
         }
 
         /// <summary>Every door previewed open shown shut again (before Play, a reload, a scene closed).</summary>
@@ -167,6 +183,9 @@ namespace BasicBuilder.EditorTools
         {
             foreach (var (d, id) in previewed) Hide(d, id, false);
             previewed.Clear();
+            // a leaf made again while previewed: its old renderer gone, nothing to put back
+            foreach (var kv in hiddenWas) if (kv.Key != null) kv.Key.forceRenderingOff = kv.Value;
+            hiddenWas.Clear();
         }
 
         /// <summary>Whether a leaf is not drawn (it is being previewed open).</summary>

@@ -322,6 +322,13 @@ namespace BasicBuilder.Tests
             Assert.IsFalse(PlanDoors.Hidden(DoorOf(d, a).transform));
             Assert.IsTrue(SceneVisibilityManager.instance.IsHidden(DoorOf(d, a).gameObject, false), "the user's hiding kept");
             SceneVisibilityManager.instance.Show(DoorOf(d, a).gameObject, false);
+            // a leaf a script had hidden itself: put back hidden after a preview
+            var leafRenderer = DoorOf(d, a).GetComponent<MeshRenderer>();
+            leafRenderer.forceRenderingOff = true;
+            PlanDoors.Preview(d, a, true);
+            PlanDoors.Preview(d, a, false);
+            Assert.IsTrue(leafRenderer.forceRenderingOff, "as it was before the preview");
+            leafRenderer.forceRenderingOff = false;
             // 100 doors previewed open and shut: time
             var sw = System.Diagnostics.Stopwatch.StartNew();
             for (int k = 0; k < 100; k++) { PlanDoors.Preview(d, a, true); PlanDoors.Preview(d, a, false); }

@@ -245,7 +245,7 @@ namespace BasicBuilder.EditorTools
                 if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Warning);
                 var rect = EditorGUI.IndentedRect(EditorGUILayout.GetControlRect());
                 bool on = PlanDoors.Previewing(d, o.id);
-                if (GUI.Button(rect, new GUIContent(on ? "Preview Close" : "Preview Open", "Shows it open in the Scene view; nothing in the scene changes."))) PlanDoors.Preview(d, o.id, !on);
+                if (GUI.Button(rect, new GUIContent(on ? "Preview Close" : "Preview Open", "Shows it open in the Scene view; nothing in the scene changes. While previewed its shut leaf is drawn by no camera (Game view too); it ends before Play."))) PlanDoors.Preview(d, o.id, !on);
             }
         }
 

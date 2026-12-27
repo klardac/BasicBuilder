@@ -15,6 +15,17 @@ namespace BasicBuilder.EditorTools
     /// shape kept); a whole building saved and placed again (a new building id each time, nothing of the scene it came from);
     /// a 2.43 part preset (Unity Preset of BuilderWall, BuilderFloor...) applied to a 3.0 part by its settings of the same name.
     /// </summary>
+    /// <summary>What saving a preset does with materials that are not assets (M6.5c): they would be lost with the scene.</summary>
+    internal enum UnsavedMaterials
+    {
+        /// <summary>Each saved as an asset beside the preset (the scene's parts then use that asset).</summary>
+        SaveAsAssets,
+        /// <summary>Left out of the preset: its parts take the theme's there.</summary>
+        Skip,
+        /// <summary>Nothing saved.</summary>
+        Cancel,
+    }
+
     internal static class PlanPresets
     {
         internal static string Folder = "Assets/Basic Builder Presets/3.0"; // tests use a folder of their own
@@ -59,11 +70,71 @@ namespace BasicBuilder.EditorTools
         public static bool Fits(PlanPartPreset preset, BuildingPlan p, PartKind kind, int index) =>
             preset != null && preset.kind == kind && (kind != PartKind.Opening || preset.opening.kind == p.openings[index].kind);
 
-        public static PlanPartPreset Save(BuildingPlan p, PartKind kind, int index, string name)
+        // ------------------------------------------------------------------ materials that are not assets (M6.5c)
+
+        /// <summary>Every material the object holds (fields, lists, nested parts), each changed to what <paramref name="f"/> gives.</summary>
+        static object Walk(object o, Func<Material, Material> f)
+        {
+            if (o == null) return null;
+            if (o is Material m) return f(m);
+            var t = o.GetType();
+            if (o is System.Collections.IList list)
+            {
+                for (int i = 0; i < list.Count; i++) if (list[i] != null && Deep(list[i].GetType())) list[i] = Walk(list[i], f);
+                return o;
+            }
+            foreach (var field in t.GetFields(BindingFlags.Public | BindingFlags.Instance))
+            {
+                if (!Deep(field.FieldType)) continue;
+                field.SetValue(o, Walk(field.GetValue(o), f));
+            }
+            return o;
+        }
+
+        // a type that may hold materials: one, a list, or a part of the plan
+        static bool Deep(Type t) => t == typeof(Material) || typeof(System.Collections.IList).IsAssignableFrom(t) ||
+                                    !t.IsPrimitive && !t.IsEnum && t != typeof(string) && t.Namespace != null && t.Namespace.StartsWith("BasicBuilder") && !typeof(Object).IsAssignableFrom(t);
+
+        /// <summary>The materials of a part (or a whole plan) that are not assets: saved in a preset, they would be lost.</summary>
+        public static List<Material> Unsaved(object part)
+        {
+            var found = new List<Material>();
+            Walk(Clone(part), m => { if (m != null && !EditorUtility.IsPersistent(m) && !found.Contains(m)) found.Add(m); return m; });
+            return found;
+        }
+
+        public static List<Material> Unsaved(BuildingPlan p, PartKind kind, int index) => Kinds(kind) ? Unsaved(Part(p, kind, index)) : new List<Material>();
+
+        // the preset's materials that are not assets: made assets beside it, or left out; false: cancelled
+        static bool Settle(object copy, UnsavedMaterials how, List<Material> saved)
+        {
+            var unsaved = Unsaved(copy);
+            if (unsaved.Count == 0) return true;
+            if (how == UnsavedMaterials.Cancel) return false;
+            if (how == UnsavedMaterials.SaveAsAssets)
+            {
+                string folder = Folder + "/Materials";
+                UvTestScene.EnsureFolder(folder);
+                foreach (var m in unsaved)
+                {
+                    AssetDatabase.CreateAsset(m, AssetDatabase.GenerateUniqueAssetPath($"{folder}/{(string.IsNullOrEmpty(m.name) ? "Material" : m.name)}.mat"));
+                    saved?.Add(m);
+                }
+                return true;
+            }
+            Walk(copy, m => m != null && unsaved.Contains(m) ? null : m);
+            return true;
+        }
+
+        /// <summary>The part's settings as a preset; materials that are not assets as <paramref name="how"/> says (null: cancelled).</summary>
+        public static PlanPartPreset Save(BuildingPlan p, PartKind kind, int index, string name, UnsavedMaterials how = UnsavedMaterials.Skip, List<Material> saved = null)
         {
             if (!Kinds(kind)) return null;
             var preset = ScriptableObject.CreateInstance<PlanPartPreset>();
             Fill(preset, p, kind, index);
+            object part = preset.Part; // an opening, a struct: settled in one box, kept
+            if (!Settle(part, how, saved)) { Object.DestroyImmediate(preset); return null; }
+            if (kind == PartKind.Opening) preset.opening = (PlanOpening)part;
             UvTestScene.EnsureFolder(Folder);
             AssetDatabase.CreateAsset(preset, AssetDatabase.GenerateUniqueAssetPath($"{Folder}/{(string.IsNullOrWhiteSpace(name) ? kind.ToString() : name)}.asset"));
             AssetDatabase.SaveAssets();
@@ -71,11 +142,14 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The preset made again from this part (its kind stays).</summary>
-        public static void Update(PlanPartPreset preset, BuildingPlan p, PartKind kind, int index)
+        public static void Update(PlanPartPreset preset, BuildingPlan p, PartKind kind, int index, UnsavedMaterials how = UnsavedMaterials.Skip)
         {
-            if (preset == null || preset.kind != kind) return;
+            if (preset == null || preset.kind != kind || how == UnsavedMaterials.Cancel && Unsaved(p, kind, index).Count > 0) return;
             Undo.RecordObject(preset, "Update Preset");
             Fill(preset, p, kind, index);
+            object part = preset.Part;
+            Settle(part, how, null);
+            if (kind == PartKind.Opening) preset.opening = (PlanOpening)part;
             EditorUtility.SetDirty(preset);
             AssetDatabase.SaveAssets();
         }
@@ -145,10 +219,17 @@ namespace BasicBuilder.EditorTools
         /// A 2.43 part preset on a 3.0 part of its kind: each of its settings that the 3.0 part has under the same name and type
         /// (numbers, toggles, choices, materials). The rest of 2.43's settings are left out. One Undo step.
         /// </summary>
-        public static bool Apply(BuildingData d, Preset legacy, PartKind kind, int index)
+        public static bool Apply(BuildingData d, Preset legacy, PartKind kind, int index) => Apply(d, legacy, kind, index, out _);
+
+        /// <summary>As above; <paramref name="left"/>: 2.43's settings it has that a 3.0 part has not (their names), for the user.</summary>
+        public static bool Apply(BuildingData d, Preset legacy, PartKind kind, int index, out List<string> left)
         {
+            left = new List<string>();
             if (d == null || KindOf(legacy) != kind || !Kinds(kind)) return false;
             var fields = Settings(kind).ToDictionary(f => f.Name);
+            var shape = new HashSet<string> { "points", "signature", "original", "insideSpans", "m_Script", "m_Enabled", "m_GameObject", "m_EditorHideFlags", "m_Name", "m_EditorClassIdentifier" };
+            foreach (var top in legacy.PropertyModifications.Select(m => m.propertyPath.Split('.')[0]).Distinct())
+                if (!fields.ContainsKey(top) && !shape.Contains(top) && !Kept[kind].Contains(top)) left.Add(ObjectNames.NicifyVariableName(top));
             var mods = legacy.PropertyModifications.Where(m => !m.propertyPath.Contains('.') && fields.ContainsKey(m.propertyPath)).ToList();
             if (mods.Count == 0) return false;
             bool ok = PlanEdits.Edit(d, "Apply Preset " + legacy.name, p => Set(p, kind, index, target =>
@@ -175,12 +256,13 @@ namespace BasicBuilder.EditorTools
             AssetDatabase.FindAssets("t:" + nameof(PlanBuildingPreset)).Select(g => AssetDatabase.LoadAssetAtPath<PlanBuildingPreset>(AssetDatabase.GUIDToAssetPath(g)))
                 .Where(x => x != null).OrderBy(x => x.name).ToList();
 
-        public static PlanBuildingPreset SaveBuilding(BuildingData d, string name)
+        public static PlanBuildingPreset SaveBuilding(BuildingData d, string name, UnsavedMaterials how = UnsavedMaterials.Skip, List<Material> saved = null)
         {
             if (d == null || !d.Usable) return null;
             var preset = ScriptableObject.CreateInstance<PlanBuildingPreset>();
             preset.plan = (BuildingPlan)Clone(d.Plan);
             preset.plan.building = PartId.None; // not the building it came from
+            if (!Settle(preset.plan, how, saved)) { Object.DestroyImmediate(preset); return null; }
             UvTestScene.EnsureFolder(Folder);
             AssetDatabase.CreateAsset(preset, AssetDatabase.GenerateUniqueAssetPath($"{Folder}/{(string.IsNullOrWhiteSpace(name) ? d.name : name)}.asset"));
             AssetDatabase.SaveAssets();
