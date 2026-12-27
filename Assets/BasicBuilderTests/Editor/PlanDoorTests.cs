@@ -289,7 +289,12 @@ namespace BasicBuilder.Tests
             var shut = door.transform.localRotation;
             bool dirty = d.gameObject.scene.isDirty;
             string plan = JsonUtility.ToJson(d.Plan);
+            int undo = Undo.GetCurrentGroup();
+            string undoName = Undo.GetCurrentGroupName();
             PlanDoors.Preview(d, a, true);
+            Assert.IsFalse(SceneVisibilityManager.instance.IsHidden(door.gameObject, false), "the user's Scene visibility not used");
+            Assert.AreEqual(undo, Undo.GetCurrentGroup(), "no Undo step");
+            Assert.AreEqual(undoName, Undo.GetCurrentGroupName());
             Assert.IsTrue(PlanDoors.Previewing(d, a));
             Assert.IsTrue(PlanDoors.Hidden(door.transform), "the shut leaf is not drawn as well as the open one");
             var pose = PlanDoors.OpenPose(door).Single();
@@ -305,6 +310,22 @@ namespace BasicBuilder.Tests
             PlanDoors.Preview(d, a, false);
             Assert.IsFalse(PlanDoors.Previewing(d, a));
             Assert.IsFalse(PlanDoors.Hidden(door.transform), "shown again");
+            // a leaf the user hid stays hidden after a preview; a preview ends before the scene is saved, and when rebuilt it stays
+            SceneVisibilityManager.instance.Hide(door.gameObject, false);
+            PlanDoors.Preview(d, a, true);
+            PlanMeshes.Build(d);
+            d.Changed();
+            PlanMeshes.Build(d);
+            Assert.IsTrue(PlanDoors.Hidden(DoorOf(d, a).transform), "kept hidden while previewed, after a rebuild");
+            PlanDoors.EndPreviews();
+            Assert.IsFalse(PlanDoors.Previewing(d, a));
+            Assert.IsFalse(PlanDoors.Hidden(DoorOf(d, a).transform));
+            Assert.IsTrue(SceneVisibilityManager.instance.IsHidden(DoorOf(d, a).gameObject, false), "the user's hiding kept");
+            SceneVisibilityManager.instance.Show(DoorOf(d, a).gameObject, false);
+            // 100 doors previewed open and shut: time
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            for (int k = 0; k < 100; k++) { PlanDoors.Preview(d, a, true); PlanDoors.Preview(d, a, false); }
+            Assert.Less(sw.Elapsed.TotalMilliseconds / 100.0, 5.0, "a preview opened and closed in under 5 ms");
         }
 
         [Test]

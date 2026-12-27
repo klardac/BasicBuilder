@@ -121,6 +121,8 @@ namespace BasicBuilder.EditorTools
             }
             foreach (var kv in there) if (!kept.Contains(kv.Key) && kv.Value != null) Object.DestroyImmediate(kv.Value.gameObject);
             foreach (var g in stray) Object.DestroyImmediate(g);
+            // leaves made again while one is previewed open stay hidden
+            foreach (var (pd, id) in previewed) if (pd == d) Hide(d, id, true);
         }
 
         /// <summary>
@@ -143,25 +145,42 @@ namespace BasicBuilder.EditorTools
         public static void Preview(BuildingData d, PartId opening, bool on)
         {
             if (on) previewed.Add((d, opening)); else previewed.Remove((d, opening));
-            // the shut leaves hidden while it is drawn open (the Scene view's own visibility, not saved with the scene)
-            var holder = d != null ? d.transform.Find(Holder) : null;
-            if (holder != null)
-                foreach (var door in holder.GetComponentsInChildren<BuilderDoor>())
-                    if (door.TryGetComponent(out BuildingDoorPart part) && part.opening == opening)
-                        foreach (var l in door.leaves)
-                            if (l != null)
-                            {
-                                if (on) SceneVisibilityManager.instance.Hide(l.gameObject, false);
-                                else SceneVisibilityManager.instance.Show(l.gameObject, false);
-                            }
+            Hide(d, opening, on);
             SceneView.RepaintAll();
         }
 
-        /// <summary>Whether a leaf is hidden in the Scene view (it is being previewed open).</summary>
-        internal static bool Hidden(Transform leaf) => SceneVisibilityManager.instance.IsHidden(leaf.gameObject, false);
+        // M5.7d: the shut leaves are not drawn while it is drawn open: Renderer.forceRenderingOff, which is not saved, not
+        // in Undo and leaves the user's own Scene visibility as it is (hiding with SceneVisibilityManager slowed the Scene
+        // view with the GPU Resident Drawer on, 60 to 26 FPS for one hidden object)
+        static void Hide(BuildingData d, PartId opening, bool on)
+        {
+            var holder = d != null ? d.transform.Find(Holder) : null;
+            if (holder == null) return;
+            foreach (var door in holder.GetComponentsInChildren<BuilderDoor>())
+                if (door.TryGetComponent(out BuildingDoorPart part) && part.opening == opening)
+                    foreach (var l in door.leaves)
+                        if (l != null && l.TryGetComponent(out MeshRenderer r)) r.forceRenderingOff = on;
+        }
+
+        /// <summary>Every door previewed open shown shut again (before Play, a reload, a scene closed).</summary>
+        public static void EndPreviews()
+        {
+            foreach (var (d, id) in previewed) Hide(d, id, false);
+            previewed.Clear();
+        }
+
+        /// <summary>Whether a leaf is not drawn (it is being previewed open).</summary>
+        internal static bool Hidden(Transform leaf) => leaf.TryGetComponent(out MeshRenderer r) && r.forceRenderingOff;
 
         [InitializeOnLoadMethod]
-        static void Hook() => SceneView.duringSceneGui += DrawPreviews;
+        static void Hook()
+        {
+            SceneView.duringSceneGui += DrawPreviews;
+            EditorApplication.playModeStateChanged += s => { if (s == PlayModeStateChange.ExitingEditMode) EndPreviews(); };
+            AssemblyReloadEvents.beforeAssemblyReload += EndPreviews;
+            UnityEditor.SceneManagement.EditorSceneManager.sceneClosing += (_, _) => EndPreviews();
+            UnityEditor.SceneManagement.EditorSceneManager.sceneSaving += (_, _) => EndPreviews();
+        }
 
         static void DrawPreviews(SceneView view)
         {

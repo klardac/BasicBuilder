@@ -93,7 +93,7 @@ namespace BasicBuilder.Tests
         }
 
         /// <summary>The GPU Resident Drawer (instanced drawing) and Forward+ on in the pipeline asset and its first renderer, or back as they were.</summary>
-        static void ResidentDrawer(bool on)
+        internal static void ResidentDrawer(bool on)
         {
             if (!on)
             {
