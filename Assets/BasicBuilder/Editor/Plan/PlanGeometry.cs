@@ -260,6 +260,7 @@ namespace BasicBuilder.EditorTools
             int n = room.sides.Count;
             var at = new Vector2[n];
             var dir = new Vector2[n];
+            var start = new Vector2[n]; // where the side starts, walking round the room
             for (int i = 0; i < n; i++)
             {
                 var s = room.sides[i];
@@ -271,6 +272,7 @@ namespace BasicBuilder.EditorTools
                 float t = Mathf.Max(0.01f, w.thickness), c = PlanOps.CenterOffset(w.alignment, t);
                 float d = s.left != outer ? c - t * 0.5f : c + t * 0.5f; // + is to the right of travel
                 at[i] = a + new Vector2(u.y, -u.x) * d;
+                start[i] = (s.left ? a : b) + new Vector2(u.y, -u.x) * d;
                 dir[i] = u;
             }
             var r = new List<PlanPoint>(n);
@@ -278,7 +280,14 @@ namespace BasicBuilder.EditorTools
             {
                 int j = (i - 1 + n) % n;
                 float cross = dir[j].x * dir[i].y - dir[j].y * dir[i].x;
-                if (Mathf.Abs(cross) < 1e-6f) { r.Add(new PlanPoint(at[i], 0f)); continue; } // in line: no corner between them
+                if (Mathf.Abs(cross) < 1e-6f)
+                {
+                    // in line: no corner between them; side by side (walls of two thicknesses along one line, M2.5b): a step
+                    var onJ = at[j] + dir[j] * Vector2.Dot(start[i] - at[j], dir[j]);
+                    if ((onJ - start[i]).sqrMagnitude > 1e-8f) { r.Add(new PlanPoint(onJ, 0f)); r.Add(new PlanPoint(start[i], 0f)); }
+                    else r.Add(new PlanPoint(at[i], 0f));
+                    continue;
+                }
                 float k = ((at[i].x - at[j].x) * dir[i].y - (at[i].y - at[j].y) * dir[i].x) / cross;
                 r.Add(new PlanPoint(at[j] + dir[j] * k, 0f));
             }

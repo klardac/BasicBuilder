@@ -813,7 +813,11 @@ namespace BasicBuilder.EditorTools
                 // roofs first: one that follows a room needs the room's walls to keep its shape
                 foreach (var f in floors) if (BuildingPlanOps.Roof(p, f) != null ? !UnlinkRoof(p, f) : !Unlink(p, f)) return false;
                 foreach (var r in rooms) BuildingPlanOps.RemoveRoom(p, r);
-                return BuildingPlanOps.RemoveWall(p, wall);
+                var ends = BuildingPlanOps.Wall(p, wall)?.corners.ConvertAll(c => c.position);
+                if (!BuildingPlanOps.RemoveWall(p, wall)) return false;
+                // where it met another wall in the middle of an edge (a room drawn partly along it), the edge is one again
+                if (ends != null) foreach (var at in ends) BuildingPlanOps.MergeStraight(p, at);
+                return true;
             });
             PlanMeshes.Build(d);
             return ok;

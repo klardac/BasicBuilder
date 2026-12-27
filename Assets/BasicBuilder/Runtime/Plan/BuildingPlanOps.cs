@@ -532,6 +532,28 @@ namespace BasicBuilder
             return true;
         }
 
+        /// <summary>
+        /// The corners at <paramref name="at"/> that now only split a straight edge (a room's corner was there, M2.5b) merged
+        /// back, where that is safe: no other wall ends or turns there. Their openings stay where they are.
+        /// </summary>
+        public static int MergeStraight(BuildingPlan p, Vector2 at)
+        {
+            int merged = 0;
+            foreach (var w in p.walls)
+                for (int k = w.corners.Count - 1; k >= 0; k--)
+                {
+                    if ((w.corners[k].position - at).sqrMagnitude > 1e-6f) continue;
+                    if (!w.closed && (k == 0 || k == w.corners.Count - 1) || w.corners.Count <= (w.closed ? 3 : 2)) continue;
+                    Vector2 a = Pos(w, k - 1 + w.corners.Count), b = Pos(w, k + 1);
+                    Vector2 u = (at - a).normalized, v = (b - at).normalized;
+                    if (Vector2.Dot(u, v) < 0.9999f || w.corners[k].radius > 0f) continue; // a real corner
+                    bool other = p.walls.Exists(o => o != w && o.corners.Exists(c => (c.position - at).sqrMagnitude < 1e-6f));
+                    if (other) continue;
+                    if (RemoveCorner(p, w.id, w.corners[k].id)) merged++;
+                }
+            return merged;
+        }
+
         /// <summary>Deletes a wall and the openings on it (named in <paramref name="removed"/>).</summary>
         public static bool RemoveWall(BuildingPlan p, PartId id, List<PartId> removed = null)
         {
@@ -623,6 +645,15 @@ namespace BasicBuilder
                 if (o.edge != edge || o.along <= at) continue;
                 o.edge = c.edge; o.along -= at; p.openings[k] = o;
             }
+            // a room along the edge goes along both parts (M2.5b): after it walking the edge's way (room on its left), else before
+            foreach (var r in p.rooms)
+                for (int s = 0; s < r.sides.Count; s++)
+                {
+                    var side = r.sides[s];
+                    if (side.wall != wall || side.edge != edge) continue;
+                    r.sides.Insert(side.left ? s + 1 : s, new RoomSide { wall = wall, edge = c.edge, left = side.left });
+                    s++;
+                }
             return c.id;
         }
 

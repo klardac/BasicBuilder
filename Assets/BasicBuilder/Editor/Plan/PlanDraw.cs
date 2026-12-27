@@ -75,41 +75,40 @@ namespace BasicBuilder.EditorTools
                 float th = style != null ? style.thickness : thickness;
                 // the walls' centre lines: half a thickness inside the corners clicked
                 var box = new[] { Mathf.Min(c[0].x, c[1].x) + th * 0.5f, Mathf.Min(c[0].y, c[1].y) + th * 0.5f, Mathf.Max(c[0].x, c[1].x) - th * 0.5f, Mathf.Max(c[0].y, c[1].y) - th * 0.5f };
-                var shared = new RoomSide?[4];
-                Refusal = Share(q, level, th, box, shared);
+                var segments = new List<Segment>();
+                Refusal = Share(q, level, th, box, segments);
                 if (Refusal != null) return PartId.None;
                 if (box[2] - box[0] < th + 0.3f || box[3] - box[1] < th + 0.3f) { Refusal = "The room is too small inside its walls."; return PartId.None; }
-                var corner = new[] { new Vector2(box[0], box[1]), new Vector2(box[2], box[1]), new Vector2(box[2], box[3]), new Vector2(box[0], box[3]) };
-                var sides = new RoomSide[4];
-                if (System.Array.TrueForAll(shared, x => x == null))
+                var sides = new List<RoomSide>();
+                if (!segments.Exists(x => x.shared != null))
                 {
                     // no neighbour: one closed wall round it
+                    var corner = new[] { new Vector2(box[0], box[1]), new Vector2(box[2], box[1]), new Vector2(box[2], box[3]), new Vector2(box[0], box[3]) };
                     var wall = BuildingPlanOps.AddWall(q, level, corner, true, th);
                     if (wall.IsNone) return wall;
                     var w = q.walls[Last(q.walls)];
                     Style(w, style, front);
-                    for (int k = 0; k < 4; k++) sides[k] = new RoomSide { wall = wall, edge = w.corners[k].edge, left = true };
+                    for (int k = 0; k < 4; k++) sides.Add(new RoomSide { wall = wall, edge = w.corners[k].edge, left = true });
                 }
                 else
                 {
-                    // its own walls: one open wall for each run of sides with no neighbour, from wall to wall
-                    for (int k = 0; k < 4; k++) if (shared[k] is RoomSide x) sides[k] = x;
-                    int first = System.Array.FindIndex(shared, x => x != null);
-                    for (int i = 1; i <= 4; i++)
+                    // round the room from a shared piece: its own walls, one open wall for each run of pieces with no neighbour
+                    int first = segments.FindIndex(x => x.shared != null);
+                    var order = new List<Segment>();
+                    for (int i = 0; i < segments.Count; i++) order.Add(segments[(first + i) % segments.Count]);
+                    for (int i = 0; i < order.Count; i++)
                     {
-                        int k = (first + i) % 4;
-                        if (shared[k] != null) continue;
-                        int m = k;
-                        while (shared[(m + 1) % 4] == null) m = (m + 1) % 4;
-                        int count = (m - k + 4) % 4 + 1;
-                        var pts = new List<Vector2>();
-                        for (int j = 0; j <= count; j++) pts.Add(corner[(k + j) % 4]);
+                        if (order[i].shared is RoomSide shared) { sides.Add(shared); continue; }
+                        int m = i;
+                        while (m + 1 < order.Count && order[m + 1].shared == null) m++;
+                        var pts = new List<Vector2> { order[i].from };
+                        for (int j = i; j <= m; j++) pts.Add(order[j].to);
                         var wall = BuildingPlanOps.AddWall(q, level, pts, false, th);
                         if (wall.IsNone) return wall;
                         var w = q.walls[Last(q.walls)];
                         Style(w, style, front);
-                        for (int j = 0; j < count; j++) sides[(k + j) % 4] = new RoomSide { wall = wall, edge = w.corners[j].edge, left = true };
-                        i += count - 1;
+                        for (int j = 0; j < m - i + 1; j++) sides.Add(new RoomSide { wall = wall, edge = w.corners[j].edge, left = true });
+                        i = m;
                     }
                 }
                 var room = BuildingPlanOps.AddRoom(q, level, sides);
@@ -119,21 +118,39 @@ namespace BasicBuilder.EditorTools
                 return room;
             });
 
+        // where an edge's wall's centre line crosses the z axis (an edge along x) or the x axis (along z)
+        static float CentreLine(PlanWall w, int e, bool alongX)
+        {
+            Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position, u = (b - a).normalized;
+            var n = new Vector2(u.y, -u.x) * PlanOps.CenterOffset(w.alignment, w.thickness);
+            return alongX ? a.y + n.y : a.x + n.x;
+        }
+
+        /// <summary>A piece of a room's side, walking round it: a face of a wall already there, or one to be built.</summary>
+        struct Segment
+        {
+            public Vector2 from, to;
+            public RoomSide? shared;
+        }
+
         /// <summary>
-        /// For each side of a room's box (x0, z0, x1, z1; sides counter-clockwise from the one at z0), a wall edge already there
-        /// along it: parallel, its wall touching or overlapping the side's wall. The side moves onto that wall's centre line, and
-        /// the room uses its face. Null, or why the room cannot be made safely (a side only partly along a wall).
+        /// The pieces of a room's box (x0, z0, x1, z1; sides counter-clockwise from the one at z0), walking round it. A wall
+        /// edge already there along a side (parallel, its wall touching or overlapping the side's wall) is shared: the side
+        /// moves onto its centre line, and where the room runs only partly along it the wall is split at the room's corners
+        /// (M2.5b: its ids, faces, materials and openings kept; the other rooms on it go along both parts), so the shared part
+        /// is one wall. Null, or why the room cannot be made safely; then nothing was changed.
         /// </summary>
-        static string Share(BuildingPlan q, PartId level, float th, float[] box, RoomSide?[] shared)
+        static string Share(BuildingPlan q, PartId level, float th, float[] box, List<Segment> segments)
         {
             const float eps = 1e-3f;
             // side k: along x (k = 0, 2) or z (1, 3), at box[line[k]]
             int[] line = { 1, 2, 3, 0 };
-            var hit = new (PlanWall w, int e, float at, float lo, float hi)?[4];
+            var hits = new List<(PlanWall w, int e, float at)>[4];
             for (int k = 0; k < 4; k++)
             {
+                hits[k] = new List<(PlanWall, int, float)>();
                 bool alongX = k % 2 == 0;
-                float v = box[line[k]], lo = alongX ? box[0] : box[1], hi = alongX ? box[2] : box[3], best = float.MaxValue;
+                float v = box[line[k]], lo = alongX ? box[0] : box[1], hi = alongX ? box[2] : box[3];
                 foreach (var w in q.walls)
                 {
                     if (w.level != level) continue;
@@ -141,30 +158,106 @@ namespace BasicBuilder.EditorTools
                     {
                         Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position, u = (b - a).normalized;
                         if (Mathf.Abs(alongX ? u.y : u.x) > eps) continue; // not parallel
-                        var n = new Vector2(u.y, -u.x) * PlanOps.CenterOffset(w.alignment, w.thickness);
-                        float at = alongX ? a.y + n.y : a.x + n.x; // its wall's centre line
-                        float dist = Mathf.Abs(at - v);
-                        if (dist > (th + w.thickness) * 0.5f + 0.02f || dist >= best) continue;
+                        float at = CentreLine(w, e, alongX);
+                        if (Mathf.Abs(at - v) > (th + w.thickness) * 0.5f + 0.02f) continue;
                         float elo = Mathf.Min(alongX ? a.x : a.y, alongX ? b.x : b.y), ehi = Mathf.Max(alongX ? a.x : a.y, alongX ? b.x : b.y);
                         if (Mathf.Min(hi, ehi) - Mathf.Max(lo, elo) < 0.05f) continue; // end to end, not along
-                        best = dist;
-                        hit[k] = (w, e, at, elo, ehi);
+                        hits[k].Add((w, e, at));
                     }
                 }
+                if (hits[k].Count == 0) continue;
+                float line0 = hits[k][0].at;
+                if (hits[k].Exists(h => Mathf.Abs(h.at - line0) > 0.02f)) return "The walls along one side of this room are not in line, so it cannot share them. Draw it along one of them.";
+                box[line[k]] = line0;
             }
-            for (int k = 0; k < 4; k++) if (hit[k] is var h && h != null) box[line[k]] = h.Value.at;
             Vector2 centre = new Vector2((box[0] + box[2]) * 0.5f, (box[1] + box[3]) * 0.5f);
+            // what is shared on each side, along it (lo..hi), and where walls already there are split
+            var pieces = new List<(float s0, float s1, PlanWall w)>[4];
+            var splits = new List<(PlanWall w, bool alongX, float at, float line)>();
             for (int k = 0; k < 4; k++)
             {
-                if (!(hit[k] is var h) || h == null) continue;
+                pieces[k] = new List<(float, float, PlanWall)>();
                 bool alongX = k % 2 == 0;
                 float lo = alongX ? box[0] : box[1], hi = alongX ? box[2] : box[3];
-                if (h.Value.lo > lo + eps || h.Value.hi < hi - eps)
-                    return "This room runs only partly along a wall already there. Draw it to that wall's ends, or away from it, so no wall is made on top of another.";
-                var w = h.Value.w;
-                Vector2 a = w.corners[h.Value.e].position, b = w.corners[(h.Value.e + 1) % w.corners.Count].position;
-                float cross = (b.x - a.x) * (centre.y - a.y) - (b.y - a.y) * (centre.x - a.x);
-                shared[k] = new RoomSide { wall = w.id, edge = w.corners[h.Value.e].edge, left = cross > 0f };
+                foreach (var (w, e, at) in hits[k])
+                {
+                    Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position;
+                    float ea = alongX ? a.x : a.y, eb = alongX ? b.x : b.y, elo = Mathf.Min(ea, eb), ehi = Mathf.Max(ea, eb);
+                    float s0 = Mathf.Max(lo, elo), s1 = Mathf.Min(hi, ehi);
+                    if (s1 - s0 < 0.05f) continue;
+                    if (pieces[k].Exists(x => Mathf.Min(x.s1, s1) - Mathf.Max(x.s0, s0) > eps)) return "Two walls already overlap along this room's side, so it cannot share them.";
+                    pieces[k].Add((s0, s1, w));
+                    foreach (float cut in new[] { s0, s1 })
+                    {
+                        if (cut < elo + eps || cut > ehi - eps) continue; // the room ends where the wall's edge does
+                        if (cut - elo < 0.1f || ehi - cut < 0.1f) return "This room's corner is too close to the corner of the wall it shares. Draw it to that corner, or 10 cm or more away from it.";
+                        var edgeId = w.corners[e].edge;
+                        foreach (var o in q.openings)
+                        {
+                            if (o.wall != w.id || o.edge != edgeId) continue;
+                            float mid = ea + Mathf.Sign(eb - ea) * o.along;
+                            if (Mathf.Abs(cut - mid) < o.width * 0.5f + PlanOpeningRules.Gap)
+                                return $"This room's corner would split the wall it shares through a {(o.kind == OpeningKind.Door ? "door" : o.kind == OpeningKind.Niche ? "niche" : "window")}. Move the room, or the opening, so its corner is clear of it.";
+                        }
+                        splits.Add((w, alongX, cut, at));
+                    }
+                }
+                pieces[k].Sort((x, y) => x.s0.CompareTo(y.s0));
+            }
+            // now split them (nothing above changed the plan)
+            foreach (var (w, alongX, cut, at) in splits)
+            {
+                for (int e = 0; e < w.EdgeCount; e++)
+                {
+                    Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position;
+                    float ea = alongX ? a.x : a.y, eb = alongX ? b.x : b.y;
+                    if (Mathf.Abs((alongX ? b.y - a.y : b.x - a.x)) > eps || Mathf.Abs(cut - ea) < eps || Mathf.Abs(cut - eb) < eps) continue;
+                    if (Mathf.Min(ea, eb) > cut || Mathf.Max(ea, eb) < cut) continue;
+                    if (Mathf.Abs(CentreLine(w, e, alongX) - at) > 0.02f) continue; // another of its edges, on another line
+                    if (BuildingPlanOps.InsertCorner(q, w.id, w.corners[e].edge, Mathf.Abs(cut - ea)).IsNone) return "That would break the plan of the wall it shares.";
+                    break;
+                }
+            }
+            // the box's sides walking round it: shared pieces as the faces of those walls, the rest to be built
+            var corner = new[] { new Vector2(box[0], box[1]), new Vector2(box[2], box[1]), new Vector2(box[2], box[3]), new Vector2(box[0], box[3]) };
+            for (int k = 0; k < 4; k++)
+            {
+                bool alongX = k % 2 == 0, forward = k < 2; // sides 0 and 1 walk towards +x / +z, 2 and 3 back
+                float v = box[line[k]];
+                Vector2 P(float s) => alongX ? new Vector2(s, v) : new Vector2(v, s);
+                var list = new List<Segment>();
+                float lo = alongX ? box[0] : box[1], hi = alongX ? box[2] : box[3], from = lo;
+                foreach (var (s0, s1, w) in pieces[k])
+                {
+                    if (s0 - from > eps) list.Add(new Segment { from = P(from), to = P(s0) });
+                    // the edge of w along s0..s1 (after the splits)
+                    int found = -1;
+                    for (int e = 0; e < w.EdgeCount && found < 0; e++)
+                    {
+                        Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position;
+                        float ea = alongX ? a.x : a.y, eb = alongX ? b.x : b.y;
+                        if (Mathf.Abs(alongX ? b.y - a.y : b.x - a.x) > eps || Mathf.Abs(CentreLine(w, e, alongX) - v) > 0.02f) continue;
+                        if (Mathf.Abs(Mathf.Min(ea, eb) - s0) < 2e-3f && Mathf.Abs(Mathf.Max(ea, eb) - s1) < 2e-3f) found = e;
+                    }
+                    if (found < 0) return "The wall it shares could not be split there.";
+                    Vector2 wa = w.corners[found].position, wb = w.corners[(found + 1) % w.corners.Count].position;
+                    float cross = (wb.x - wa.x) * (centre.y - wa.y) - (wb.y - wa.y) * (centre.x - wa.x);
+                    list.Add(new Segment { from = P(s0), to = P(s1), shared = new RoomSide { wall = w.id, edge = w.corners[found].edge, left = cross > 0f } });
+                    from = s1;
+                }
+                if (hi - from > eps) list.Add(new Segment { from = P(from), to = P(hi) });
+                if (!forward)
+                {
+                    list.Reverse();
+                    for (int i = 0; i < list.Count; i++) { var g = list[i]; (g.from, g.to) = (g.to, g.from); list[i] = g; }
+                }
+                // the corners snap exactly onto the box's (its sides moved onto the walls they share)
+                if (list.Count > 0)
+                {
+                    var g0 = list[0]; g0.from = corner[k]; list[0] = g0;
+                    var gn = list[list.Count - 1]; gn.to = corner[(k + 1) % 4]; list[list.Count - 1] = gn;
+                }
+                segments.AddRange(list);
             }
             return null;
         }

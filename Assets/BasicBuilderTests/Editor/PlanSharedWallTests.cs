@@ -97,16 +97,138 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(BuildingPlanOps.Validate(p));
         }
 
+        // how much of the wall edges on a line overlap one another (walls on top of each other): 0
+        static float OnTop(BuildingPlan p, bool alongX, float at)
+        {
+            var spans = new List<(float lo, float hi)>();
+            foreach (var w in p.walls)
+                for (int e = 0; e < w.EdgeCount; e++)
+                {
+                    Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position;
+                    if (alongX ? Mathf.Abs(a.y - at) > 0.05f || Mathf.Abs(b.y - at) > 0.05f : Mathf.Abs(a.x - at) > 0.05f || Mathf.Abs(b.x - at) > 0.05f) continue;
+                    spans.Add(alongX ? (Mathf.Min(a.x, b.x), Mathf.Max(a.x, b.x)) : (Mathf.Min(a.y, b.y), Mathf.Max(a.y, b.y)));
+                }
+            float over = 0f;
+            for (int i = 0; i < spans.Count; i++)
+                for (int j = 0; j < i; j++) over += Mathf.Max(0f, Mathf.Min(spans[i].hi, spans[j].hi) - Mathf.Max(spans[i].lo, spans[j].lo));
+            return over;
+        }
+
+        static float Area(List<Vector2> o)
+        {
+            float a = 0f;
+            for (int i = 0; i < o.Count; i++) a += o[i].x * o[(i + 1) % o.Count].y - o[(i + 1) % o.Count].x * o[i].y;
+            return Mathf.Abs(a) * 0.5f;
+        }
+
         [Test]
-        public void ARoomOnlyPartlyAlongAWall_IsRefused_WithTheReason()
+        public void ARoomPartlyAlongAWall_SharesThatPart_AndBuildsTheRest()
         {
             var d = Empty(40f);
-            Room(d, 0f, 0f, 5f, 4f);
-            string before = JsonUtility.ToJson(d.Plan);
-            var id = Room(d, 5f, 0f, 9f, 7f);
-            Assert.IsTrue(id.IsNone);
-            StringAssert.Contains("partly along a wall", PlanDraw.Refusal);
-            Assert.AreEqual(before, JsonUtility.ToJson(d.Plan), "nothing made, nothing on top");
+            var a = Room(d, 0f, 0f, 5f, 4f);
+            var b = Room(d, 5f, 0f, 9f, 7f);
+            Assert.IsFalse(b.IsNone, PlanDraw.Refusal);
+            var p = d.Plan;
+            Assert.AreEqual(0f, OnTop(p, false, 4.9f), 1e-4f, "no wall on top of another");
+            var rb = BuildingPlanOps.Room(p, b);
+            Assert.AreEqual(1, rb.sides.Count(s => s.wall == p.walls[0].id), "it uses the first room's wall where they meet");
+            var ob = Outline(d, b);
+            Assert.AreEqual(5.0f, ob.Min(v => v.x), 1e-3f);
+            Assert.AreEqual(8.8f, ob.Max(v => v.x), 1e-3f);
+            Assert.AreEqual(6.8f, ob.Max(v => v.y), 1e-3f);
+            Assert.AreEqual(3.8f * 6.6f, Area(ob), 0.05f, "its whole inside");
+            Assert.AreEqual(4.6f * 3.6f, Area(Outline(d, a)), 0.05f, "the first room as it was");
+            Assert.IsTrue(BuildingPlanOps.Validate(p));
+        }
+
+        [Test]
+        public void ThreeSmallRooms_AlongOneLongWall_EachShareTheirPart()
+        {
+            var d = Empty(60f);
+            var big = Room(d, 0f, 0f, 12f, 4f);
+            var bigWall = d.Plan.walls[0].id;
+            var bigEdge = d.Plan.walls[0].corners[0].edge;
+            float bigArea = Area(Outline(d, big));
+            var small = new[] { Room(d, 0f, -3f, 4f, 0f), Room(d, 4f, -3f, 8f, 0f), Room(d, 8f, -3f, 12f, 0f) };
+            foreach (var s in small) Assert.IsFalse(s.IsNone, PlanDraw.Refusal);
+            var p = d.Plan;
+            var w = BuildingPlanOps.Wall(p, bigWall);
+            Assert.AreEqual(6, w.EdgeCount, "the long side split into three at the small rooms' corners");
+            Assert.AreEqual(0, w.corners.FindIndex(c => c.edge == bigEdge), "its first part keeps its id");
+            Assert.AreEqual(0f, OnTop(p, true, 0.1f), 1e-4f, "one wall along it, not two");
+            for (int i = 0; i < 3; i++)
+            {
+                var r = BuildingPlanOps.Room(p, small[i]);
+                Assert.AreEqual(1, r.sides.Count(s => s.wall == bigWall), $"room {i + 1} on its own part of the long wall");
+                Assert.AreEqual((i == 0 ? 3.6f : 3.8f) * 2.8f, Area(Outline(d, small[i])), 1e-3f, $"room {i + 1}: inside its walls and the ones it shares");
+            }
+            Assert.AreEqual(3, BuildingPlanOps.Room(p, big).sides.Count(s => s.wall == bigWall && w.corners.FindIndex(c => c.edge == s.edge) < 3), "the big room goes along all three parts");
+            Assert.AreEqual(bigArea, Area(Outline(d, big)), 1e-3f, "and keeps its shape");
+            // saved and opened: the same
+            var copy = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(p));
+            Assert.IsTrue(BuildingPlanOps.Validate(copy));
+            foreach (var r in p.rooms)
+                CollectionAssert.AreEqual(PlanGeometry.RoomOutline(p, r).Select(x => x.position), PlanGeometry.RoomOutline(copy, copy.rooms.Find(x => x.id == r.id)).Select(x => x.position));
+            // undo and redo the last room (it split nothing: both its corners were there)
+            Undo.PerformUndo();
+            Assert.AreEqual(3, d.Plan.rooms.Count);
+            Assert.AreEqual(6, BuildingPlanOps.Wall(d.Plan, bigWall).EdgeCount);
+            Undo.PerformUndo();
+            Assert.AreEqual(5, BuildingPlanOps.Wall(d.Plan, bigWall).EdgeCount, "the middle room's split went with it");
+            Undo.PerformRedo();
+            Undo.PerformRedo();
+            Assert.AreEqual(4, d.Plan.rooms.Count);
+            Assert.AreEqual(6, BuildingPlanOps.Wall(d.Plan, bigWall).EdgeCount);
+            // the middle one goes: the others keep their shape
+            var before = small.Where((_, i) => i != 1).Select(s => Area(Outline(d, s))).ToList();
+            DirectEdit.SelectId(d, small[1]);
+            Assert.IsNull(DirectEdit.DeleteSelected());
+            CollectionAssert.AreEqual(before, small.Where((_, i) => i != 1).Select(s => Area(Outline(d, s))).ToList());
+            Assert.AreEqual(bigArea, Area(Outline(d, big)), 1e-3f);
+        }
+
+        [Test]
+        public void ADoorOnAPartlySharedWall_IsAWayThrough_AndACornerThroughADoorIsRefused()
+        {
+            var d = Empty(100f);
+            Room(d, 0f, 0f, 10f, 4f);
+            var bigWall = d.Plan.walls[0];
+            // a door on the long side at 6 m
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 5.9f, up = 1f };
+            Assert.IsFalse(PlanOpeningPlace.Place(h, OpeningKind.Door, 5.9f, 0.9f, 2.1f, 0f).IsNone);
+            string plan = JsonUtility.ToJson(d.Plan);
+            Assert.IsTrue(Room(d, 3f, -3f, 6f, 0f).IsNone, "its corner would split the wall through the door");
+            StringAssert.Contains("through a door", PlanDraw.Refusal);
+            Assert.AreEqual(plan, JsonUtility.ToJson(d.Plan), "nothing changed");
+            // drawn round the door: the door is on the part it shares, and it is a way through
+            var r = Room(d, 4f, -3f, 8f, 0f);
+            Assert.IsFalse(r.IsNone, PlanDraw.Refusal);
+            var door = d.Plan.openings.Single();
+            var shared = BuildingPlanOps.Room(d.Plan, r).sides.First(s => s.wall == bigWall.id);
+            Assert.AreEqual(shared.edge, door.edge, "the door is on the shared part");
+            Assert.AreEqual(6f, BuildingPlanOps.OpeningPoint(BuildingPlanOps.Wall(d.Plan, bigWall.id), door).x, 1e-3f, "where it was");
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            Vector3 from = W(d, 6f, 2f) + Vector3.up * 0.4f, to = W(d, 6f, -2f) + Vector3.up * 0.4f;
+            Assert.IsFalse(Physics.CapsuleCast(from, from + Vector3.up * 1.2f, 0.25f, (to - from).normalized, out var hit, (to - from).magnitude), "through the door: " + hit.collider?.name);
+        }
+
+        [Test]
+        public void ARoomAndItsWallsDeleted_TheEdgeIsOneAgain_WhereThatIsSafe()
+        {
+            var d = Empty(140f);
+            var big = Room(d, 0f, 0f, 10f, 4f);
+            float area = Area(Outline(d, big));
+            var small = Room(d, 0f, -3f, 4f, 0f);
+            var bigWall = d.Plan.walls[0].id;
+            Assert.AreEqual(5, BuildingPlanOps.Wall(d.Plan, bigWall).EdgeCount);
+            var own = d.Plan.walls[1].id;
+            Assert.IsTrue(DirectEdit.DeleteWall(d, own, true));
+            Assert.AreEqual(4, BuildingPlanOps.Wall(d.Plan, bigWall).EdgeCount, "no wall meets it there any more: one edge again");
+            Assert.AreEqual(area, Area(Outline(d, big)), 1e-3f);
+            Assert.AreEqual(4, BuildingPlanOps.Room(d.Plan, big).sides.Count);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
         }
 
         [Test]
