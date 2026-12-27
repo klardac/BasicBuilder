@@ -150,7 +150,15 @@ namespace BasicBuilder.EditorTools
             float sill = style != null ? style.sillHeight : preset != null ? preset.placeHeight : Sill;
             PlanOpeningPlace.Pose(h, kind, w, sill, Step, out float along, out float bottom);
             string why = PlanOpeningPlace.Check(h, along, w, ht, bottom);
-            if (why == null && style == null && Prefab != null && preset == null) why = "Your own models on 3.0 walls are not available yet.";
+            // your own model (a prefab with no opening settings): the hole is sized to it, as on 2.x walls
+            var own = style == null && Prefab != null && preset == null ? Prefab : null;
+            if (own != null)
+            {
+                var size = PlanOpeningPlace.Size(own);
+                w = size.x; ht = size.y;
+                PlanOpeningPlace.Pose(h, kind, w, sill, Step, out along, out bottom);
+                why = PlanOpeningPlace.Check(h, along, w, ht, bottom);
+            }
             if (why == null && Repeat != 0) why = "Rows of openings are not available on 3.0 walls yet.";
             if (e.type == EventType.Repaint) PlanOpeningPlace.Preview(h, along, bottom, w, ht, why);
             if (e.type != EventType.MouseDown || e.button != 0 || e.alt) return;
@@ -158,7 +166,7 @@ namespace BasicBuilder.EditorTools
             e.Use();
             if (why != null) { BuilderToolRouter.Refuse(why); return; }
             if (!BuilderToolRouter.Confirm(h.data, Capability.PlaceOpening, "Openings")) return;
-            bool trim = Trim, addSill = AddSill;
+            bool trim = Trim, addSill = AddSill, model = GenerateModel;
             var made = PlanOpeningPlace.Place(h, kind, along, w, ht, bottom, o =>
             {
                 if (style != null) return PlanOpeningPlace.From(style, o);
@@ -166,9 +174,14 @@ namespace BasicBuilder.EditorTools
                 o.shape = shape;
                 o.trim = trim;
                 o.sill = addSill && kind == OpeningKind.Window;
+                // Model on: a generated window or door; off: the hole alone (a door without one is a passage)
+                if (own != null) { o.fill = OpeningFill.Prefab; o.prefab = own; }
+                else if (model && kind != OpeningKind.Niche) { o.fill = OpeningFill.Generated; o.model = PlanOpeningModel.For(kind); }
                 return o;
             });
-            if (made.IsNone) BuilderToolRouter.Refuse("That would break the building's plan, so nothing was placed.");
+            if (made.IsNone) { BuilderToolRouter.Refuse("That would break the building's plan, so nothing was placed."); return; }
+            var placed = h.data.Plan.openings.Find(x => x.id == made);
+            if (placed.fill == OpeningFill.Prefab) PlanOpeningPlace.Instance(h.data, made, placed.prefab);
         }
 
         void DrawPanel(SceneView view)

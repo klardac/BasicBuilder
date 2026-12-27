@@ -291,5 +291,46 @@ namespace BasicBuilder
         public float trimWidth, trimDepth, sillDepth, sillOverhang, sillThickness;
         /// <summary>The trim's and sill's material; empty: the reveal's.</summary>
         public Material trimMaterial;
+        /// <summary>Segments per quarter circle of a round top (arch, circle); 0: 2.43's 4.</summary>
+        [Range(0, 16)] public int smoothness;
+        /// <summary>What fills the hole (M3.3): nothing (a door without one is a passage), a generated window or door, or your own prefab.</summary>
+        public OpeningFill fill;
+        /// <summary>The generated window or door (as 2.43's opening model), when <see cref="fill"/> is Generated.</summary>
+        public PlanOpeningModel model;
+        /// <summary>Your own window or door, when <see cref="fill"/> is Prefab: placed in the hole and anchored to it.</summary>
+        public GameObject prefab;
+    }
+
+    /// <summary>What fills an opening's hole.</summary>
+    public enum OpeningFill
+    {
+        /// <summary>Nothing: a window hole, or a door without a leaf (a passage).</summary>
+        None = 0,
+        Generated = 1,
+        Prefab = 2,
+    }
+
+    /// <summary>
+    /// A generated window or door in a 3.0 opening: 2.43's opening model (frame, bars, glass, leaf, handle, shutters), made as
+    /// part of the building's mesh. The materials: empty ones from the building's theme.
+    /// </summary>
+    [Serializable]
+    public struct PlanOpeningModel
+    {
+        public OpeningModelStyle style;
+        public float frameWidth, frameDepth, offset, barWidth, glassThickness, leafThickness, threshold;
+        public int columns, rows, leafPanels;
+        public LeafDesign leafDesign;
+        public DoorLeaves leaves;
+        public bool handle, shutters, flowerBox;
+        public Material frameMaterial, glassMaterial, leafMaterial, handleMaterial, shutterMaterial;
+
+        /// <summary>2.43's defaults for a new window or door.</summary>
+        public static PlanOpeningModel For(OpeningKind kind) => new PlanOpeningModel
+        {
+            style = kind == OpeningKind.Door ? OpeningModelStyle.Door : OpeningModelStyle.Window,
+            frameWidth = 0.06f, frameDepth = 0.07f, barWidth = 0.035f, glassThickness = 0.008f, leafThickness = 0.045f,
+            columns = 2, rows = 1, leafPanels = 2, leafDesign = LeafDesign.Plain,
+        };
     }
 }

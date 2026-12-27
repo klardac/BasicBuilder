@@ -115,7 +115,7 @@ namespace BasicBuilder.EditorTools
                     kind = o.kind,
                     shape = o.shape,
                     rise = o.archRise,
-                    quarterSegments = 4,
+                    quarterSegments = Segments(o),
                     nicheDepth = 0.1f,
                     back = o.faceBack,
                     trim = o.trim,

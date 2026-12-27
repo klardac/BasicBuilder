@@ -265,6 +265,19 @@ namespace BasicBuilder.EditorTools
                 piece.kind = PartKind.Wall; piece.index = i;
                 l.order.Add(piece);
             }
+            for (int i = 0; i < preview.openings.Count; i++)
+            {
+                var o = preview.openings[i];
+                if (o.fill != OpeningFill.Generated) continue;
+                // made again with its wall, or when it is the one dragged (moved, resized in the inspector)
+                int wi = preview.walls.FindIndex(w => w.id == o.wall);
+                bool remake = kind == PartKind.None || kind == PartKind.Wall && wi >= 0 && Reaches(preview, d.Plan, index, wi) || kind == PartKind.Opening && (o.id == dragged || i == index);
+                var piece = Dragged(l, o.id, remake, out bool fresh);
+                if (piece.mats == null) piece.mats = PlanGeometry.OpeningModelMaterials(preview, o);
+                if (fresh && PlanGeometry.OpeningModel(preview, o, out var at, out var turn) is OpeningModelSpec spec) PlanGeometry.MeshOpeningModel(piece.mb, spec, at, turn);
+                piece.kind = PartKind.Opening; piece.index = i;
+                l.order.Add(piece);
+            }
             var moved = kind == PartKind.Wall && index >= 0 && index < preview.walls.Count ? preview.walls[index].id : PartId.None;
             for (int i = 0; i < preview.floors.Count; i++)
             {
@@ -411,6 +424,15 @@ namespace BasicBuilder.EditorTools
                 kept[p.walls[i].id] = piece;
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
+            }
+            // generated windows and doors (M3.3): pieces of their own, shared by signature like the walls
+            for (int i = 0; i < p.openings.Count; i++)
+            {
+                var o = p.openings[i];
+                var spec = PlanGeometry.OpeningModel(p, o, out var at, out var turn);
+                if (spec == null) continue;
+                var mats = PlanGeometry.OpeningModelMaterials(p, o);
+                Extra(l, kept, sb, o.id, PartKind.Opening, i, PlanGeometry.OpeningModelSignature(spec, at, turn, mats), mats, mb => PlanGeometry.MeshOpeningModel(mb, spec, at, turn));
             }
             for (int i = 0; i < p.floors.Count; i++)
             {

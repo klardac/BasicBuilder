@@ -93,6 +93,17 @@ namespace BasicBuilder.EditorTools
                 if (!solid && !hole || t >= distance) continue;
                 distance = t;
                 building = d;
+                if (kind == PartKind.Opening)
+                {
+                    // a generated window or door: its opening, on its wall
+                    var o = d.Plan.openings[index];
+                    int wi = d.Plan.walls.FindIndex(w => w.id == o.wall);
+                    if (wi < 0) continue;
+                    target = Classify(d.Plan, wi, local);
+                    if (target.opening != index) { target.opening = index; target.kind = DragKind.Opening; }
+                    target.hole = false;
+                    continue;
+                }
                 target = kind == PartKind.RoofPart || kind == PartKind.Stairs || kind == PartKind.Railing ? Whole(d.Plan, kind, index, local)
                     : kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
                     : kind == PartKind.Roof ? ClassifyRoof(d.Plan, index, local)

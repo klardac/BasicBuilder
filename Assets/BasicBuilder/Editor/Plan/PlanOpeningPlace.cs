@@ -127,7 +127,69 @@ namespace BasicBuilder.EditorTools
             o.sillDepth = src.sillDepth;
             o.sillOverhang = src.sillOverhang;
             o.sillThickness = src.sillThickness;
+            o.smoothness = src.smoothness;
+            if (src.TryGetComponent(out BuilderOpeningModel m)) { o.fill = OpeningFill.Generated; o.model = From(m); }
             return o;
+        }
+
+        /// <summary>A 2.x opening model's settings (frame, panes, leaf, materials) as a 3.0 generated model.</summary>
+        public static PlanOpeningModel From(BuilderOpeningModel m) => new PlanOpeningModel
+        {
+            style = m.style, frameWidth = m.frameWidth, frameDepth = m.frameDepth, offset = m.depthOffset, barWidth = m.barWidth,
+            glassThickness = m.glassThickness, leafThickness = m.leafThickness, threshold = m.threshold, columns = m.columns, rows = m.rows,
+            leafPanels = m.leafPanels, leafDesign = m.leafDesign, leaves = m.leaves, handle = m.handle, shutters = m.shutters, flowerBox = m.flowerBox,
+            frameMaterial = m.frameMaterial, glassMaterial = m.glassMaterial, leafMaterial = m.leafMaterial, handleMaterial = m.handleMaterial, shutterMaterial = m.shutterMaterial,
+        };
+
+        /// <summary>A saved style's model: generated (its settings), your own prefab, or none.</summary>
+        static PlanOpening Model(OpeningStyle s, PlanOpening o)
+        {
+            o.fill = s.model == StyleModel.Generated ? OpeningFill.Generated : s.model == StyleModel.Prefab && s.prefab != null ? OpeningFill.Prefab : OpeningFill.None;
+            o.prefab = o.fill == OpeningFill.Prefab ? s.prefab : null;
+            if (o.fill != OpeningFill.Generated) return o;
+            var m = PlanOpeningModel.For(o.kind);
+            m.style = s.modelStyle; m.columns = s.columns; m.rows = s.rows; m.frameWidth = s.frameWidth; m.frameDepth = s.frameDepth;
+            m.leafDesign = s.leafDesign; m.leafPanels = s.leafPanels; m.handle = s.handle; m.threshold = s.threshold; m.shutters = s.shutters;
+            o.model = m;
+            return o;
+        }
+
+        /// <summary>
+        /// Your own window or door in an opening: an instance of <paramref name="prefab"/> at the hole's bottom middle in the
+        /// wall's middle, facing as the opening does, anchored to it (it follows the opening when the wall moves).
+        /// </summary>
+        public static GameObject Instance(BuildingData d, PartId opening, GameObject prefab)
+        {
+            if (prefab == null || !Anchors.Frame(d.Plan, opening, false, out var origin, out _, out var facing, out _)) return null;
+            int i = d.Plan.openings.FindIndex(o => o.id == opening);
+            var po = d.Plan.openings[i];
+            var w = BuildingPlanOps.Wall(d.Plan, po.wall);
+            var centre = origin - facing * (Mathf.Max(0.01f, w.thickness) * 0.5f);
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, d.gameObject.scene);
+            Undo.RegisterCreatedObjectUndo(go, "Place Opening");
+            go.transform.SetPositionAndRotation(d.transform.TransformPoint(centre), d.transform.rotation * Quaternion.LookRotation(po.faceBack ? -facing : facing, Vector3.up));
+            Anchors.Attach(go, d, opening, po.faceBack);
+            return go;
+        }
+
+        /// <summary>The size of a prefab's meshes seen from the front (x across, y up), in its own space: the hole made for it.</summary>
+        public static Vector2 Size(GameObject prefab)
+        {
+            var root = prefab.transform.worldToLocalMatrix;
+            var b = new Bounds();
+            bool any = false;
+            foreach (var mf in prefab.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null) continue;
+                var m = root * mf.transform.localToWorldMatrix;
+                var mb = mf.sharedMesh.bounds;
+                for (int c = 0; c < 8; c++)
+                {
+                    var p = m.MultiplyPoint3x4(mb.center + Vector3.Scale(mb.extents, new Vector3(c & 1, (c >> 1) & 1, (c >> 2) & 1) * 2f - Vector3.one));
+                    if (!any) { b = new Bounds(p, Vector3.zero); any = true; } else b.Encapsulate(p);
+                }
+            }
+            return any ? new Vector2(b.size.x, b.size.y) : new Vector2(1f, 2f);
         }
 
         /// <summary>A saved opening style's settings on a new 3.0 opening.</summary>
@@ -145,7 +207,8 @@ namespace BasicBuilder.EditorTools
             o.sillDepth = s.sillDepth;
             o.sillOverhang = s.sillOverhang;
             o.sillThickness = s.sillThickness;
-            return o;
+            o.smoothness = s.smoothness;
+            return Model(s, o);
         }
     }
 }
