@@ -147,6 +147,7 @@ namespace BasicBuilder.EditorTools
                             f.Toggle("Handle", m.handle, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.handle = v));
                             DoorBehaviour(d, f, o, i);
                         }
+                        if (door && m.style != OpeningModelStyle.Door) DoorBehaviour(d, f, o, i);
                         if (window && o.shape != OpeningShape.Circle) f.Toggle("Shutters", m.shutters, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.shutters = v));
                         if (window) f.Toggle("Flower Box", m.flowerBox, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.flowerBox = v));
                         f.Length("Frame Width", m.frameWidth, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.frameWidth = v), 0.01f, 0.3f, "Seen from the front.");
@@ -221,6 +222,8 @@ namespace BasicBuilder.EditorTools
                 "Static: the leaf is part of the building's mesh, no object. Interactive: each leaf is an object that opens in Play mode (Door component).");
             using (new EditorGUI.IndentLevelScope())
             {
+                // asked to open but it cannot: why, never a silent Static
+                if (PlanGeometry.NotInteractive(o) is string why) EditorGUILayout.HelpBox(why, MessageType.Warning);
                 if (m.doorMode == DoorMode.Static)
                 {
                     f.Toggle("Block Passage", m.blockPassage, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.blockPassage = v), "A collider over the shut leaf. Off: the way is free, as before.");

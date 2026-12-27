@@ -577,5 +577,64 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
             UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
         }
+    
+        [Test]
+        public void AStackedStairwell_IsGuarded_ButWhereTheNextFlightClimbsAcrossIt()
+        {
+            int crossed = 0;
+            foreach (var (w, dd) in new[] { (14f, 10f), (16f, 12f), (14f, 11f) })
+            {
+                var o = HouseOptions.Box(w, dd, 3);
+                var p = PlanHouse.Generate(o, out var L);
+                Assert.IsNotNull(p, PlanHouse.LastProblem);
+                var f = L.frame;
+                foreach (var fl in L.flights)
+                {
+                    var upper = L.flights.Where(x => x.level == fl.level + 1).ToList();
+                    if (upper.Count == 0) continue;
+                    var above = L.storeys[fl.level + 1].level;
+                    var well = HouseLayoutSolver.Well(L, p, above);
+                    if (well.width <= 0f) continue;
+                    var segs = p.railings.Where(r => r.level == above && r.stairs.IsNone)
+                        .SelectMany(r => Enumerable.Range(0, r.points.Count - 1).Select(k => (a: f.Front(r.points[k]), b: f.Front(r.points[k + 1])))).ToList();
+                    bool Covered(Vector2 q) => segs.Any(s => DistanceTo(q, s.a, s.b) < 0.01f);
+                    // nothing in the way of the next flight up
+                    foreach (var up in upper)
+                    {
+                        var foot = HouseOps.Grow(up.foot, -0.02f);
+                        foreach (var s in segs)
+                            for (float t = 0f; t <= 1f; t += 0.02f) Assert.IsFalse(foot.Contains(Vector2.Lerp(s.a, s.b, t)), $"{w}x{dd}: a railing across the stairs up");
+                    }
+                    // a side the next flight climbs across: guarded beyond it, if guarded at all
+                    Vector2 min = well.min - Vector2.one * 0.05f, max = well.max + Vector2.one * 0.05f;
+                    var c = new[] { min, new Vector2(max.x, min.y), max, new Vector2(min.x, max.y) };
+                    for (int i = 0; i < 4; i++)
+                    {
+                        Vector2 a = c[i], b = c[(i + 1) % 4];
+                        var crossing = upper.Where(u => { var r = HouseOps.Grow(u.foot, 0.05f); return Mathf.Abs(a.y - b.y) < 1e-4f ? a.y > r.yMin && a.y < r.yMax : a.x > r.xMin && a.x < r.xMax; }).ToList();
+                        if (crossing.Count == 0) continue;
+                        crossed++;
+                        var free = new List<Vector2>();
+                        float len = (b - a).magnitude;
+                        for (float s = 1.05f; s < len - 1.05f; s += 0.1f)
+                        {
+                            var q = Vector2.MoveTowards(a, b, s);
+                            if (crossing.All(u => !HouseOps.Grow(u.foot, 0.15f).Contains(q))) free.Add(q);
+                        }
+                        if (free.Count == 0 || !free.Any(Covered)) continue;
+                        Assert.IsTrue(free.All(Covered), $"{w}x{dd}: the well side beyond the stairs up is guarded all along");
+                    }
+                }
+            }
+            // (in these houses the flight up is as wide as the well less 10 cm: it covers the side it crosses, nothing is left)
+            Assert.Greater(crossed, 0, "stacked: a flight up across a well side");
+        }
+
+        static float DistanceTo(Vector2 q, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            float t = ab.sqrMagnitude < 1e-8f ? 0f : Mathf.Clamp01(Vector2.Dot(q - a, ab) / ab.sqrMagnitude);
+            return (a + ab * t - q).magnitude;
+        }
     }
 }

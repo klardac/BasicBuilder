@@ -97,19 +97,48 @@ namespace BasicBuilder.EditorTools
                 return alongU ? Mathf.Abs(mid.y - inside.yMin) < reach || Mathf.Abs(mid.y - inside.yMax) < reach
                               : Mathf.Abs(mid.x - inside.xMin) < reach || Mathf.Abs(mid.x - inside.xMax) < reach;
             }
-            // a side the next stairs up climb across (stacked in the hall) is theirs to guard: no railing in their way
-            bool UnderStairs(int i)
+            // where the next stairs up climb across a side (stacked in the hall), that part is theirs: the railing stops 5 cm
+            // either side of them and goes on beyond (M5.7b)
+            List<(Vector2 a, Vector2 b)> Pieces(int i)
             {
                 Vector2 a = c[i], b = c[(i + 1) % 4];
-                var side = Rect.MinMaxRect(Mathf.Min(a.x, b.x) - 0.05f, Mathf.Min(a.y, b.y) - 0.05f, Mathf.Max(a.x, b.x) + 0.05f, Mathf.Max(a.y, b.y) + 0.05f);
-                return L.flights.Exists(o => o.level == fl.level + 1 && o.foot.Overlaps(side));
+                bool alongU = Mathf.Abs(a.y - b.y) < 1e-4f;
+                float lo = alongU ? Mathf.Min(a.x, b.x) : Mathf.Min(a.y, b.y), hi = alongU ? Mathf.Max(a.x, b.x) : Mathf.Max(a.y, b.y), at = alongU ? a.y : a.x;
+                var cuts = new List<(float lo, float hi)>();
+                foreach (var o in L.flights)
+                {
+                    if (o.level != fl.level + 1) continue;
+                    var r = HouseOps.Grow(o.foot, 0.05f);
+                    bool crosses = alongU ? at > r.yMin && at < r.yMax : at > r.xMin && at < r.xMax;
+                    if (crosses) cuts.Add(alongU ? (r.xMin, r.xMax) : (r.yMin, r.yMax));
+                }
+                var keep = new List<(float, float)> { (lo, hi) };
+                foreach (var (c0, c1) in cuts)
+                {
+                    var next = new List<(float, float)>();
+                    foreach (var (k0, k1) in keep)
+                    {
+                        if (c1 <= k0 || c0 >= k1) { next.Add((k0, k1)); continue; }
+                        if (c0 - k0 > 0.1f) next.Add((k0, c0));
+                        if (k1 - c1 > 0.1f) next.Add((c1, k1));
+                    }
+                    keep = next;
+                }
+                // in the side's own direction, from a to b
+                bool forward = alongU ? b.x > a.x : b.y > a.y;
+                var pieces = keep.ConvertAll(k => alongU ? (new Vector2(k.Item1, at), new Vector2(k.Item2, at)) : (new Vector2(at, k.Item1), new Vector2(at, k.Item2)));
+                if (!forward) { pieces = pieces.ConvertAll(q => (q.Item2, q.Item1)); pieces.Reverse(); }
+                return pieces;
             }
             var runs = new List<List<Vector2>>();
             for (int i = 0; i < 4; i++)
             {
-                if (i == arrive || OnWall(i) || UnderStairs(i)) continue;
-                if (runs.Count > 0 && runs[runs.Count - 1][runs[runs.Count - 1].Count - 1] == c[i]) runs[runs.Count - 1].Add(c[(i + 1) % 4]);
-                else runs.Add(new List<Vector2> { c[i], c[(i + 1) % 4] });
+                if (i == arrive || OnWall(i)) continue;
+                foreach (var (a, b) in Pieces(i))
+                {
+                    if (runs.Count > 0 && runs[runs.Count - 1][runs[runs.Count - 1].Count - 1] == a) runs[runs.Count - 1].Add(b);
+                    else runs.Add(new List<Vector2> { a, b });
+                }
             }
             if (runs.Count > 1 && runs[runs.Count - 1][runs[runs.Count - 1].Count - 1] == runs[0][0]) { runs[runs.Count - 1].AddRange(runs[0].GetRange(1, runs[0].Count - 1)); runs.RemoveAt(0); }
             // the stairs arrive at a wall: leave a way off at the top, beside them

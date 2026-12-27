@@ -14,6 +14,8 @@ namespace BasicBuilder.EditorTools
         public int columns = 2, rows = 1;
         /// <summary>Doors: leave the leaf out of the mesh (it is built on its own, see <see cref="OpeningModelMesher.Leaves"/>).</summary>
         public bool separateLeaves;
+
+        public OpeningModelSpec Clone() => (OpeningModelSpec)MemberwiseClone();
         public DoorLeaves leaves;
         public LeafDesign design;
         public int panels = 2;
@@ -48,6 +50,8 @@ namespace BasicBuilder.EditorTools
             // the inner opening, inside the frame
             var poly = Inner(s, fw);
             if (s.door && s.threshold > 0f) Box(mb, s.x0, s.x1, s.y0, s.y0 + s.threshold, -s.face, s.face, FrameSlot);
+            // a glass door that opens (3.0, M5.7b): its glazing is the leaf, an object of its own; the frame stays
+            if (s.style == OpeningModelStyle.GlassDoor && s.separateLeaves) return;
             if (s.style == OpeningModelStyle.Door)
             {
                 if (s.separateLeaves) return;
@@ -138,7 +142,21 @@ namespace BasicBuilder.EditorTools
             float top = Mathf.Min(left, right), stile = Mathf.Clamp((x1 - x0) * 0.14f, 0.05f, 0.12f);
             var field = Rect.MinMaxRect(x0 + stile, y0 + stile * 1.4f, x1 - stile, top - stile);
             var design = field.width > 0.1f && field.height > 0.3f ? s.design : LeafDesign.Plain;
-            if (design == LeafDesign.Glazed)
+            // a glass door's leaf (M5.7b): a slim frame of the frame's material round one pane, as its static model looks
+            if (s.style == OpeningModelStyle.GlassDoor)
+            {
+                float rim = Mathf.Clamp(s.frameWidth, 0.03f, stile);
+                var pane = Rect.MinMaxRect(x0 + rim, y0 + rim, x1 - rim, top - rim);
+                if (pane.width > 0.05f && pane.height > 0.05f)
+                {
+                    ExtrudeZ(mb, outline, z0, z1, FrameSlot, pane);
+                    float z = (z0 + z1) * 0.5f, g = Mathf.Min(s.glass, z1 - z0) * 0.5f;
+                    Box(mb, pane.xMin, pane.xMax, pane.yMin, pane.yMax, z - g, z + g, GlassSlot);
+                }
+                else ExtrudeZ(mb, outline, z0, z1, FrameSlot);
+                design = LeafDesign.Plain;
+            }
+            else if (design == LeafDesign.Glazed)
             {
                 float rail = field.y + field.height * 0.42f;
                 var pane = Rect.MinMaxRect(field.xMin, rail + stile * 0.5f, field.xMax, field.yMax);
@@ -148,7 +166,7 @@ namespace BasicBuilder.EditorTools
                 Panel(mb, Rect.MinMaxRect(field.xMin, field.yMin, field.xMax, rail - stile * 0.5f), z0, z1);
             }
             else ExtrudeZ(mb, outline, z0, z1, LeafSlot);
-            if (design == LeafDesign.Panels)
+            if (design == LeafDesign.Panels && s.style != OpeningModelStyle.GlassDoor)
             {
                 int n = Mathf.Clamp(s.panels, 1, 6), columns = n == 4 || n == 6 ? 2 : 1, rows = n / columns;
                 float gap = stile * 0.8f, cw = (field.width - gap * (columns - 1)) / columns, ch = (field.height - gap * (rows - 1)) / rows;

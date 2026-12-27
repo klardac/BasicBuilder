@@ -350,5 +350,39 @@ namespace BasicBuilder.Tests
                 AssetDatabase.DeleteAsset(path);
             }
         }
+    
+        [Test]
+        public void AGlassDoor_OpensToo_AModelWithNoLeafSaysWhy()
+        {
+            var d = Empty(700f);
+            Room(d, 0f, 0f, 8f, 4f);
+            var g = Door(d, 2f, DoorMode.Interactive);
+            Assert.IsTrue(PlanEdits.Edit(d, "Glass", q => { int i = q.openings.FindIndex(o => o.id == g); var o = q.openings[i]; o.model.style = OpeningModelStyle.GlassDoor; q.openings[i] = o; return true; }));
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            var o = d.Plan.openings.Single(x => x.id == g);
+            Assert.IsTrue(PlanGeometry.Interactive(o));
+            Assert.IsNull(PlanGeometry.NotInteractive(o));
+            var door = DoorOf(d, g);
+            Assert.Greater(door.GetComponent<MeshFilter>().sharedMesh.vertexCount, 0, "its leaf: a pane in a frame");
+            bool Through()
+            {
+                Vector3 from = W(d, 2f, -2f) + Vector3.up * 0.4f, to = W(d, 2f, 2f) + Vector3.up * 0.4f;
+                return !Physics.CapsuleCast(from, from + Vector3.up * 1.2f, 0.25f, (to - from).normalized, (to - from).magnitude);
+            }
+            Assert.IsFalse(Through(), "shut: in the way");
+            door.SetOpen(true, true);
+            Physics.SyncTransforms();
+            Assert.IsTrue(Through(), "open: through");
+            // a model with no leaf, asked to open: it is told why, it does not turn Static by itself
+            Assert.IsTrue(PlanEdits.Edit(d, "Window", q => { int i = q.openings.FindIndex(x => x.id == g); var x = q.openings[i]; x.model.style = OpeningModelStyle.Window; q.openings[i] = x; return true; }));
+            o = d.Plan.openings.Single(x => x.id == g);
+            Assert.AreEqual(DoorMode.Interactive, o.model.doorMode);
+            Assert.IsFalse(PlanGeometry.Interactive(o));
+            StringAssert.Contains("no leaf", PlanGeometry.NotInteractive(o));
+            PlanMeshes.Build(d);
+            Assert.IsFalse(Holder(d) != null && Holder(d).GetComponentsInChildren<BuilderDoor>().Any(x => x.GetComponent<BuildingDoorPart>().opening == g));
+        }
     }
 }

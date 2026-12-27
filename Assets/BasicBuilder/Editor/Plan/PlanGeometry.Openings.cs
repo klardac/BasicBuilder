@@ -93,7 +93,19 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>A generated door whose leaves open (objects of their own).</summary>
         public static bool Interactive(PlanOpening o) =>
-            o.fill == OpeningFill.Generated && o.kind == OpeningKind.Door && o.model.style == OpeningModelStyle.Door && o.model.doorMode == DoorMode.Interactive;
+            o.fill == OpeningFill.Generated && o.kind == OpeningKind.Door && CanOpen(o.model) && o.model.doorMode == DoorMode.Interactive;
+
+        /// <summary>A model with a leaf to open: a door, or a glass door (its glazing the leaf).</summary>
+        public static bool CanOpen(PlanOpeningModel m) => m.style == OpeningModelStyle.Door || m.style == OpeningModelStyle.GlassDoor;
+
+        /// <summary>Why a door asked to be Interactive cannot open (null when it can, or is not asked to).</summary>
+        public static string NotInteractive(PlanOpening o)
+        {
+            if (o.kind != OpeningKind.Door || o.model.doorMode != DoorMode.Interactive) return null;
+            if (o.fill != OpeningFill.Generated) return "Only a generated model opens: a passage has no leaf, and your own prefab opens as you make it.";
+            if (!CanOpen(o.model)) return "A Window model has no leaf to open: choose the Door or Glass Door style.";
+            return null;
+        }
 
         public static float OpenAngle(PlanOpeningModel m) => m.openAngle > 0f ? m.openAngle : 90f;
         public static float OpenDuration(PlanOpeningModel m) => m.openDuration > 0f ? m.openDuration : 0.6f;
@@ -123,6 +135,8 @@ namespace BasicBuilder.EditorTools
             if (!Interactive(o)) return list;
             var s = OpeningModel(p, o, out _, out _);
             if (s == null) return list;
+            // a glass door's leaf: its pane in a slim frame, with a handle to take it by
+            if (o.model.style == OpeningModelStyle.GlassDoor) { s = s.Clone(); s.handle = true; }
             float side = o.model.swingsOut ? 1f : -1f;
             float zHinge = s.z + side * s.leaf * 0.5f;
             var leaves = OpeningModelMesher.Leaves(s, o.model.leaves);
@@ -136,7 +150,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var q in flat) { box.Encapsulate(new Vector3(q.x, q.y, z0)); box.Encapsulate(new Vector3(q.x, q.y, z1)); }
                 var sb = new StringBuilder(256);
                 void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
-                sb.Append("Leaf").Append(hingeLeft ? 'l' : 'r').Append((int)s.design).Append(s.panels).Append(s.handle ? 'h' : '-').Append(',');
+                sb.Append("Leaf").Append(hingeLeft ? 'l' : 'r').Append((int)s.style).Append((int)s.design).Append(s.panels).Append(s.handle ? 'h' : '-').Append(',');
                 foreach (var q in flat) { F(q.x); F(q.y); }
                 F(z0); F(z1); F(s.glass);
                 Materials(sb, mats);
