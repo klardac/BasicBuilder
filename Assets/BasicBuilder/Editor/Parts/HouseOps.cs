@@ -23,6 +23,8 @@ namespace BasicBuilder.EditorTools
         const float MinRoom = 2.6f;
         /// <summary>Space between the front wall and the bottom step of stairs in the hall (m).</summary>
         const float Entry = 1.6f;
+        /// <summary>How high the treads over a door under the stairs are (m): a 2.1 m door, its frame and the flight's depth.</summary>
+        const float UnderStairsHeadroom = 2.75f;
 
         static float Grid(float x) => Mathf.Round(x / 0.05f) * 0.05f;
 
@@ -123,7 +125,7 @@ namespace BasicBuilder.EditorTools
         public static BuilderHouse Create(Vector3 centre, float width, float depth, int floors, float thickness, BuildingTheme theme, HouseSide front) =>
             Create(centre, Rectangle(Mathf.Max(3f, width), Mathf.Max(3f, depth)), floors, thickness, theme, front);
 
-        /// <summary>A new house on an outline (its outside, square corners, round <paramref name="centre"/>), built. One undo step.</summary>
+        /// <summary>A new house on an outline (its outside, square corners, round <paramref name="centre"/>), built. One undo step. Null when it could not be built (<see cref="LastProblem"/>).</summary>
         public static BuilderHouse Create(Vector3 centre, List<Vector2> outline, int floors, float thickness, BuildingTheme theme, HouseSide front)
         {
             Undo.IncrementCurrentGroup();
@@ -135,7 +137,11 @@ namespace BasicBuilder.EditorTools
             h.floors = Mathf.Clamp(floors, 1, 3);
             h.thickness = Mathf.Max(0.05f, thickness);
             h.front = front;
-            Build(h);
+            if (!Build(h))
+            {
+                Undo.RevertAllDownToGroup(group); // no house rather than one with rooms that cannot be reached
+                return null;
+            }
             Undo.SetCurrentGroupName("Create House");
             Undo.CollapseUndoOperations(group);
             return h;
@@ -478,12 +484,18 @@ namespace BasicBuilder.EditorTools
         /// <summary>Whether the house was changed by hand since it was built (a rebuild would lose that).</summary>
         public static bool Edited(BuilderHouse h) => !string.IsNullOrEmpty(h.built) && h.built != Fingerprint(h);
 
-        /// <summary>Builds the house again from its settings: its levels are emptied and filled. Recorded for undo.</summary>
+        /// <summary>
+        /// Builds the house again from its settings: its levels are emptied and filled. Recorded for undo. False (the house
+        /// left as it was, <see cref="LastProblem"/> says why) when a room could not be reached from the front door.
+        /// </summary>
         static readonly Unity.Profiling.ProfilerMarker buildMarker = new Unity.Profiling.ProfilerMarker("BasicBuilder.Build House");
 
-        public static void Build(BuilderHouse h)
+        public static bool Build(BuilderHouse h)
         {
             using var _ = buildMarker.Auto();
+            LastProblem = null;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
             var b = h.GetComponent<Building>();
             // a level per storey, emptied
             foreach (var l in b.GetLevels())
@@ -506,6 +518,12 @@ namespace BasicBuilder.EditorTools
             Rect foot = Rect.zero; // the stairs, in the front's plan
             BuilderStairs stairs = null;
             int stairArea = -1;
+            // hall stairs: a door in the wall they lean on fits under them from this far back (front's plan), at this line
+            float underFrom = float.NaN, underAt = float.NaN;
+            // the ways from one area to another (level, from, to, opening), and the front door
+            var joins = new List<(int level, Area a, Area b, BuilderOpening o)>();
+            BuilderOpening entrance = null;
+            Area entranceArea = null;
             for (int li = 0; li < levels.Count; li++)
             {
                 var level = levels[li];
@@ -527,6 +545,13 @@ namespace BasicBuilder.EditorTools
                     {
                         stairArea = areas.IndexOf(plan.spine);
                         stairs = HallStairs(f, rooms[stairArea], Inside(plan.spine, t), out foot);
+                        if (stairs != null)
+                        {
+                            // straight up the hall: under them a door's height and its frame, and the flight's own depth below its treads
+                            float rise = BuilderSystem.Describe(stairs).rise;
+                            underFrom = foot.yMin + (UnderStairsHeadroom / Mathf.Max(0.5f, rise)) * foot.height;
+                            underAt = plan.spine.u0;
+                        }
                     }
                     // else in the largest room they fit in whole (a room above it, not two, then takes the stairwell)
                     if (stairs == null)
@@ -542,51 +567,79 @@ namespace BasicBuilder.EditorTools
                         stairs = Stairs(f, rooms[stairArea], Inside(big, t), true, out foot);
                     }
                 }
-                var keepOut = foot.width > 0f ? new Rect(foot.x - 0.4f, foot.y - 0.4f, foot.width + 0.8f, foot.height + 0.8f) : Rect.zero;
-                bool Free(bool alongU, float along, float at, float half) => keepOut.width <= 0f || (alongU
-                    ? !(along + half > keepOut.xMin && along - half < keepOut.xMax && at > keepOut.yMin - 0.2f && at < keepOut.yMax + 0.2f)
-                    : !(along + half > keepOut.yMin && along - half < keepOut.yMax && at > keepOut.xMin - 0.2f && at < keepOut.xMax + 0.2f));
+                // where no door may go: round the stairs downstairs (and before their bottom step), round the stairwell upstairs
+                var keepOut = Rect.zero;
+                if (ground && foot.width > 0f) keepOut = new Rect(foot.x - 0.4f, foot.y - 0.4f, foot.width + 0.8f, foot.height + 0.8f);
+                else if (li == 1 && stairs != null)
+                {
+                    var well = WellRect(f, level);
+                    keepOut = well.width > 0f ? new Rect(well.x - 0.1f, well.y - 0.1f, well.width + 0.2f, well.height + 0.2f)
+                                              : new Rect(foot.x - 0.4f, foot.y - 0.4f, foot.width + 0.8f, foot.height + 0.8f);
+                }
+                bool Free(bool alongU, float along, float at, float half)
+                {
+                    if (keepOut.width <= 0f) return true;
+                    bool blocked = alongU
+                        ? along + half > keepOut.xMin && along - half < keepOut.xMax && at > keepOut.yMin - 0.2f && at < keepOut.yMax + 0.2f
+                        : along + half > keepOut.yMin && along - half < keepOut.yMax && at > keepOut.xMin - 0.2f && at < keepOut.xMax + 0.2f;
+                    // under the hall stairs' high end: a door in the wall they lean on, with headroom over it
+                    return !blocked || ground && !alongU && !float.IsNaN(underFrom) && Mathf.Abs(at - underAt) < Eps && along - half >= underFrom;
+                }
 
-                // a door (or a doorway) on a shared side, as near its middle as the stairs let it be
-                bool Door(string style, bool alongU, float at, float lo, float hi, float half, float width = 0f)
+                // a door (or a doorway) on a shared side, as near its middle as the stairs let it be; null when none fits
+                BuilderOpening Door(string style, bool alongU, float at, float lo, float hi, float half, float width = 0f)
                 {
                     float min = lo + t * 0.5f + half + 0.08f, max = hi - t * 0.5f - half - 0.08f, mid = Grid((lo + hi) * 0.5f);
-                    if (max < min - Eps) return false;
+                    if (max < min - Eps) return null;
                     for (float d = 0f; d <= (hi - lo) * 0.5f + 0.05f; d += 0.1f)
                         foreach (float s in new[] { mid + d, mid - d })
                         {
                             float pos = Mathf.Clamp(s, min, max);
                             if (!Free(alongU, pos, at, half)) continue;
-                            Open(f, style, alongU ? pos : at, alongU ? at : pos, width);
-                            return true;
+                            var o = Open(f, style, alongU ? pos : at, alongU ? at : pos, width);
+                            if (o != null) return o;
                         }
-                    return false;
+                    return null;
                 }
 
                 // the front door (a window above it upstairs), clear of the stairs
                 float door = plan.doorU;
                 if (!Free(true, door, plan.frontV, 0.6f)) door = Mathf.Min(plan.main.u1 - 1f, keepOut.xMax + 0.6f);
-                Open(f, ground ? styles.door : styles.front, door, plan.frontV);
+                var frontDoor = Open(f, ground ? styles.door : styles.front, door, plan.frontV);
+                if (ground) { entrance = frontDoor; entranceArea = AreaAt(areas, new Vector2(door, plan.frontV + t)); }
 
                 // the hall's pieces open into one another
                 foreach (var (a, c) in plan.links)
                     if (Shared(a, c, out bool au, out float at, out float lo, out float hi))
                     {
                         float clear = Mathf.Min(a.hall ? Mathf.Min(a.W, a.H) : 9f, Mathf.Min(c.W, c.H)) - t - 0.3f;
-                        Door("Open Doorway", au, at, lo, hi, Mathf.Clamp(clear, 0.8f, hi - lo - t - 0.4f) * 0.5f, Mathf.Clamp(clear, 0.8f, hi - lo - t - 0.4f));
+                        var o = Door("Open Doorway", au, at, lo, hi, Mathf.Clamp(clear, 0.8f, hi - lo - t - 0.4f) * 0.5f, Mathf.Clamp(clear, 0.8f, hi - lo - t - 0.4f));
+                        if (o != null) joins.Add((li, a, c, o));
                     }
 
-                // every room a door: onto a hall where it can, else onto a room that has one
+                // every room a way in, in this order: a door onto a hall, onto a room already reached, a narrower door,
+                // an open doorway (not into a bedroom or the bathroom)
                 var reached = new HashSet<Area>(plan.halls);
                 if (plan.halls.Count == 0) reached.Add(plan.rooms.OrderBy(a => Mathf.Abs(a.v0 - plan.frontV) < Eps && plan.doorU > a.u0 && plan.doorU < a.u1 ? 0 : 1).First());
+                var ways = new (string style, float half, float width, float need, bool open)[] { (styles.inside, 0.45f, 0f, 1.2f, false), (styles.inside, 0.4f, 0.8f, 1.1f, false), ("Open Doorway", 0.45f, 0.9f, 1.2f, true) };
                 for (bool more = true; more;)
                 {
                     more = false;
                     foreach (var r in plan.rooms.Where(x => !reached.Contains(x)).ToList())
-                        foreach (var to in reached.OrderBy(x => x.hall ? 0 : 1).ToList())
+                        foreach (var way in ways)
                         {
-                            if (!Shared(r, to, out bool au, out float at, out float lo, out float hi) || hi - lo < 1.2f) continue;
-                            if (!Door(styles.inside, au, at, lo, hi, 0.45f)) continue;
+                            if (way.open && Private(r)) continue;
+                            BuilderOpening o = null;
+                            foreach (var to in reached.OrderBy(x => x.hall ? 0 : 1).ToList())
+                            {
+                                if (way.open && Private(to)) continue;
+                                if (!Shared(r, to, out bool au, out float at, out float lo, out float hi) || hi - lo < way.need) continue;
+                                o = Door(way.style, au, at, lo, hi, way.half, way.width);
+                                if (o == null) continue;
+                                joins.Add((li, r, to, o));
+                                break;
+                            }
+                            if (o == null) continue;
                             reached.Add(r);
                             more = true;
                             break;
@@ -621,9 +674,100 @@ namespace BasicBuilder.EditorTools
                         }
             }
             BuilderSystem.RefreshUnder(h.gameObject, true); // only this house: the others have not changed
+
+            // every room can be walked to from the front door, through openings the walls really have
+            // shortcut: only the ground floor and the one the stairs reach are checked: a third storey has no stairs yet
+            int checkedLevels = Mathf.Min(levels.Count, stairs != null ? 2 : 1);
+            bool Works(BuilderOpening o) => o != null && o.isActiveAndEnabled && !BuilderSystem.OpeningIssues.ContainsKey(o);
+            var reach = new HashSet<(int, Area)>();
+            var todo = new Queue<(int, Area)>();
+            void Reach(int li, Area a) { if (a != null && li < checkedLevels && reach.Add((li, a))) todo.Enqueue((li, a)); }
+            if (Works(entrance)) Reach(0, entranceArea);
+            Area arrival = null;
+            if (stairs != null)
+            {
+                f.level = levels[0].transform;
+                foreach (var p in StairsOff(stairs))
+                    if ((arrival = AreaAt(areas, f.FromWorld(p))) != null) break;
+            }
+            while (todo.Count > 0)
+            {
+                var (li, a) = todo.Dequeue();
+                foreach (var j in joins)
+                    if (j.level == li && Works(j.o)) { if (j.a == a) Reach(li, j.b); else if (j.b == a) Reach(li, j.a); }
+                if (stairs != null && li == 0 && a == areas[stairArea]) Reach(1, arrival);
+            }
+            var missing = new List<string>();
+            for (int li = 0; li < checkedLevels; li++)
+                foreach (var a in areas)
+                    if (!reach.Contains((li, a))) missing.Add($"{levels[li].name} / {RoomName(levels[li], a, f)}");
+            if (missing.Count > 0)
+            {
+                LastProblem = $"{h.name}: the house was not built: no way in to {string.Join(", ", missing)}. Try a larger outline or fewer storeys.";
+                Undo.RevertAllDownToGroup(group);
+                Debug.LogError(LastProblem, h);
+                return false;
+            }
             Undo.RecordObject(h, "Build House");
             h.built = Fingerprint(h);
             EditorUtility.SetDirty(h);
+            return true;
+        }
+
+        /// <summary>
+        /// Where one steps off the stairs at the top (world): straight on, else to the left or the right of the top step (stairs
+        /// that climb to a wall are left beside it).
+        /// </summary>
+        internal static IEnumerable<Vector3> StairsOff(BuilderStairs st)
+        {
+            var spec = BuilderSystem.Describe(st);
+            var lay = StairMesher.Plan(spec);
+            var side = Vector3.Cross(Vector3.up, lay.endDir).normalized * (spec.width * 0.5f + 0.45f);
+            var back = -lay.endDir * 0.4f; // a person (0.3 m round) clear of the wall the stairs climb to
+            foreach (var p in new[] { lay.end + lay.endDir * 0.45f, lay.end + back - side, lay.end + back + side })
+                yield return st.transform.TransformPoint(p + Vector3.up * 0.02f);
+        }
+
+        /// <summary>Why the last <see cref="Build"/> gave up (the building was left as it was), or null.</summary>
+        internal static string LastProblem;
+
+        /// <summary>Tells the user in the Scene view why the house was not built.</summary>
+        internal static void ShowProblem()
+        {
+            if (LastProblem != null) SceneView.lastActiveSceneView?.ShowNotification(new GUIContent(LastProblem), 6.0);
+        }
+
+        static bool Private(Area a) => a.name != null && (a.name.StartsWith("Bedroom") || a.name.StartsWith("Bathroom"));
+
+        /// <summary>The area a point of the front's plan lies in, or null.</summary>
+        static Area AreaAt(List<Area> areas, Vector2 p) => areas.FirstOrDefault(a => p.x > a.u0 - Eps && p.x < a.u1 + Eps && p.y > a.v0 - Eps && p.y < a.v1 + Eps);
+
+        /// <summary>The name of the room an area became on a level (rooms are named again upstairs).</summary>
+        static string RoomName(BuildingLevel level, Area a, Frame f)
+        {
+            f.level = level.transform;
+            var c = f.Plan(a.U, a.V);
+            var at = level.transform.TransformPoint(new Vector3(c.x, 0f, c.y));
+            var room = level.GetComponentsInChildren<BuilderRoom>().OrderBy(r => (r.transform.position - at).sqrMagnitude).FirstOrDefault();
+            return room != null ? room.name : a.name;
+        }
+
+        /// <summary>The stairwells cut into a level's floors, as one rectangle in the front's plan (zero when there is none).</summary>
+        static Rect WellRect(Frame f, BuildingLevel level)
+        {
+            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = -min;
+            foreach (var floor in level.GetComponentsInChildren<BuilderFloor>())
+                foreach (var hole in FloorHoles.Collect(floor, level.slabThickness))
+                {
+                    if (!hole.name.StartsWith("Stairwell")) continue;
+                    foreach (var n in hole.outline)
+                    {
+                        var q = f.FromWorld(floor.transform.TransformPoint(new Vector3(n.p.x, 0f, n.p.y)));
+                        min = Vector2.Min(min, q);
+                        max = Vector2.Max(max, q);
+                    }
+                }
+            return min.x > max.x ? Rect.zero : Rect.MinMaxRect(min.x, min.y, max.x, max.y);
         }
 
         /// <summary>The inside of a rectangle (between its walls' faces).</summary>
@@ -683,10 +827,10 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A library door or window on the wall through a point of the front's plan (centre lines), of its own width or another.</summary>
-        static void Open(Frame f, string style, float u, float v, float width = 0f)
+        static BuilderOpening Open(Frame f, string style, float u, float v, float width = 0f)
         {
             var s = Library.Style(style, LibraryFolder);
-            if (s == null) return;
+            if (s == null) return null;
             Vector3 at = f.World(u, v);
             BuilderWall wall = null;
             foreach (var w in f.level.GetComponentsInChildren<BuilderWall>())
@@ -702,7 +846,7 @@ namespace BasicBuilder.EditorTools
                 }
                 if (wall != null) break;
             }
-            if (wall == null) return;
+            if (wall == null) return null;
             var go = new GameObject(style);
             Undo.RegisterCreatedObjectUndo(go, "Build House");
             go.transform.SetParent(wall.transform, false);
@@ -710,6 +854,7 @@ namespace BasicBuilder.EditorTools
             var o = go.AddComponent<BuilderOpening>();
             StyleOps.Apply(s, o, false); // the house is built once, at the end
             if (width > 0f) o.width = width;
+            return o;
         }
 
         /// <summary>Where a staircase lies in the front's plan: its lowest and highest corners.</summary>
@@ -786,9 +931,11 @@ namespace BasicBuilder.EditorTools
                 st.transform.SetPositionAndRotation(f.level.position, f.level.rotation * Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y)));
                 var (min, max) = Footprint(f, st);
                 Vector2 size = max - min;
+                // straight ones climb to the wall: room on the top step for a person (0.3 m round) before it
+                float gap = preset == StairPreset.Straight ? 0.4f : 0.02f;
                 // room to walk up to the bottom step
-                bool fits = up ? size.x + 0.4f <= inside.width && size.y + 0.92f <= inside.height
-                               : size.x + 0.92f <= inside.width && size.y + 0.6f <= inside.height;
+                bool fits = up ? size.x + 0.4f <= inside.width && size.y + 0.9f + gap <= inside.height
+                               : size.x + 0.9f + gap <= inside.width && size.y + 0.6f <= inside.height;
                 if (!fits && oi < options.Length - 1) continue;
                 if (!fits && !force)
                 {
@@ -796,7 +943,7 @@ namespace BasicBuilder.EditorTools
                     return null;
                 }
                 // against the left end wall up to the front, or against the back wall up to the left end
-                Vector2 to = up ? new Vector2(inside.xMin + 0.02f, inside.yMin + 0.02f) : new Vector2(inside.xMin + 0.02f, inside.yMax - 0.02f - size.y);
+                Vector2 to = up ? new Vector2(inside.xMin + 0.02f, inside.yMin + gap) : new Vector2(inside.xMin + gap, inside.yMax - 0.02f - size.y);
                 MoveTo(f, st, min, to);
                 foot = new Rect(to, size);
                 if (fits) break;
@@ -960,7 +1107,13 @@ namespace BasicBuilder.EditorTools
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             change();
-            HouseOps.Build(h);
+            if (!HouseOps.Build(h))
+            {
+                // the settings go back with the building: they match what stands
+                Undo.RevertAllDownToGroup(group);
+                HouseOps.ShowProblem();
+                return;
+            }
             Undo.SetCurrentGroupName("Build House");
             Undo.CollapseUndoOperations(group);
         }

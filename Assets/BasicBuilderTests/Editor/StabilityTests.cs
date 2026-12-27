@@ -4,6 +4,7 @@ using BasicBuilder.EditorTools;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace BasicBuilder.Tests
 {
@@ -276,7 +277,12 @@ namespace BasicBuilder.Tests
                 if (pl.kind == StairModuleKind.Landing) { Clear(pl.Point(pl.length * 0.5f, mid, pl.y0), $"on landing {pl.module}"); continue; }
                 for (int k = 1; k <= pl.steps; k++) Clear(pl.Point((k - 0.5f) * spec.going, mid, pl.y0 + k * lay.riser), $"on step {k} of flight {pl.module}");
             }
-            Clear(lay.end + lay.endDir * 0.45f + Vector3.up * 0.02f, "stepping off at the top");
+            // off at the top: straight on, or beside the top step when they climb to a wall
+            var offs = HouseOps.StairsOff(st).ToList();
+            // the stairwell's railing must leave the way off open too: only the stairs' own parts are left out here
+            bool Free(Vector3 p) => !Physics.OverlapCapsule(p + Vector3.up * 0.35f, p + Vector3.up * 1.70f, 0.3f).Any(c => !c.transform.IsChildOf(stt)) &&
+                                    Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, 0.6f); // and a floor to step on
+            Assert.IsTrue(offs.Any(Free), $"{label}: no way off at the top ({string.Join(", ", offs)})");
         }
 
         static string Path(Collider c)
@@ -326,6 +332,142 @@ namespace BasicBuilder.Tests
             BuilderSystem.RefreshAll();
             Assert.Greater(Wells(), 0, "and comes back with undo");
             AssertWalkable(st, "after undo");
+        }
+
+        // ------------------------------------------------------------------ S1.2: every room can be reached
+
+        /// <summary>
+        /// The rooms a 1.80 m person (radius 0.30 m) cannot walk to from outside the front door: through door and doorway
+        /// openings they fit through (door leaves open), and up the stairs. Found from the built scene, not the generator's plan.
+        /// </summary>
+        static string Ways;
+
+        static List<string> Unreachable(Building b)
+        {
+            Ways = "";
+            Physics.SyncTransforms();
+            var rooms = b.GetComponentsInChildren<BuilderRoom>().ToList();
+            BuilderRoom RoomAt(Vector3 p) => rooms.FirstOrDefault(r =>
+            {
+                var l = r.transform.InverseTransformPoint(p);
+                return l.y > -0.3f && l.y < 2.5f && Mathf.Abs(l.x) < r.width * 0.5f + 0.05f && Mathf.Abs(l.z) < r.depth * 0.5f + 0.05f;
+            });
+            // feet on the floor, head at 1.99 m (a 2.00 m door leaves 2.00 m)
+            bool Clear(Vector3 foot) => !Physics.OverlapCapsule(foot + Vector3.up * 0.35f, foot + Vector3.up * 1.69f, 0.3f)
+                .Any(c => c.GetComponentInParent<BuilderOpeningModel>() == null && c.GetComponentInParent<BuilderRailing>() == null);
+            var ways = new List<(BuilderRoom a, BuilderRoom b)>(); // null: outside
+            foreach (var o in b.GetComponentsInChildren<BuilderOpening>())
+            {
+                if (o.kind != OpeningKind.Door || BuilderSystem.OpeningIssues.ContainsKey(o)) continue;
+                Vector3 p = o.transform.position, n = o.transform.forward;
+                bool c0 = Clear(p), c1 = Clear(p + n * 0.55f), c2 = Clear(p - n * 0.55f);
+                var ra = RoomAt(p + n * 0.55f); var rb = RoomAt(p - n * 0.55f);
+                Ways += $"\n  {o.name} at {p} n {n} w {o.width}: clear {c0}/{c1}/{c2} rooms {(ra ? ra.name : "out")} | {(rb ? rb.name : "out")}";
+                if (!c0) Ways += " hits " + string.Join(", ", Physics.OverlapCapsule(p + Vector3.up * 0.35f, p + Vector3.up * 1.70f, 0.3f).Select(Path));
+                if (!c0 || !c1 || !c2) continue;
+                ways.Add((ra, rb));
+            }
+            foreach (var st in b.GetComponentsInChildren<BuilderStairs>())
+            {
+                var bottom = st.transform.TransformPoint(Vector3.back * 0.6f);
+                var top = HouseOps.StairsOff(st).Where(Clear).Where(p => Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, 0.6f)).Select(RoomAt).FirstOrDefault(r => r != null);
+                if (Clear(bottom) && top != null) ways.Add((RoomAt(bottom), top));
+            }
+            // from outside (null) in, a way at a time
+            var reached = new HashSet<BuilderRoom>();
+            for (bool more = true; more;)
+            {
+                more = false;
+                foreach (var (x, y) in ways)
+                {
+                    bool hx = x == null || reached.Contains(x), hy = y == null || reached.Contains(y);
+                    if (hx && y != null && reached.Add(y) || hy && x != null && reached.Add(x)) more = true;
+                }
+            }
+            return rooms.Where(r => !reached.Contains(r)).Select(r => $"{r.transform.parent.name}/{r.name}").ToList();
+        }
+
+        static readonly (float w, float d)[] Sizes =
+        {
+            (6, 6), (7, 6), (8, 6), (8, 7), (9, 7), (9, 8), (10, 8), (10, 9), (11, 8), (11, 9), (12, 9), (12, 10), (14, 10), (14, 12), (16, 10), (16, 12),
+        };
+
+        [Test]
+        public void EveryRoom_CanBeReached_OrTheHouseIsRefused()
+        {
+            LogAssert.ignoreFailingMessages = true; // a refused house logs why
+            var report = new System.Text.StringBuilder("# Stability: every room reached\n");
+            var refused = new List<string>();
+            int built = 0;
+            float x = 1000f;
+            foreach (var themeName in new[] { "Brick", "Modern", "Rustic" })
+                foreach (int floors in new[] { 1, 2 })
+                    foreach (var (w, d) in Sizes)
+                    {
+                        string label = $"{themeName} {w}x{d} {floors} storey(s)";
+                        var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/{themeName}.asset");
+                        int housesBefore = Object.FindObjectsByType<BuilderHouse>(FindObjectsSortMode.None).Length;
+                        var h = HouseOps.Create(new Vector3(x += 30f, 0f, 0f), w, d, floors, 0.2f, theme, HouseSide.MinusZ);
+                        if (h == null)
+                        {
+                            refused.Add($"{label}: {HouseOps.LastProblem}");
+                            Assert.AreEqual(housesBefore, Object.FindObjectsByType<BuilderHouse>(FindObjectsSortMode.None).Length, $"{label}: a refused house leaves nothing");
+                            continue;
+                        }
+                        built++;
+                        var b = h.GetComponent<Building>();
+                        var missing = Unreachable(b);
+                        Assert.IsEmpty(missing, $"{label}: cannot be reached{Ways}");
+                        var st = b.GetComponentInChildren<BuilderStairs>();
+                        if (floors > 1) { Assert.IsNotNull(st, label); AssertWalkable(st, label); }
+                        Object.DestroyImmediate(h.gameObject);
+                    }
+            report.AppendLine($"built {built}, refused {refused.Count}");
+            foreach (var r in refused) report.AppendLine("- " + r);
+            System.IO.File.WriteAllText("Logs/stability_reach.md", report.ToString());
+            foreach (var (w, d) in new[] { (8f, 7f), (11f, 9f), (14f, 10f) })
+                Assert.IsFalse(refused.Any(r => r.Contains($" {w}x{d} 2 storey")), $"{w}x{d} must be built: {string.Join("; ", refused)}");
+            Assert.LessOrEqual(refused.Count, Sizes.Length / 4 * 3, string.Join("\n", refused));
+        }
+
+        [Test]
+        public void LAndUHouses_EveryRoomCanBeReached()
+        {
+            var shapes = new[]
+            {
+                ("L", new List<Vector2> { new Vector2(-6, -4), new Vector2(6, -4), new Vector2(6, 0), new Vector2(0, 0), new Vector2(0, 4), new Vector2(-6, 4) }),
+                ("U", new List<Vector2> { new Vector2(-7, -5), new Vector2(7, -5), new Vector2(7, 5), new Vector2(3, 5), new Vector2(3, 0), new Vector2(-3, 0), new Vector2(-3, 5), new Vector2(-7, 5) }),
+            };
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            float x = 2000f;
+            foreach (var (name, outline) in shapes)
+                foreach (int floors in new[] { 1, 2 })
+                {
+                    var h = HouseOps.Create(new Vector3(x += 40f, 0f, 0f), outline, floors, 0.2f, theme, HouseSide.MinusZ);
+                    Assert.IsNotNull(h, $"{name} {floors}: {HouseOps.LastProblem}");
+                    made.Add(h.gameObject);
+                    var b = h.GetComponent<Building>();
+                    Assert.IsEmpty(Unreachable(b), $"{name} {floors} storey(s){Ways}");
+                    if (floors > 1) AssertWalkable(b.GetComponentInChildren<BuilderStairs>(), $"{name} {floors}");
+                }
+        }
+
+        [Test]
+        public void FailedBuild_LeavesTheHouseAsItWas()
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            var h = HouseOps.Create(new Vector3(2500f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+            made.Add(h.gameObject);
+            var b = h.GetComponent<Building>();
+            string Shape() => string.Join(",", b.GetComponentsInChildren<Component>(true).Where(c => c is BuilderRoom || c is BuilderOpening || c is BuilderStairs).Select(c => c.name + "@" + c.transform.position));
+            string before = Shape();
+            // no library: no doors can be made, so no room can be reached
+            HouseOps.LibraryFolder = "Assets/__BBNoSuchLibrary";
+            LogAssert.Expect(LogType.Error, new System.Text.RegularExpressions.Regex("was not built"));
+            try { Assert.IsFalse(HouseOps.Build(h)); }
+            finally { HouseOps.LibraryFolder = Folder; }
+            StringAssert.Contains("no way in", HouseOps.LastProblem);
+            Assert.AreEqual(before, Shape(), "the house is as it was");
         }
     }
 }

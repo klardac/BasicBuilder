@@ -408,6 +408,7 @@ namespace BasicBuilder.EditorTools
             var cam = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera.transform.position : centre - Vector3.forward;
             var h = HouseOps.Create(centre, outline, HouseFloors, HouseThickness,
                 Library.Theme(Library.Themes[Mathf.Clamp(HouseTheme, 0, Library.Themes.Length - 1)].name), HouseOps.Facing(centre, cam));
+            if (h == null) { HouseOps.ShowProblem(); return; }
             Selection.activeGameObject = h.gameObject;
         }
 

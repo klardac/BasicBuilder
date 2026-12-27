@@ -298,9 +298,9 @@ namespace BasicBuilder.EditorTools
                     list.Add(new QuickAction("Front", "front", "The side the front door is on: the house is built again.", () => Menu<HouseSide, BuilderHouse>(h, "House Front", x => x.front, (x, v) =>
                     {
                         x.front = v;
-                        HouseOps.Build(x);
+                        if (!HouseOps.Build(x)) HouseOps.ShowProblem();
                     })));
-                    list.Add(new QuickAction("Build Again", "refresh", "Build the house again from its settings.", () => { foreach (var x in h) HouseOps.Build(x); }));
+                    list.Add(new QuickAction("Build Again", "refresh", "Build the house again from its settings.", () => { foreach (var x in h) if (!HouseOps.Build(x)) HouseOps.ShowProblem(); }));
                     list.Add(BakeAction(sel));
                     break;
                 }
