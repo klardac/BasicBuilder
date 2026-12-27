@@ -98,6 +98,7 @@ namespace BasicBuilder.EditorTools
 
         public static void Activate()
         {
+            if (!BuilderToolRouter.Allow(Capability.PlaceOpening, "Openings")) return;
             if (Selection.activeObject is GameObject go && EditorUtility.IsPersistent(go)) Prefab = go;
             ToolManager.SetActiveTool<PlaceOpeningsTool>();
             SceneView.lastActiveSceneView?.Focus();

@@ -28,6 +28,7 @@ namespace BasicBuilder.EditorTools
 
         public static void Activate()
         {
+            if (!BuilderToolRouter.Allow(Capability.PlaceColumns, "Columns")) return;
             template = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponent<BuilderColumn>() : null;
             ToolManager.SetActiveTool<PlaceColumnsTool>();
             SceneView.lastActiveSceneView?.Focus();

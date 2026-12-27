@@ -28,6 +28,7 @@ namespace BasicBuilder.EditorTools
             if (ToolManager.activeToolType == typeof(PaintTool)) ToolManager.RestorePreviousPersistentTool();
             else
             {
+                if (!BuilderToolRouter.Allow(Capability.Paint, "Paint tools")) return;
                 Current = null;
                 ToolManager.SetActiveTool<PaintTool>();
             }

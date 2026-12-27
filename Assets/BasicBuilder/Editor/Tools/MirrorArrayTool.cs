@@ -24,6 +24,7 @@ namespace BasicBuilder.EditorTools
 
         public static void Activate()
         {
+            if (!BuilderToolRouter.Allow(Capability.MirrorArray, "Mirror / Array tools")) return;
             ToolManager.SetActiveTool<MirrorArrayTool>();
             SceneView.lastActiveSceneView?.Focus();
         }

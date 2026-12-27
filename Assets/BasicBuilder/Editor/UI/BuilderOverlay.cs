@@ -36,14 +36,37 @@ namespace BasicBuilder.EditorTools
 
     abstract class BuilderButton : EditorToolbarButton
     {
+        readonly string tip;
+
         protected BuilderButton(string text, string icon, string tip)
         {
             // the icon and name the toolbar's settings give it
             string id = (string)GetType().GetField("Id")?.GetValue(null);
             this.icon = ToolbarItems.Icon(id);
             this.text = ToolbarItems.Text(id, text);
+            this.tip = tip;
             tooltip = tip;
-            clicked += Run;
+            // through the router: on the selected building's system, or off with the reason
+            clicked += () => { if (Need == Capability.None) Run(); else BuilderToolRouter.Run(Need, What, Run); };
+            if (Need == Capability.None) return;
+            BuilderContext.Changed += Sync;
+            RegisterCallback<DetachFromPanelEvent>(_ => BuilderContext.Changed -= Sync);
+            Sync();
+        }
+
+        /// <summary>What the tool needs of the system (none: it works with any).</summary>
+        protected virtual Capability Need => Capability.None;
+        /// <summary>The tool's name in a message ("Walls are not available for Plan buildings yet.").</summary>
+        protected virtual string What => text;
+
+        void Sync() => ToolSync(this, Need, What, tip);
+
+        /// <summary>A tool's button on or off for the context, its tooltip saying why when off.</summary>
+        internal static void ToolSync(VisualElement button, Capability need, string what, string tip)
+        {
+            string why = BuilderToolRouter.WhyNot(need, what);
+            button.SetEnabled(why == null);
+            button.tooltip = why == null ? tip : why + "\n\n" + tip;
         }
 
         protected abstract void Run();
@@ -63,12 +86,21 @@ namespace BasicBuilder.EditorTools
             clicked += () =>
             {
                 var m = new GenericMenu();
-                m.AddItem(new GUIContent("Railing"), false, () => DrawTool.Activate(DrawTool.Mode.Railing));
-                m.AddItem(new GUIContent("Columns"), false, PlaceColumnsTool.Activate);
-                AddStairs.Items(m, "Stairs/");
-                m.AddItem(new GUIContent("Roof"), false, AddRoof.Place);
+                Item(m, "Railing", Capability.DrawRailing, "Railings", () => DrawTool.Activate(DrawTool.Mode.Railing));
+                Item(m, "Columns", Capability.PlaceColumns, "Columns", PlaceColumnsTool.Activate);
+                if (BuilderToolRouter.Can(Capability.AddStairs)) AddStairs.Items(m, "Stairs/");
+                else m.AddDisabledItem(new GUIContent("Stairs"));
+                Item(m, "Roof", Capability.EditRoof, "Roofs", AddRoof.Place);
                 m.ShowAsContext();
             };
+        }
+
+        /// <summary>A menu item for a tool: greyed out (with the reason as its name) when the system cannot do it.</summary>
+        internal static void Item(GenericMenu m, string name, Capability need, string what, GenericMenu.MenuFunction run)
+        {
+            string why = BuilderToolRouter.WhyNot(need, what);
+            if (why == null) m.AddItem(new GUIContent(name), false, () => BuilderToolRouter.Run(need, what, () => run()));
+            else m.AddDisabledItem(new GUIContent(name + "  (" + why + ")"));
         }
     }
 
@@ -100,6 +132,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/mirror";
         public MirrorArray() : base("Mirror / Array", null, "Mirror the selection across a plane (in place or as a copy), or give it an array of copies.") { }
+        protected override Capability Need => Capability.MirrorArray;
+        protected override string What => "Mirror / Array tools";
         protected override void Run() => MirrorArrayTool.Activate();
     }
 
@@ -108,6 +142,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/house";
         public DrawHouse() : base("House", null, "Click its corners (square turns, any shape: L, T...): a finished house inside them, with a hall, rooms, doors, windows, stairs and a roof.") { }
+        protected override Capability Need => Capability.CreateHouse;
+        protected override string What => "Houses";
         protected override void Run() => DrawTool.Activate(DrawTool.Mode.House);
     }
 
@@ -116,6 +152,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/room";
         public DrawRoom() : base("Room", null, "Click two opposite corners: walls, a floor and (if you like) a roof in one go.") { }
+        protected override Capability Need => Capability.CreateRoom;
+        protected override string What => "Rooms";
         protected override void Run() => DrawTool.Activate(DrawTool.Mode.Room);
     }
 
@@ -162,6 +200,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/walls";
         public DrawWalls() : base("Walls", "d_editicon.sml", "Draw walls on the active level (Alt+Shift+W).") { }
+        protected override Capability Need => Capability.DrawWall;
+        protected override string What => "Walls";
         protected override void Run() => DrawTool.Activate(DrawTool.Mode.Walls);
     }
 
@@ -170,6 +210,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/floor";
         public DrawFloor() : base("Floor", null, "Draw a floor outline (Alt+Shift+F).") { }
+        protected override Capability Need => Capability.DrawFloor;
+        protected override string What => "Floors";
         protected override void Run() => DrawTool.Activate(DrawTool.Mode.Floor);
     }
 
@@ -178,6 +220,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/railing";
         public DrawRailing() : base("Railing", null, "Draw a railing (Alt+Shift+R).") { }
+        protected override Capability Need => Capability.DrawRailing;
+        protected override string What => "Railings";
         protected override void Run() => DrawTool.Activate(DrawTool.Mode.Railing);
     }
 
@@ -186,6 +230,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/openings";
         public PlaceOpenings() : base("Openings", "d_Prefab Icon", "Click on walls to add windows, doors and niches (Alt+Shift+O).") { }
+        protected override Capability Need => Capability.PlaceOpening;
+        protected override string What => "Openings";
         protected override void Run() => PlaceOpeningsTool.Activate();
     }
 
@@ -194,6 +240,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/columns";
         public PlaceColumns() : base("Columns", "d_PreMatCylinder", "Click to place columns (Alt+Shift+C).") { }
+        protected override Capability Need => Capability.PlaceColumns;
+        protected override string What => "Columns";
         protected override void Run() => PlaceColumnsTool.Activate();
     }
 
@@ -206,13 +254,19 @@ namespace BasicBuilder.EditorTools
         {
             text = ToolbarItems.Text(Id, "Stairs");
             icon = ToolbarItems.Icon(Id);
-            tooltip = "Add stairs at the view's centre on the active level.";
+            const string tip = "Add stairs at the view's centre on the active level.";
+            tooltip = tip;
             clicked += () =>
             {
+                if (!BuilderToolRouter.Allow(Capability.AddStairs, "Stairs")) return;
                 var menu = new GenericMenu();
                 Items(menu, "");
                 menu.ShowAsContext();
             };
+            void Sync() => BuilderButton.ToolSync(this, Capability.AddStairs, "Stairs", tip);
+            BuilderContext.Changed += Sync;
+            RegisterCallback<DetachFromPanelEvent>(_ => BuilderContext.Changed -= Sync);
+            Sync();
         }
 
         /// <summary>The kinds of stairs, as menu items (under a path).</summary>
@@ -245,6 +299,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/roof";
         public AddRoof() : base("Roof", null, "A roof on the selected closed wall (or a 6 x 4 m roof at the view's centre).") { }
+        protected override Capability Need => Capability.EditRoof;
+        protected override string What => "Roofs";
         protected override void Run() => Place();
 
         internal static void Place()
@@ -268,9 +324,15 @@ namespace BasicBuilder.EditorTools
         {
             text = ToolbarItems.Text(Id, "Cutter");
             icon = ToolbarItems.Icon(Id);
-            tooltip = "A boolean cutter at the view's centre: move it into walls, floors, roofs or meshes to cut them.";
+            const string tip = "A boolean cutter at the view's centre: move it into walls, floors, roofs or meshes to cut them.";
+            tooltip = tip;
+            void Sync() => BuilderButton.ToolSync(this, Capability.AddCutter, "Cutters", tip);
+            BuilderContext.Changed += Sync;
+            RegisterCallback<DetachFromPanelEvent>(_ => BuilderContext.Changed -= Sync);
+            Sync();
             clicked += () =>
             {
+                if (!BuilderToolRouter.Allow(Capability.AddCutter, "Cutters")) return;
                 var menu = new GenericMenu();
                 foreach (var shape in new[] { "Box", "Cylinder", "Sphere" })
                 {
@@ -303,6 +365,8 @@ namespace BasicBuilder.EditorTools
     {
         public const string Id = BuilderOverlay.Id + "/bake";
         public Bake() : base("Bake", null, "Bake: keep the meshes, remove the settings (Ctrl+Z undoes it).") { }
+        protected override Capability Need => Capability.Bake;
+        protected override string What => "Bake tools";
         protected override void Run() => BakeWindow.Open();
     }
 
@@ -344,6 +408,9 @@ namespace BasicBuilder.EditorTools
         void Refresh()
         {
             if (stale) { building = LevelOps.FindBuilding(); stale = false; }
+            // a 3.0 building's level is on the system indicator; this menu is the 2.x levels'
+            bool plan = BuilderContext.ActiveBackend == BackendKind.Plan || BuilderContext.ActiveBackend == BackendKind.Mixed;
+            if (enabledSelf == plan) SetEnabled(!plan);
             var b = building;
             string t = b == null ? "No building" : b.ActiveLevel != null ? b.ActiveLevel.name : b.name;
             if (text != t) text = t;
@@ -380,6 +447,7 @@ namespace BasicBuilder.EditorTools
     {
         const ShortcutModifiers Mods = ShortcutModifiers.Alt | ShortcutModifiers.Shift;
 
+        // (each tool's Activate asks the router first)
         [Shortcut("Basic Builder/Draw Walls", typeof(SceneView), KeyCode.W, Mods)] static void Walls() => DrawTool.Activate(DrawTool.Mode.Walls);
         [Shortcut("Basic Builder/Draw Floor", typeof(SceneView), KeyCode.F, Mods)] static void Floor() => DrawTool.Activate(DrawTool.Mode.Floor);
         [Shortcut("Basic Builder/Draw Railing", typeof(SceneView), KeyCode.R, Mods)] static void Railing() => DrawTool.Activate(DrawTool.Mode.Railing);

@@ -82,6 +82,15 @@ namespace BasicBuilder.EditorTools
 
         public static void Activate(Mode mode)
         {
+            var (need, what) = mode switch
+            {
+                Mode.Floor => (Capability.DrawFloor, "Floors"),
+                Mode.Railing => (Capability.DrawRailing, "Railings"),
+                Mode.Room => (Capability.CreateRoom, "Rooms"),
+                Mode.House => (Capability.CreateHouse, "Houses"),
+                _ => (Capability.DrawWall, "Walls"),
+            };
+            if (!BuilderToolRouter.Allow(need, what)) return;
             CurrentMode = mode;
             ToolManager.SetActiveTool<DrawTool>();
             SceneView.lastActiveSceneView?.Focus();
