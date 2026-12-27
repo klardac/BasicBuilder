@@ -69,6 +69,13 @@ namespace BasicBuilder.EditorTools
             Under();
         }
 
+        public void Seconds(string label, float value, Action<BuildingPlan, float> set, float min, float max, string tip = null)
+        {
+            float v = Slider(label + " (s)", tip, value, min, Mathf.Max(max, value), out bool dragged);
+            if (!Mathf.Approximately(v, value)) Change(label, p => set(p, v), dragged);
+            Under();
+        }
+
         public void Int(string label, int value, Action<BuildingPlan, int> set, int min, int max, string tip = null)
         {
             float v = Slider(label, tip, value, min, Mathf.Max(max, value), out bool dragged, whole: true);

@@ -135,6 +135,53 @@ namespace BasicBuilder.EditorTools
             return null;
         }
 
+        // the doors shown open in the Scene view (drawn there, the objects not moved: the scene is not changed)
+        static readonly HashSet<(BuildingData, PartId)> previewed = new HashSet<(BuildingData, PartId)>();
+
+        public static bool Previewing(BuildingData d, PartId opening) => previewed.Contains((d, opening));
+
+        public static void Preview(BuildingData d, PartId opening, bool on)
+        {
+            if (on) previewed.Add((d, opening)); else previewed.Remove((d, opening));
+            SceneView.RepaintAll();
+        }
+
+        [InitializeOnLoadMethod]
+        static void Hook() => SceneView.duringSceneGui += DrawPreviews;
+
+        static void DrawPreviews(SceneView view)
+        {
+            if (previewed.Count == 0 || Event.current.type != EventType.Repaint) return;
+            previewed.RemoveWhere(x => x.Item1 == null);
+            foreach (var (d, id) in previewed)
+            {
+                var holder = d.transform.Find(Holder);
+                if (holder == null) continue;
+                foreach (var door in holder.GetComponentsInChildren<BuilderDoor>())
+                {
+                    if (!door.TryGetComponent(out BuildingDoorPart part) || part.opening != id) continue;
+                    foreach (var (matrix, mesh, mats) in OpenPose(door))
+                        for (int s = 0; s < mesh.subMeshCount && s < mats.Length; s++)
+                            Graphics.DrawMesh(mesh, matrix, mats[s], d.gameObject.layer, view.camera, s);
+                }
+            }
+        }
+
+        /// <summary>Where each of the door's leaves is when it is open: its matrix, mesh and materials.</summary>
+        internal static List<(Matrix4x4, Mesh, Material[])> OpenPose(BuilderDoor door)
+        {
+            var list = new List<(Matrix4x4, Mesh, Material[])>();
+            for (int i = 0; i < door.leaves.Length; i++)
+            {
+                var l = door.leaves[i];
+                if (l == null || !l.TryGetComponent(out MeshFilter mf) || mf.sharedMesh == null) continue;
+                var turn = (i < door.shut.Length ? door.shut[i] : Quaternion.identity) * Quaternion.Euler(0f, (i < door.directions.Length ? door.directions[i] : 1f) * door.openAngle, 0f);
+                var m = l.parent.localToWorldMatrix * Matrix4x4.TRS(l.localPosition, turn, Vector3.one);
+                list.Add((m, mf.sharedMesh, l.GetComponent<MeshRenderer>().sharedMaterials));
+            }
+            return list;
+        }
+
         static string Name(BuildingPlan p, PlanOpening o, bool single)
         {
             int n = 0;

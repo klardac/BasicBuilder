@@ -145,6 +145,7 @@ namespace BasicBuilder.EditorTools
                             if (m.leafDesign == LeafDesign.Panels) f.Int("Panels", m.leafPanels, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.leafPanels = v), 1, 6);
                             f.Enum("Leaves", m.leaves, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.leaves = v));
                             f.Toggle("Handle", m.handle, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.handle = v));
+                            DoorBehaviour(d, f, o, i);
                         }
                         if (window && o.shape != OpeningShape.Circle) f.Toggle("Shutters", m.shutters, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.shutters = v));
                         if (window) f.Toggle("Flower Box", m.flowerBox, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.flowerBox = v));
@@ -208,6 +209,36 @@ namespace BasicBuilder.EditorTools
             }
             var wall = o.wall;
             Buttons(("Select Wall", d.TryFind(wall, out _), () => Select(d, wall)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        enum DoorSwing { Inward, Outward }
+
+        // M4.5: Static (in the building's mesh) or Interactive (leaves that open in Play mode), and how it opens
+        static void DoorBehaviour(BuildingData d, PlanFields f, PlanOpening o, int i)
+        {
+            var m = o.model;
+            f.Enum("Mode", m.doorMode, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.doorMode = v),
+                "Static: the leaf is part of the building's mesh, no object. Interactive: each leaf is an object that opens in Play mode (Door component).");
+            using (new EditorGUI.IndentLevelScope())
+            {
+                if (m.doorMode == DoorMode.Static)
+                {
+                    f.Toggle("Block Passage", m.blockPassage, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.blockPassage = v), "A collider over the shut leaf. Off: the way is free, as before.");
+                    return;
+                }
+                f.Enum("Opening Direction", m.swingsOut ? DoorSwing.Outward : DoorSwing.Inward, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.swingsOut = v == DoorSwing.Outward),
+                    "Inward: to the wall's other side. Outward: to the side the door faces.");
+                f.Angle("Open Angle", PlanGeometry.OpenAngle(m), (q, v) => Set(q, i, (ref PlanOpening x) => x.model.openAngle = v), 10f, 180f);
+                f.Seconds("Opening Duration", PlanGeometry.OpenDuration(m), (q, v) => Set(q, i, (ref PlanOpening x) => x.model.openDuration = v), 0.05f, 5f);
+                f.Toggle("Start Open", m.startOpen, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.startOpen = v));
+                f.Toggle("Auto Close", m.autoClose, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.autoClose = v), "Shuts by itself a while after it was opened.");
+                if (m.autoClose) f.Seconds("Delay", m.autoCloseDelay, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.autoCloseDelay = v), 0f, 30f);
+                var problem = PlanDoors.TransformProblem(d);
+                if (problem != null) EditorGUILayout.HelpBox(problem, MessageType.Warning);
+                var rect = EditorGUI.IndentedRect(EditorGUILayout.GetControlRect());
+                bool on = PlanDoors.Previewing(d, o.id);
+                if (GUI.Button(rect, new GUIContent(on ? "Preview Close" : "Preview Open", "Shows it open in the Scene view; nothing in the scene changes."))) PlanDoors.Preview(d, o.id, !on);
+            }
         }
 
         static void Room(BuildingData d, PartId id)

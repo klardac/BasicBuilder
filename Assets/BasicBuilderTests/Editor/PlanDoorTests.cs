@@ -261,6 +261,51 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void TheDoorInspector_DrawsBothModes_AndPreviewOpenChangesNothingInTheScene()
+        {
+            var d = Empty(700f);
+            Room(d, 0f, 0f, 8f, 4f);
+            var a = Door(d, 2f, DoorMode.Interactive);
+            var s = Door(d, 5f, DoorMode.Static);
+            Assert.IsTrue(PlanEdits.Edit(d, "Auto Close", q => { var o = q.openings[0]; o.model.autoClose = true; q.openings[0] = o; return true; }));
+            PlanMeshes.Build(d);
+            BasicBuilderInspector.Open();
+            var window = Resources.FindObjectsOfTypeAll<BasicBuilderInspector>().First();
+            var repaint = typeof(EditorWindow).GetMethod("RepaintImmediately", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            Assume.That(repaint, Is.Not.Null);
+            foreach (var id in new[] { a, s })
+            {
+                DirectEdit.SelectId(d, id);
+                repaint.Invoke(window, null);
+            }
+            d.transform.localScale = new Vector3(-1f, 1f, 1f);
+            DirectEdit.SelectId(d, a);
+            repaint.Invoke(window, null); // with its warning
+            d.transform.localScale = Vector3.one;
+            DirectEdit.ClearSelection();
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+            // preview: drawn open, nothing in the scene moved or changed
+            var door = DoorOf(d, a);
+            var shut = door.transform.localRotation;
+            bool dirty = d.gameObject.scene.isDirty;
+            string plan = JsonUtility.ToJson(d.Plan);
+            PlanDoors.Preview(d, a, true);
+            Assert.IsTrue(PlanDoors.Previewing(d, a));
+            var pose = PlanDoors.OpenPose(door).Single();
+            SceneView.RepaintAll();
+            Assert.AreEqual(shut, door.transform.localRotation, "not moved");
+            Assert.AreEqual(dirty, d.gameObject.scene.isDirty, "the scene not changed");
+            Assert.AreEqual(plan, JsonUtility.ToJson(d.Plan));
+            // the pose it draws is the one Play mode opens it to
+            door.SetOpen(true, true);
+            Matrix4x4 played = door.transform.localToWorldMatrix;
+            for (int k = 0; k < 16; k++) Assert.AreEqual(played[k], pose.Item1[k], 1e-4f);
+            door.SetOpen(false, true);
+            PlanDoors.Preview(d, a, false);
+            Assert.IsFalse(PlanDoors.Previewing(d, a));
+        }
+
+        [Test]
         public void InteractiveDoors_SurviveARealSceneSavedAndOpened_AndAPlayerBuildKeepsTheirMeshes()
         {
             const string path = "Assets/BasicBuilderTests/DoorsScene.unity";
