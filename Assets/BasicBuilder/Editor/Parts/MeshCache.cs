@@ -70,6 +70,9 @@ namespace BasicBuilder.EditorTools
         /// The mesh a part with none would get from the Library for this signature (made from what was kept, or the one
         /// already made for another part of the same signature); null when there is none.
         /// </summary>
+        /// <summary>Whether this mesh is one the cache keeps (made from the Library for a signature): not to be freed.</summary>
+        internal static bool Holds(Mesh m) => made.ContainsValue(m);
+
         internal static Mesh Find(Component part, string sig)
         {
             if (!On || part == null || string.IsNullOrEmpty(sig)) return null;

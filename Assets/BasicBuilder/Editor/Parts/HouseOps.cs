@@ -80,7 +80,7 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>A rectangle in the front's plan (its walls' centre lines): a wing, a room or a piece of hall.</summary>
         /// <summary>What a room of the plan is for: private ones (bedrooms, bathrooms) are never passed through to reach another.</summary>
-        internal enum RoomKind { Hall, Living, Room, Kitchen, Bedroom, Bathroom }
+        internal enum RoomKind { Hall, Living, Room, Kitchen, Bedroom, Bathroom, Ensuite }
 
         internal sealed class Area
         {
@@ -517,8 +517,10 @@ namespace BasicBuilder.EditorTools
                 Undo.IncrementCurrentGroup();
                 int group = Undo.GetCurrentGroup();
                 var before = new HashSet<Transform>(h.transform.Cast<Transform>());
-                var meshes = new HashSet<Mesh>(Resources.FindObjectsOfTypeAll<Mesh>());
-                missing = TryBuild(h, way);
+                var madeMeshes = new List<Mesh>();
+                MeshBuilder.Ledger = madeMeshes;
+                try { missing = TryBuild(h, way); }
+                finally { MeshBuilder.Ledger = null; }
                 if (missing == null)
                 {
                     Undo.RecordObject(h, "Build House");
@@ -533,11 +535,11 @@ namespace BasicBuilder.EditorTools
                     else if (c.GetComponent<BuildingLevel>() != null)
                         foreach (var made in c.Cast<Transform>().ToList()) Object.DestroyImmediate(made.gameObject);
                 Undo.RevertAllDownToGroup(group); // the house as it was: for the next way, or for good
-                // and the meshes it made that nothing shows now
+                // and the meshes it made (it alone: kept in the ledger as they were made) that nothing holds now
                 var shown = new HashSet<Mesh>(Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Include, FindObjectsSortMode.None).Select(x => x.sharedMesh)
                     .Concat(Object.FindObjectsByType<MeshCollider>(FindObjectsInactive.Include, FindObjectsSortMode.None).Select(x => x.sharedMesh)));
-                foreach (var m in Resources.FindObjectsOfTypeAll<Mesh>())
-                    if (!meshes.Contains(m) && !shown.Contains(m) && !EditorUtility.IsPersistent(m) && m.name.StartsWith("Builder ")) Object.DestroyImmediate(m);
+                foreach (var m in madeMeshes.Distinct())
+                    if (m != null && !shown.Contains(m) && !EditorUtility.IsPersistent(m) && !MeshCache.Holds(m)) Object.DestroyImmediate(m);
             }
             LastProblem = h.floors >= 3
                 ? $"{h.name}: A three-storey house cannot fit within this layout while maintaining accessible stairs and rooms. Try increasing the building dimensions or reducing the number of storeys. (No way in to {missing}.)"
@@ -604,10 +606,10 @@ namespace BasicBuilder.EditorTools
                 bool ground = li == 0, top = li == levels.Count - 1;
                 if (li >= 1)
                 {
-                    Name(plan, false); // each upper storey names its rooms afresh (a study made below stays below)
-                    // a room the stairs come up into is walked through: not a bedroom or the bathroom
-                    foreach (var fl in flights)
-                        if (fl.level + 1 == li && Private(areas[fl.area])) { areas[fl.area].kind = RoomKind.Room; areas[fl.area].name = "Study"; }
+                    // each upper storey names its rooms afresh (a study made below stays below); a room the stairs come
+                    // up into is walked through, so it is not the bathroom, and a study rather than a bedroom while
+                    // another bedroom is left (else it stays one and this way up is refused)
+                    Name(plan, false, flights.Where(fl => fl.level + 1 == li).Select(fl => areas[fl.area]).ToList());
                 }
                 var rooms = new List<BuilderRoom>();
                 foreach (var a in areas)
@@ -732,7 +734,8 @@ namespace BasicBuilder.EditorTools
                         {
                             if (dw.open && Private(r)) continue;
                             BuilderOpening o = null;
-                            foreach (var to in reached.Where(x => !Private(x)).OrderBy(PassOrder).ToList())
+                            // (a bedroom's dressing room is a door off the bedroom)
+                            foreach (var to in reached.Where(x => !Private(x) || x.kind == RoomKind.Ensuite && r.kind == RoomKind.Bedroom).OrderBy(PassOrder).ToList())
                             {
                                 if (!Shared(r, to, out bool au, out float at, out float lo, out float hi) || hi - lo < dw.need) continue;
                                 o = Door(dw.style, au, at, lo, hi, dw.half, dw.width);
@@ -745,10 +748,10 @@ namespace BasicBuilder.EditorTools
                             more = true;
                             break;
                         }
-                    // a room left that only a bedroom (or the bathroom) reached could lead to: that one becomes a study,
-                    // which may be walked through (the plan changes, privacy does not)
-                    if (!more)
-                        foreach (var p in reached.Where(Private).OrderByDescending(x => x.W * x.H).ToList())
+                    // a room left that only a bedroom reached could lead to: that one becomes a study, which may be walked
+                    // through (the plan changes, privacy does not); never the bathroom, never the last bedroom
+                    if (!more && plan.rooms.Count(x => x.kind == RoomKind.Bedroom) > 1)
+                        foreach (var p in reached.Where(x => x.kind == RoomKind.Bedroom).OrderByDescending(x => x.W * x.H).ToList())
                             if (plan.rooms.Any(r => !reached.Contains(r) && Shared(r, p, out _, out _, out float lo, out float hi) && hi - lo >= 1.1f))
                             {
                                 p.kind = RoomKind.Room;
@@ -757,6 +760,22 @@ namespace BasicBuilder.EditorTools
                                 more = true;
                                 break;
                             }
+                    // a bedroom only the bathroom leads to: that one becomes the bathroom, and the bathroom a study walked
+                    // through to it (another bedroom is left)
+                    if (!more && plan.rooms.Count(x => x.kind == RoomKind.Bedroom) > 1)
+                        foreach (var p in reached.Where(x => x.kind == RoomKind.Bathroom).ToList())
+                        {
+                            var r = plan.rooms.FirstOrDefault(x => !reached.Contains(x) && x.kind == RoomKind.Bedroom && Shared(x, p, out _, out _, out float lo, out float hi) && hi - lo >= 1.1f);
+                            if (r == null) continue;
+                            r.kind = RoomKind.Bathroom;
+                            r.name = "Bathroom";
+                            rooms[areas.IndexOf(r)].name = "Bathroom";
+                            p.kind = RoomKind.Room;
+                            p.name = "Study";
+                            rooms[areas.IndexOf(p)].name = "Study";
+                            more = true;
+                            break;
+                        }
                 }
 
                 // windows on the outer walls: more at the front, one or two on the other sides
@@ -815,7 +834,8 @@ namespace BasicBuilder.EditorTools
         static List<(int level, Area a)> Unreached(Frame f, List<Area> areas, float t, IList<BuildingLevel> levels, List<(int level, Rect r)> blocked,
             List<(int level, Area a, Area b, BuilderOpening o)> joins, BuilderOpening entrance, List<Flight> flights, Dictionary<(int, Area), RoomKind> kinds)
         {
-            bool Shut((int level, Area a, int piece) n) => kinds.TryGetValue((n.level, n.a), out var k) && (k == RoomKind.Bedroom || k == RoomKind.Bathroom);
+            bool Shut((int level, Area a, int piece) n) => kinds.TryGetValue((n.level, n.a), out var k) && (k == RoomKind.Bedroom || k == RoomKind.Bathroom || k == RoomKind.Ensuite);
+            bool Suite((int level, Area a, int piece) n) => kinds.TryGetValue((n.level, n.a), out var k) && k == RoomKind.Ensuite;
             const float R = 0.3f, Step = 0.1f;
             var grids = new Dictionary<(int, Area), (Rect box, int nx, int ny, int[] piece)>();
             (Rect box, int nx, int ny, int[] piece) Cells(int li, Area a)
@@ -923,7 +943,8 @@ namespace BasicBuilder.EditorTools
                 {
                     if (a == null || b == null) continue;
                     // a bedroom or the bathroom is gone into, never through to another room
-                    bool fromA = reached.Contains(a.Value) && !Shut(a.Value), fromB = reached.Contains(b.Value) && !Shut(b.Value);
+                    // (but on into its own dressing room)
+                    bool fromA = reached.Contains(a.Value) && (!Shut(a.Value) || Suite(b.Value)), fromB = reached.Contains(b.Value) && (!Shut(b.Value) || Suite(a.Value));
                     if (fromA && reached.Add(b.Value) || fromB && reached.Add(a.Value)) more = true;
                 }
             }
@@ -947,7 +968,7 @@ namespace BasicBuilder.EditorTools
             if (LastProblem != null) SceneView.lastActiveSceneView?.ShowNotification(new GUIContent(LastProblem), 6.0);
         }
 
-        static bool Private(Area a) => a.kind == RoomKind.Bedroom || a.kind == RoomKind.Bathroom;
+        static bool Private(Area a) => a.kind == RoomKind.Bedroom || a.kind == RoomKind.Bathroom || a.kind == RoomKind.Ensuite;
 
         /// <summary>Which rooms a door to another room is put on first: the hall, the living room, other rooms, the kitchen last.</summary>
         static int PassOrder(Area a) => a.kind == RoomKind.Hall ? 0 : a.kind == RoomKind.Living ? 1 : a.kind == RoomKind.Kitchen ? 3 : 2;
@@ -1005,8 +1026,9 @@ namespace BasicBuilder.EditorTools
         /// The rooms' names: downstairs the living room at the front, the kitchen at the back, the hall; upstairs the
         /// bedrooms, a bathroom (the smallest of three or more rooms) and the landing.
         /// </summary>
-        static void Name(Layout plan, bool ground)
+        static void Name(Layout plan, bool ground, List<Area> walkedThrough = null)
         {
+            walkedThrough ??= new List<Area>();
             int k = 0;
             foreach (var a in plan.halls) { a.name = a == plan.spine ? ground ? "Hall" : "Landing" : "Corridor"; a.kind = RoomKind.Hall; }
             var rooms = plan.rooms.OrderBy(a => a.v0).ThenBy(a => a.u0).ToList();
@@ -1021,9 +1043,62 @@ namespace BasicBuilder.EditorTools
             }
             else
             {
-                var bath = rooms.Count >= 3 ? rooms.OrderBy(a => a.W * a.H).First() : null;
-                if (bath != null) { bath.name = "Bathroom"; bath.kind = RoomKind.Bathroom; }
-                foreach (var a in rooms) if (a.name == null) { a.name = "Bedroom " + ++k; a.kind = RoomKind.Bedroom; }
+                // the bathroom and the bedrooms: the first way of naming them (the bathroom in the smallest room it can be,
+                // or none) in which every room can be walked to from the halls and the stairs' room without going through a
+                // bedroom or the bathroom; a bedroom in the way becomes a study, but one bedroom is always left
+                var start = plan.halls.Concat(walkedThrough).Distinct().ToList();
+                bool Fits(Area bath, Dictionary<Area, (string name, RoomKind kind)> names)
+                {
+                    names.Clear();
+                    int beds = 0;
+                    foreach (var a in rooms)
+                        if (a == bath) names[a] = ("Bathroom", RoomKind.Bathroom);
+                        else if (walkedThrough.Contains(a)) names[a] = ("Study", RoomKind.Room);
+                        else { names[a] = (null, RoomKind.Bedroom); beds++; }
+                    if (beds == 0)
+                    {
+                        // the stairs' room is the only one left for a bedroom: it stays one (and this way up is refused)
+                        var only = rooms.FirstOrDefault(a => a != bath);
+                        if (only == null) return false;
+                        names[only] = (null, RoomKind.Bedroom);
+                        beds = 1;
+                    }
+                    for (;;)
+                    {
+                        var seen = new HashSet<Area>(start);
+                        var todo = new Queue<Area>(start.Where(a => !names.TryGetValue(a, out var n) || n.kind == RoomKind.Room));
+                        while (todo.Count > 0)
+                        {
+                            var x = todo.Dequeue();
+                            foreach (var y in rooms)
+                                if (!seen.Contains(y) && Shared(x, y, out _, out _, out float lo, out float hi) && hi - lo >= 1.1f)
+                                {
+                                    seen.Add(y);
+                                    if (names[y].kind == RoomKind.Room) todo.Enqueue(y);
+                                }
+                        }
+                        if (rooms.All(seen.Contains)) return true;
+                        if (beds <= 1) return start.Count == 0;
+                        var way = rooms.Where(a => seen.Contains(a) && names[a].kind == RoomKind.Bedroom)
+                            .FirstOrDefault(a => rooms.Any(r => !seen.Contains(r) && Shared(a, r, out _, out _, out float lo, out float hi) && hi - lo >= 1.1f));
+                        if (way == null) return false;
+                        names[way] = ("Study", RoomKind.Room);
+                        beds--;
+                    }
+                }
+                var chosen = new Dictionary<Area, (string, RoomKind)>();
+                var tries = (rooms.Count >= 3 ? rooms.Where(a => !walkedThrough.Contains(a)).OrderBy(a => a.W * a.H) : Enumerable.Empty<Area>()).Append(null);
+                if (!tries.Any(b => Fits(b, chosen))) Fits(tries.First(), chosen);
+                foreach (var a in rooms)
+                {
+                    var (n, kind) = chosen[a];
+                    a.kind = kind;
+                    a.name = n ?? "Bedroom " + ++k;
+                }
+                // the stairs come up into the storey's only room, a bedroom: the landing beyond it leads nowhere else, so it
+                // is the bedroom's dressing room (gone into from it), not a hall to be walked through it to
+                if (rooms.Count == 1 && walkedThrough.Contains(rooms[0]))
+                    foreach (var a in plan.halls) { a.name = "Dressing Room"; a.kind = RoomKind.Ensuite; }
             }
         }
 

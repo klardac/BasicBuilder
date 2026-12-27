@@ -2479,6 +2479,7 @@ namespace BasicBuilder.EditorTools
             var source = SourceMesh.Get(orig);
             var cut = CutEngine.Cut(source, volumes);
             var mesh = Owns(mf.sharedMesh, t) ? mf.sharedMesh : new Mesh();
+            if (mesh != mf.sharedMesh) MeshBuilder.Ledger?.Add(mesh);
             // the flat areas a cutter touched are filled again from quads where they can be
             if (cutters.Count > 0 && cut.AffectedCount > 0) BooleanOps.Requad(cut, source, out _);
             cut.WriteTo(mesh, source);

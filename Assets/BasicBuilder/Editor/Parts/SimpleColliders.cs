@@ -469,6 +469,7 @@ namespace BasicBuilder.EditorTools
                 t.Add(i); t.Add(j); t.Add(n + j); t.Add(i); t.Add(n + j); t.Add(n + i);
             }
             var mesh = new Mesh { name = "Builder Collider" };
+            MeshBuilder.Ledger?.Add(mesh);
             mesh.vertices = v;
             mesh.triangles = t.ToArray();
             mesh.RecalculateBounds();

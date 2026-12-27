@@ -909,14 +909,16 @@ namespace BasicBuilder.Tests
                 if (Clear(bottom) && top != null) ways.Add((RoomAt(bottom), top));
             }
             // from outside (null) in, a way at a time; a bedroom or a bathroom is gone into, never through to another room
-            static bool Private(BuilderRoom r) => r != null && (r.name.StartsWith("Bedroom") || r.name.StartsWith("Bathroom"));
+            // (a bedroom's dressing room is gone into from it)
+            static bool Private(BuilderRoom r) => r != null && (r.name.StartsWith("Bedroom") || r.name.StartsWith("Bathroom") || r.name == "Dressing Room");
+            static bool Suite(BuilderRoom r) => r != null && r.name == "Dressing Room";
             var reached = new HashSet<BuilderRoom>();
             for (bool more = true; more;)
             {
                 more = false;
                 foreach (var (x, y) in ways)
                 {
-                    bool hx = x == null || reached.Contains(x) && !Private(x), hy = y == null || reached.Contains(y) && !Private(y);
+                    bool hx = x == null || reached.Contains(x) && (!Private(x) || Suite(y)), hy = y == null || reached.Contains(y) && (!Private(y) || Suite(x));
                     if (hx && y != null && reached.Add(y) || hy && x != null && reached.Add(x)) more = true;
                 }
             }
@@ -927,6 +929,24 @@ namespace BasicBuilder.Tests
         {
             (6, 6), (7, 6), (8, 6), (8, 7), (9, 7), (9, 8), (10, 8), (10, 9), (11, 8), (11, 9), (12, 9), (12, 10), (14, 10), (14, 12), (16, 10), (16, 12),
         };
+
+        /// <summary>
+        /// Every upper storey keeps a bedroom, and its bathroom (three rooms or more) unless the two cannot both be had: a study
+        /// made so a room can be walked through is never the bathroom, nor the last bedroom.
+        /// </summary>
+        static void AssertPrivateRoomsKept(Building b, string label)
+        {
+            var levels = b.GetLevels();
+            for (int i = 1; i < levels.Count; i++)
+            {
+                var names = levels[i].GetComponentsInChildren<BuilderRoom>().Select(r => r.name)
+                    .Where(n => n != "Landing" && n != "Corridor" && n != "Hall" && n != "Dressing Room").ToList();
+                if (names.Count >= 1) Assert.IsTrue(names.Any(n => n.StartsWith("Bedroom")), $"{label}, storey {i + 1}: a bedroom is left ({string.Join(", ", names)})");
+                // no bathroom only where it and the last bedroom cannot both be had (every other room walked through)
+                if (names.Count >= 3 && !names.Contains("Bathroom"))
+                    Assert.AreEqual(1, names.Count(n => n.StartsWith("Bedroom")), $"{label}, storey {i + 1}: the bathroom is kept ({string.Join(", ", names)})");
+            }
+        }
 
         [Test]
         public void EveryRoom_CanBeReached_OrTheHouseIsRefused()
@@ -954,6 +974,7 @@ namespace BasicBuilder.Tests
                         var b = h.GetComponent<Building>();
                         var missing = Unreachable(b);
                         Assert.IsEmpty(missing, $"{label}: cannot be reached{Ways}");
+                        AssertPrivateRoomsKept(b, label);
                         var st = b.GetComponentInChildren<BuilderStairs>();
                         if (floors > 1) { Assert.IsNotNull(st, label); AssertWalkable(st, label); }
                         Object.DestroyImmediate(h.gameObject);
@@ -990,6 +1011,7 @@ namespace BasicBuilder.Tests
                     var stairs = b.GetComponentsInChildren<BuilderStairs>();
                     Assert.AreEqual(2, stairs.Length, $"{label}: stairs up to each storey");
                     Assert.IsEmpty(Unreachable(b), $"{label}: cannot be reached{Ways}");
+                    AssertPrivateRoomsKept(b, label);
                     foreach (var st in stairs) AssertWalkable(st, $"{label} {st.transform.parent.parent.name}");
                     report.AppendLine($"- {label}: built, stairs {string.Join(", ", stairs.Select(st => st.transform.parent.parent.name + "/" + st.transform.parent.name))}");
                     Object.DestroyImmediate(h.gameObject);
@@ -1018,6 +1040,7 @@ namespace BasicBuilder.Tests
                     made.Add(h.gameObject);
                     var b = h.GetComponent<Building>();
                     Assert.IsEmpty(Unreachable(b), $"{name} {floors} storey(s){Ways}");
+                    AssertPrivateRoomsKept(b, $"{name} {floors}");
                     if (floors > 1) AssertWalkable(b.GetComponentInChildren<BuilderStairs>(), $"{name} {floors}");
                 }
         }
@@ -1040,6 +1063,8 @@ namespace BasicBuilder.Tests
             chair.transform.SetParent(b.GetLevels()[0].GetComponentsInChildren<BuilderRoom>().First(r => r.name == "Living Room").transform, false);
             var sign = new GameObject("Stability User Sign");
             sign.transform.SetParent(h.transform, false);
+            // a mesh of the user's that nothing shows, named like ours: a failed build is not to take it
+            var userMesh = new Mesh { name = "Builder Stability User Mesh" };
             Undo.IncrementCurrentGroup();
             var earlier = new GameObject("Stability Earlier Work");
             Undo.RegisterCreatedObjectUndo(earlier, "Earlier Work");
@@ -1076,7 +1101,9 @@ namespace BasicBuilder.Tests
             }
             finally { HouseOps.LibraryFolder = Folder; }
             Assert.IsTrue(chair != null && sign != null, "the user's objects stay");
+            Assert.IsTrue(userMesh != null, "the user's mesh stays (only the meshes a try made are freed)");
             Assert.AreEqual(orphans, Orphans(), "no mesh is left behind");
+            Object.DestroyImmediate(userMesh);
 
             // the undo history: the last step is still the earlier work
             Undo.PerformUndo();

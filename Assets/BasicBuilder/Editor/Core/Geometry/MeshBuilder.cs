@@ -14,6 +14,12 @@ namespace BasicBuilder.EditorTools
     /// </summary>
     internal sealed class MeshBuilder
     {
+        /// <summary>
+        /// While set, every mesh made new (not one reused) is added to it: a house's build try keeps its own, so a try that
+        /// fails frees exactly the meshes it made and no other.
+        /// </summary>
+        internal static List<Mesh> Ledger;
+
         readonly List<Vector3> positions = new List<Vector3>();
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Vector2> uvs = new List<Vector2>();
@@ -187,7 +193,8 @@ namespace BasicBuilder.EditorTools
                 }
             }
 
-            var mesh = reuse != null ? reuse : new Mesh();
+            var mesh = reuse;
+            if (mesh == null) { mesh = new Mesh(); Ledger?.Add(mesh); }
             mesh.Clear(false); // its channels too: a mesh rebuilt without colours (or lightmap UVs) has none left over
             if (name != null) mesh.name = name;
             mesh.indexFormat = outPos.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16;
