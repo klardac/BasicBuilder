@@ -1465,22 +1465,25 @@ namespace BasicBuilder.EditorTools
         /// square, else few convex pieces: a box for each rectangular one, a thin convex
         /// mesh for the others, so sloped and round sides are followed exactly.
         /// </summary>
-        static void FloorBoxes(BuilderFloor f, List<Vector2> outline, List<List<Vector2>> holes, float bottom, float top, bool on)
+        static void FloorBoxes(BuilderFloor f, List<(List<Vector2> outline, List<List<Vector2>> holes)> parts, float bottom, float top, bool on)
         {
             var holder = SimpleColliders.Holder(f, on);
             if (holder == null) return;
             void Box(Vector2 c, Vector2 size, Vector2 axis) => SimpleColliders.Box(holder, new Vector3(c.x, (bottom + top) * 0.5f, c.y),
                 Quaternion.FromToRotation(Vector3.right, new Vector3(axis.x, 0f, axis.y)), new Vector3(size.x, top - bottom, size.y));
-            var pieces = SimpleColliders.Rectilinear(outline, holes) ? null : SimpleColliders.ConvexPieces(outline, holes);
-            if (pieces == null || pieces.Count == 0)
+            foreach (var (outline, holes) in parts)
             {
-                foreach (var (c, size, axis) in SimpleColliders.FloorRects(outline, holes)) Box(c, size, axis);
-                return;
-            }
-            foreach (var piece in pieces)
-            {
-                if (SimpleColliders.Rectangle(piece, out var c, out var size, out var axis)) Box(c, size, axis);
-                else SimpleColliders.Prism(holder, piece, bottom, top);
+                var pieces = SimpleColliders.Rectilinear(outline, holes) ? null : SimpleColliders.ConvexPieces(outline, holes);
+                if (pieces == null || pieces.Count == 0)
+                {
+                    foreach (var (c, size, axis) in SimpleColliders.FloorRects(outline, holes)) Box(c, size, axis);
+                    continue;
+                }
+                foreach (var piece in pieces)
+                {
+                    if (SimpleColliders.Rectangle(piece, out var c, out var size, out var axis)) Box(c, size, axis);
+                    else SimpleColliders.Prism(holder, piece, bottom, top);
+                }
             }
         }
 
@@ -1604,8 +1607,34 @@ namespace BasicBuilder.EditorTools
             mb.EnsureSubmeshes(mats.Count);
             var refused = new List<int>();
             var outline = PlanOps.ToNodes(f.points, true);
-            Shapes.Slab(mb, outline, holes.ConvertAll(h => h.outline), f.topOffset - thick, f.topOffset, 2, 0, 1, refused,
-                edges == null ? null : (a, b) => FloorEdges.At(edges, a, b));
+            var holeLoops = holes.ConvertAll(h => h.outline);
+            System.Func<Vector2, Vector2, (int, int)> edgeSlots = edges == null ? null : (a, b) => FloorEdges.At(edges, a, b);
+            // stairwells and floor holes over the floor's edge (or over each other) are cut as notches; cutters are not
+            var pieces = Shapes.Notch(outline, holeLoops, i => holes[i].cutter == null);
+            var parts = new List<(List<Vector2> outline, List<List<Vector2>> holes)>();
+            if (pieces == null)
+            {
+                Shapes.Slab(mb, outline, holeLoops, f.topOffset - thick, f.topOffset, 2, 0, 1, refused, edgeSlots);
+                var cut = new List<List<Vector2>>();
+                for (int i = 0; i < holes.Count; i++) if (!refused.Contains(i)) cut.Add(holes[i].outline.ConvertAll(n => n.p));
+                parts.Add((outline.ConvertAll(n => n.p), cut));
+            }
+            else
+            {
+                foreach (var piece in pieces)
+                {
+                    var ph = piece.holes.ConvertAll(i => holeLoops[i]);
+                    ph.AddRange(piece.extra);
+                    var r = new List<int>();
+                    Shapes.Slab(mb, piece.outline, ph, f.topOffset - thick, f.topOffset, 2, 0, 1, r, edgeSlots);
+                    foreach (int k in r) if (k < piece.holes.Count) refused.Add(piece.holes[k]);
+                    var cut = new List<List<Vector2>>();
+                    for (int k = 0; k < ph.Count; k++) if (!r.Contains(k)) cut.Add(ph[k].ConvertAll(n => n.p));
+                    parts.Add((piece.outline.ConvertAll(n => n.p), cut));
+                }
+                // a cutter on no piece (the notches took the whole floor) is cut with a boolean
+                for (int i = 0; i < holes.Count; i++) if (holes[i].cutter != null && !pieces.Exists(p => p.holes.Contains(i))) refused.Add(i);
+            }
             if (outer != null)
                 foreach (var e in outer.Values)
                 {
@@ -1626,9 +1655,7 @@ namespace BasicBuilder.EditorTools
             warnings[Ids.Of(f)] = msgs;
             collider = WithCuts(collider, booleans);
             Apply(f, mb, mats.ToArray(), mats.Count, collider == PartCollider.Mesh, "Floor", fields.ToArray(), booleans, 2, sig);
-            var cut = new List<List<Vector2>>();
-            for (int i = 0; i < holes.Count; i++) if (!refused.Contains(i)) cut.Add(holes[i].outline.ConvertAll(n => n.p));
-            FloorBoxes(f, outline.ConvertAll(n => n.p), cut, f.topOffset - thick, f.topOffset, collider == PartCollider.Simple);
+            FloorBoxes(f, parts, f.topOffset - thick, f.topOffset, collider == PartCollider.Simple);
             SimpleColliders.Tidy(f);
             f.signature = sig;
             built[mf.sharedMesh] = sig;

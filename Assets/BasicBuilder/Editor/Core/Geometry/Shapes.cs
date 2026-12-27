@@ -224,6 +224,71 @@ namespace BasicBuilder.EditorTools
             return true;
         }
 
+        /// <summary>A piece of a notched slab: its outline, the holes (by index) that lie in it, and holes the notching made.</summary>
+        public sealed class SlabPiece
+        {
+            public List<Node2> outline;
+            public List<int> holes = new List<int>();
+            public List<List<Node2>> extra = new List<List<Node2>>();
+        }
+
+        /// <summary>
+        /// The outline less the notchable holes, when one of them crosses its edge or another of them: a stairwell over a
+        /// floor's edge becomes a notch, overlapping wells one hole. The other holes are given to the piece they lie in.
+        /// Null when every notchable hole fits as a hole (<see cref="Slab"/> takes outline and holes as they are).
+        /// </summary>
+        public static List<SlabPiece> Notch(IReadOnlyList<Node2> outline, IReadOnlyList<List<Node2>> holes, System.Func<int, bool> notchable)
+        {
+            var loop = StartAtHardNode(Polyline.EnsureCounterClockwise(new List<Node2>(outline)));
+            var cut = new List<List<Node2>>();
+            // only holes on the slab are cut from it: one off it is refused as before
+            var notch = new bool[holes.Count];
+            for (int i = 0; i < holes.Count; i++)
+            {
+                if (holes[i].Count < 3 || !notchable(i)) continue;
+                var h = Polyline.EnsureCounterClockwise(new List<Node2>(holes[i]));
+                if (!Crosses(h, loop) && !Inside(h, loop, true) && !Inside(loop, h, true)) continue;
+                notch[i] = true;
+                cut.Add(h);
+            }
+            bool needed = false;
+            for (int a = 0; a < cut.Count && !needed; a++)
+            {
+                if (!Inside(cut[a], loop) || Crosses(cut[a], loop)) needed = true;
+                for (int b = 0; b < a && !needed; b++)
+                    if (Crosses(cut[a], cut[b]) || Inside(cut[a], cut[b], true) || Inside(cut[b], cut[a], true)) needed = true;
+            }
+            if (!needed) return null;
+            var loops = PolyBool.Subtract(loop.ConvertAll(n => n.p), cut.ConvertAll(h => h.ConvertAll(n => n.p)));
+            // the outline's own points keep their roundness; the cut's are sharp
+            Node2 Keep(Vector2 p)
+            {
+                foreach (var n in loop) if ((n.p - p).sqrMagnitude < 1e-8f) return n;
+                return new Node2(p);
+            }
+            var outers = loops.Where(l => PolyBool.Area(l) > 0f).ToList();
+            var pieces = outers.Select(o => new SlabPiece { outline = o.ConvertAll(Keep) }).ToList();
+            int Owner(Vector2 p)
+            {
+                int best = -1; float area = float.MaxValue;
+                for (int k = 0; k < outers.Count; k++)
+                {
+                    float a = PolyBool.Area(outers[k]);
+                    if (a < area && PointInPolygon(p, outers[k])) { best = k; area = a; }
+                }
+                return best;
+            }
+            foreach (var l in loops)
+                if (PolyBool.Area(l) < 0f && Owner(l[0]) is int k && k >= 0) pieces[k].extra.Add(l.ConvertAll(p => new Node2(p)));
+            for (int i = 0; i < holes.Count; i++)
+            {
+                if (holes[i].Count < 3 || notch[i]) continue;
+                int k = Owner(holes[i][0].p);
+                if (pieces.Count > 0) pieces[k >= 0 ? k : 0].holes.Add(i);
+            }
+            return pieces;
+        }
+
         public static void Slab(MeshBuilder mb, IReadOnlyList<Node2> outline, IReadOnlyList<List<Node2>> holes, float bottom, float top,
             int sideSubmesh, int topSubmesh, int bottomSubmesh, List<int> refused = null, System.Func<Vector2, Vector2, (int low, int high)> outerSlots = null)
         {

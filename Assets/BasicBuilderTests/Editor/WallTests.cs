@@ -413,10 +413,26 @@ namespace BasicBuilder.Tests
         public void Trim_WithoutRoom_IsLeftOut()
         {
             var spec = Straight(6f, 0.2f, 3f);
-            spec.openings.Add(Trimmed(Hole(0.5f, 0.8f, 1f, 1f), sill: true)); // the trim would pass the wall's start
+            spec.openings.Add(Trimmed(Hole(0.45f, 0.8f, 1f, 1f), sill: true)); // the trim would pass the wall's start
             Build(spec, out _, out var res);
             Assert.AreEqual(1, res.warnings.Count);
             StringAssert.Contains("no room for its trim", res.warnings[0]);
+        }
+
+        [Test]
+        public void Sill_WithoutRoom_IsLeftOut_AndTheTrimKept()
+        {
+            var bare = Straight(6f, 0.2f, 3f);
+            bare.openings.Add(Trimmed(Hole(0.5f, 0.8f, 1f, 1f)));
+            var trimOnly = Build(bare, out _, out var r0);
+            Assert.IsEmpty(r0.warnings, "the trim alone fits");
+            var spec = Straight(6f, 0.2f, 3f);
+            spec.openings.Add(Trimmed(Hole(0.5f, 0.8f, 1f, 1f), sill: true)); // the sill's overhang would pass the wall's start
+            var m = Build(spec, out _, out var res);
+            Assert.AreEqual(1, res.warnings.Count);
+            StringAssert.Contains("no room for its sill", res.warnings[0]);
+            Assert.AreEqual(trimOnly.vertexCount, m.vertexCount, "the trim is kept, without the sill");
+            AssertClosed(m);
         }
 }
 }

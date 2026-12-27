@@ -528,11 +528,18 @@ namespace BasicBuilder.EditorTools
                         stairArea = areas.IndexOf(plan.spine);
                         stairs = HallStairs(f, rooms[stairArea], Inside(plan.spine, t), out foot);
                     }
+                    // else in the largest room they fit in whole (a room above it, not two, then takes the stairwell)
+                    if (stairs == null)
+                        foreach (var a in plan.rooms.OrderByDescending(a => a.W * a.H))
+                        {
+                            stairs = Stairs(f, rooms[areas.IndexOf(a)], Inside(a, t), false, out foot);
+                            if (stairs != null) { stairArea = areas.IndexOf(a); break; }
+                        }
                     if (stairs == null)
                     {
                         var big = plan.rooms.OrderByDescending(a => a.W * a.H).First();
                         stairArea = areas.IndexOf(big);
-                        stairs = Stairs(f, rooms[stairArea], Inside(big, t), out foot);
+                        stairs = Stairs(f, rooms[stairArea], Inside(big, t), true, out foot);
                     }
                 }
                 var keepOut = foot.width > 0f ? new Rect(foot.x - 0.4f, foot.y - 0.4f, foot.width + 0.8f, foot.height + 0.8f) : Rect.zero;
@@ -741,12 +748,16 @@ namespace BasicBuilder.EditorTools
             st.transform.SetPositionAndRotation(f.level.position, f.level.rotation * Quaternion.LookRotation(new Vector3(dir.x, 0f, dir.y)));
             var (min, max) = Footprint(f, st);
             Vector2 size = max - min;
-            if (size.x > inside.width - 0.9f || Entry + size.y + 1f > inside.height)
+            // room before the bottom step and to step off at the top: as much as the hall has, down to 0.9 m each
+            float entry = -1f;
+            foreach (var (e, off) in new[] { (Entry, 1f), (1.2f, 0.9f), (0.9f, 0.9f) })
+                if (e + size.y + off <= inside.height) { entry = e; break; }
+            if (size.x > inside.width - 0.9f || entry < 0f)
             {
                 Undo.DestroyObjectImmediate(st.gameObject);
                 return null;
             }
-            var to = new Vector2(inside.xMin + 0.02f, inside.yMin + Entry);
+            var to = new Vector2(inside.xMin + 0.02f, inside.yMin + entry);
             MoveTo(f, st, min, to);
             foot = new Rect(to, size);
             Undo.RecordObject(st, "Build House");
@@ -758,9 +769,10 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>
         /// Stairs in a room (its inside in the front's plan): along its left end wall going back, or along its back wall going
-        /// right, straight or turning back, whichever fits first. Their footprint comes out in the front's plan.
+        /// right, straight or turning back, whichever fits first. Their footprint comes out in the front's plan. When none fits:
+        /// null (nothing left behind), or with <paramref name="force"/> the last one anyway.
         /// </summary>
-        static BuilderStairs Stairs(Frame f, BuilderRoom room, Rect inside, out Rect foot)
+        static BuilderStairs Stairs(Frame f, BuilderRoom room, Rect inside, bool force, out Rect foot)
         {
             var st = StairOps.Create(StairPreset.Straight, room.transform, Vector3.zero);
             var options = new[] { (StairPreset.Straight, true), (StairPreset.Straight, false), (StairPreset.UShape, true), (StairPreset.UShape, false) };
@@ -777,7 +789,12 @@ namespace BasicBuilder.EditorTools
                 // room to walk up to the bottom step
                 bool fits = up ? size.x + 0.4f <= inside.width && size.y + 0.92f <= inside.height
                                : size.x + 0.92f <= inside.width && size.y + 0.6f <= inside.height;
-                if (!fits && oi < options.Length - 1) continue; // the last one goes in anyway
+                if (!fits && oi < options.Length - 1) continue;
+                if (!fits && !force)
+                {
+                    Undo.DestroyObjectImmediate(st.gameObject);
+                    return null;
+                }
                 // against the left end wall up to the front, or against the back wall up to the left end
                 Vector2 to = up ? new Vector2(inside.xMin + 0.02f, inside.yMin + 0.02f) : new Vector2(inside.xMin + 0.02f, inside.yMax - 0.02f - size.y);
                 MoveTo(f, st, min, to);
