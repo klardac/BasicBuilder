@@ -908,28 +908,49 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>
         /// A railing on stairs made a railing of its own where it is now (its corners and heights as they were on them): it
-        /// no longer follows them. One Undo step. Null when done, else why not.
+        /// no longer follows them. One in pieces (round a U turn's inner side, M7.5) becomes a railing a piece, the first
+        /// keeping its id, each with its settings. One Undo step. Null when done, else why not.
         /// </summary>
-        internal static string DetachRailing(BuildingData d, PartId railing)
+        internal static string DetachRailing(BuildingData d, PartId railing) => DetachRailing(d, railing, out _);
+
+        internal static string DetachRailing(BuildingData d, PartId railing, out List<PartId> made)
         {
+            made = new List<PartId>();
             var p = d.Plan;
             var rl = p.railings.Find(r => r.id == railing);
             if (rl == null || rl.stairs.IsNone) return "That railing does not follow stairs.";
             var spec = PlanGeometry.Railing(p, rl, out var turn, out var at);
-            // shortcut: a railing in pieces (round a U turn's inner side) stays on its stairs, until detached railings keep their breaks
-            if (spec.path.Exists(n => n.breakAfter)) return "This railing is in pieces round the turn, so it stays on its stairs.";
             var st = BuildingPlanOps.Stairs(p, rl.stairs);
             float foot = PlanGeometry.StairsOrigin(p, st).y;
+            // its pieces: broken after a corner marked so
+            var pieces = new List<(List<Vector2> points, List<float> heights)>();
             var points = new List<Vector2>();
             var heights = new List<float>();
-            foreach (var n in spec.path) { var w = at + turn * n.p; points.Add(new Vector2(w.x, w.z)); heights.Add(w.y - foot); }
+            foreach (var n in spec.path)
+            {
+                var w = at + turn * n.p; points.Add(new Vector2(w.x, w.z)); heights.Add(w.y - foot);
+                if (!n.breakAfter) continue;
+                pieces.Add((points, heights));
+                points = new List<Vector2>(); heights = new List<float>();
+            }
+            pieces.Add((points, heights));
+            pieces.RemoveAll(x => x.points.Count < 2);
+            if (pieces.Count == 0) return "That railing has nothing to keep.";
             float going = spec.going, baseOffset = st.baseOffset;
+            var ids = made;
             bool ok = PlanEdits.Edit(d, "Detach Railing", q =>
             {
                 var r = q.railings.Find(x => x.id == railing);
                 if (r == null) return false;
-                r.stairs = PartId.None; r.closed = false; r.baseOffset = baseOffset;
-                r.points = points; r.heights = heights; r.going = going;
+                int at0 = q.railings.IndexOf(r);
+                for (int k = 0; k < pieces.Count; k++)
+                {
+                    var c = k == 0 ? r : JsonUtility.FromJson<PlanRailing>(JsonUtility.ToJson(r));
+                    if (k > 0) { c.id = PartId.New(); q.railings.Insert(at0 + k, c); }
+                    c.stairs = PartId.None; c.closed = false; c.baseOffset = baseOffset;
+                    c.points = pieces[k].points; c.heights = pieces[k].heights; c.going = going;
+                    ids.Add(c.id);
+                }
                 return true;
             });
             PlanMeshes.Build(d);

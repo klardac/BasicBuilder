@@ -297,6 +297,43 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ARailingInPiecesRoundAUTurn_IsDetachedAsARailingAPiece_WhereEachWas_OneUndoStep()
+        {
+            var d = House(made, 700f, 8f, 7f, 2);
+            var id = Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f, StairPreset.UShape);
+            DirectEdit.StairsRailings(d, id, new[] { RailingSide.Left, RailingSide.Right });
+            var broken = d.Plan.railings.Where(r => r.stairs == id).FirstOrDefault(r => PlanGeometry.Railing(d.Plan, r, out _, out _).path.Exists(n => n.breakAfter));
+            Assert.IsNotNull(broken, "the inner side is in pieces");
+            var spec = PlanGeometry.Railing(d.Plan, broken, out var turn, out var at);
+            var pieces = new List<List<Vector3>> { new List<Vector3>() };
+            foreach (var n in spec.path) { pieces[pieces.Count - 1].Add(at + turn * n.p); if (n.breakAfter) pieces.Add(new List<Vector3>()); }
+            pieces.RemoveAll(x => x.Count < 2);
+            Assert.GreaterOrEqual(pieces.Count, 2);
+            int count = d.Plan.railings.Count;
+            var settings = (broken.height, broken.infill, broken.postSize);
+            Undo.IncrementCurrentGroup();
+            Assert.IsNull(DirectEdit.DetachRailing(d, broken.id, out var ids));
+            Assert.AreEqual(pieces.Count, ids.Count);
+            Assert.AreEqual(broken.id, ids[0], "the first keeps its id");
+            Assert.AreEqual(count + pieces.Count - 1, d.Plan.railings.Count);
+            for (int k = 0; k < ids.Count; k++)
+            {
+                var r = d.Plan.railings.Find(x => x.id == ids[k]);
+                Assert.IsTrue(r.stairs.IsNone);
+                Assert.AreEqual(settings, (r.height, r.infill, r.postSize), "its settings");
+                var off = Path(d.Plan, r);
+                Assert.AreEqual(pieces[k].Count, off.Count, $"piece {k}");
+                for (int i = 0; i < off.Count; i++) Assert.LessOrEqual(Vector3.Distance(pieces[k][i], off[i]), 1e-4f, $"piece {k} corner {i}");
+            }
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+            Undo.IncrementCurrentGroup();
+            Undo.PerformUndo();
+            PlanMeshes.Build(d);
+            Assert.AreEqual(count, d.Plan.railings.Count, "one Undo step");
+            Assert.AreEqual(id, d.Plan.railings.Find(x => x.id == broken.id).stairs);
+        }
+
+        [Test]
         public void NoColliderWhereNothingIsDrawn()
         {
             var d = House(made, 560f, 11f, 9f, 3);
