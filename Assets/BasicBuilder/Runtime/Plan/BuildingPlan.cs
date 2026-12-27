@@ -507,6 +507,8 @@ namespace BasicBuilder
         public LeafDesign leafDesign;
         public DoorLeaves leaves;
         public bool handle, shutters, flowerBox;
+        /// <summary>A window's sash turned open (°, 0..120; 2.43's): two wings with two or more panes across, else one; rectangular windows only. Out to the face it faces when <see cref="swingsOut"/>.</summary>
+        [Range(0f, 120f)] public float sashAngle;
         public Material frameMaterial, glassMaterial, leafMaterial, handleMaterial, shutterMaterial;
         /// <summary>
         /// A door's leaves (M4.5): Static, part of the building's mesh (no object; <see cref="blockPassage"/>: a collider

@@ -139,6 +139,7 @@ namespace BasicBuilder.EditorTools
             style = m.style, frameWidth = m.frameWidth, frameDepth = m.frameDepth, offset = m.depthOffset, barWidth = m.barWidth,
             glassThickness = m.glassThickness, leafThickness = m.leafThickness, threshold = m.threshold, columns = m.columns, rows = m.rows,
             leafPanels = m.leafPanels, leafDesign = m.leafDesign, leaves = m.leaves, handle = m.handle, shutters = m.shutters, flowerBox = m.flowerBox,
+            sashAngle = m.sashAngle, swingsOut = m.style == OpeningModelStyle.Window ? m.swingsToFront : false,
             frameMaterial = m.frameMaterial, glassMaterial = m.glassMaterial, leafMaterial = m.leafMaterial, handleMaterial = m.handleMaterial, shutterMaterial = m.shutterMaterial,
         };
 

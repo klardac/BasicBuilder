@@ -60,6 +60,8 @@ namespace BasicBuilder.EditorTools
                 handle = m.handle,
                 shutters = m.shutters,
                 flowerBox = m.flowerBox,
+                sash = m.style == OpeningModelStyle.Window ? Mathf.Clamp(m.sashAngle, 0f, 120f) : 0f,
+                sashOut = m.swingsOut,
                 face = t * 0.5f,
                 beside = trimOut ? o.trimWidth : 0f,
                 below = o.sill ? o.sillThickness : trimOut ? o.trimWidth : 0f,
@@ -84,7 +86,8 @@ namespace BasicBuilder.EditorTools
             F(at.x); F(at.y); F(at.z); F(turn.x); F(turn.y); F(turn.z); F(turn.w);
             F(s.x0); F(s.x1); F(s.y0); F(s.y1); F(s.rise); F(s.frameWidth); F(s.frameDepth); F(s.z); F(s.barWidth); F(s.glass); F(s.leaf); F(s.threshold);
             sb.Append(s.separateLeaves ? 'L' : '-').Append(s.columns).Append(',').Append(s.rows).Append(',').Append((int)s.leaves).Append((int)s.design).Append(s.panels).Append(s.handle ? 'h' : '-')
-              .Append(s.shutters ? 's' : '-').Append(s.flowerBox ? 'f' : '-');
+              .Append(s.shutters ? 's' : '-').Append(s.flowerBox ? 'f' : '-').Append(s.sashOut ? 'o' : 'i');
+            F(s.sash);
             F(s.face); F(s.beside); F(s.below);
             Materials(sb, mats);
             sb.Append(BuilderSystem.GeometryVersionId).Append(Version);

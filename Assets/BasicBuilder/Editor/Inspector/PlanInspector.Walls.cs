@@ -189,6 +189,13 @@ namespace BasicBuilder.EditorTools
                         if (door && m.style != OpeningModelStyle.Door) DoorBehaviour(d, f, o, i);
                         if (window && o.shape != OpeningShape.Circle) f.Toggle("Shutters", m.shutters, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.shutters = v));
                         if (window) f.Toggle("Flower Box", m.flowerBox, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.flowerBox = v));
+                        if (window && m.style == OpeningModelStyle.Window)
+                        {
+                            using (new EditorGUI.DisabledScope(o.shape != OpeningShape.Rectangle))
+                                f.Angle("Open Sash", m.sashAngle, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.sashAngle = v), 0f, 120f,
+                                    "Turns the window's sash open: two wings with two or more panes across, else one. Rectangular windows only.");
+                            if (m.sashAngle > 0f) f.Toggle("Sash Opens Out", m.swingsOut, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.swingsOut = v), "Out to the side the window faces, else in.");
+                        }
                         f.Length("Frame Width", m.frameWidth, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.frameWidth = v), 0.01f, 0.3f, "Seen from the front.");
                     }
                 else if (door && o.fill == OpeningFill.None) EditorGUILayout.LabelField("A passage: nothing fills the hole.", EditorStyles.miniLabel);
