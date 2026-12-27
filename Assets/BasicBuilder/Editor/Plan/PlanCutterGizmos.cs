@@ -6,29 +6,34 @@ namespace BasicBuilder.EditorTools
     /// <summary>
     /// M7.3: a 3.0 building's cutters in the Scene view (they are not objects): drawn as wires while the building or one of
     /// its parts is selected, a click on a cutter's dot selects it, a selected cutter is moved with a position handle and
-    /// turned with a rotation handle (one Undo step per drag).
+    /// turned with a rotation handle. M7.3b: selected, the others' cut of what it cuts is made on a worker thread; dragged, it
+    /// is previewed (the plan unchanged) and committed on letting go (one Undo step); Esc ends the drag as it was (no Undo).
     /// </summary>
     [InitializeOnLoad]
     internal static class PlanCutterGizmos
     {
         static readonly Color Wire = new Color(1f, 0.45f, 0.15f, 0.9f);
         static readonly Color Chosen = new Color(1f, 0.85f, 0.2f, 1f);
-        static int dragGroup = -1;
+        static PlanCutter dragged; // a copy of the cutter while it is dragged
+        static BuildingData draggedOn;
 
         static PlanCutterGizmos() => SceneView.duringSceneGui += OnScene;
 
         static void OnScene(SceneView view)
         {
-            if (!(BuilderContext.ActiveBuilding is BuildingData d) || d == null || !d.Usable) return;
+            if (!(BuilderContext.ActiveBuilding is BuildingData d) || d == null || !d.Usable) { Drop(); return; }
             var p = d.Plan;
-            if (p.cutters == null || p.cutters.Count == 0) return;
+            if (p.cutters == null || p.cutters.Count == 0) { Drop(); return; }
             DirectEdit.SelectedPart(out var sd, out var selected);
             if (sd != d) selected = PartId.None;
+            if (dragged != null && (draggedOn != d || dragged.id != selected)) Drop();
+            PlanMeshes.Prepare(d, BuildingPlanOps.Cutter(p, selected) != null ? selected : PartId.None);
             var e = Event.current;
             using (new Handles.DrawingScope(d.transform.localToWorldMatrix))
             {
-                foreach (var c in p.cutters)
+                foreach (var c0 in p.cutters)
                 {
+                    var c = dragged != null && dragged.id == c0.id ? dragged : c0;
                     bool chosen = c.id == selected;
                     Handles.color = chosen ? Chosen : Wire;
                     Draw(p, c);
@@ -38,28 +43,55 @@ namespace BasicBuilder.EditorTools
                 }
                 var sel = BuildingPlanOps.Cutter(p, selected);
                 if (sel == null) return;
-                var at = PlanCutters.Centre(p, sel);
-                var turn = Quaternion.Euler(0f, sel.rotation, 0f);
+                if (dragged != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape)
+                {
+                    // as it was: the plan never changed
+                    Drop();
+                    GUIUtility.hotControl = 0;
+                    e.Use();
+                    return;
+                }
+                var shown = dragged ?? sel;
+                var at = PlanCutters.Centre(p, shown);
+                var turn = Quaternion.Euler(0f, shown.rotation, 0f);
                 EditorGUI.BeginChangeCheck();
                 var to = Handles.PositionHandle(at, Tools.pivotRotation == PivotRotation.Local ? turn : Quaternion.identity);
                 var turned = Handles.Disc(turn, at, Vector3.up, HandleUtility.GetHandleSize(d.transform.TransformPoint(at)) * 0.9f, false, 0f);
                 if (EditorGUI.EndChangeCheck())
                 {
-                    // the drag's edits one Undo step
-                    if (dragGroup < 0 || GUIUtility.hotControl == 0) { Undo.IncrementCurrentGroup(); dragGroup = Undo.GetCurrentGroup(); }
-                    var id = sel.id;
-                    var move = to - at;
-                    float yaw = turned.eulerAngles.y;
-                    PlanFields.Commit(d, "Move Cutter", q =>
-                    {
-                        var x = BuildingPlanOps.Cutter(q, id);
-                        x.position += move;
-                        x.rotation = Mathf.DeltaAngle(0f, yaw);
-                    });
-                    Undo.CollapseUndoOperations(dragGroup);
+                    if (dragged == null) { dragged = JsonUtility.FromJson<PlanCutter>(JsonUtility.ToJson(sel)); draggedOn = d; }
+                    dragged.position += to - at;
+                    dragged.rotation = Mathf.DeltaAngle(0f, turned.eulerAngles.y);
+                    PlanMeshes.PreviewCutter(d, dragged);
                 }
-                if (e.type == EventType.MouseUp) dragGroup = -1;
+                else if (dragged != null && GUIUtility.hotControl == 0) Commit(d); // let go
             }
+        }
+
+        // the drag's cutter into the plan: one Undo step; the preview ended
+        static void Commit(BuildingData d)
+        {
+            var c = dragged;
+            dragged = null;
+            draggedOn = null;
+            Undo.IncrementCurrentGroup();
+            PlanFields.Commit(d, "Move Cutter", q =>
+            {
+                var x = BuildingPlanOps.Cutter(q, c.id);
+                if (x == null) return;
+                x.position = c.position;
+                x.rotation = c.rotation;
+            });
+            PlanMeshes.EndPreview(d);
+        }
+
+        static void Drop()
+        {
+            if (dragged == null) return;
+            var d = draggedOn;
+            dragged = null;
+            draggedOn = null;
+            if (d != null) PlanMeshes.EndPreview(d);
         }
 
         static void Draw(BuildingPlan p, PlanCutter c)

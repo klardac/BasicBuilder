@@ -132,35 +132,149 @@ namespace BasicBuilder.EditorTools
             foreach (var c in cutters)
             {
                 var m = Centre(p, c);
-                sb.Append((int)c.shape).Append(',').Append(c.sides).Append(',');
+                sb.Append(p.cutters.IndexOf(c)).Append(':').Append((int)c.shape).Append(',').Append(c.sides).Append(',');
                 F(m.x); F(m.y); F(m.z); F(c.rotation); F(c.size.x); F(c.size.y); F(c.size.z);
                 sb.Append(c.material != null ? c.material.GetInstanceID() : 0).Append(';');
             }
             return sb.ToString();
         }
 
+        /// <summary>The submesh past a part's own of a cutter's cut faces: its place among the building's cutters (the same whatever else cuts the part).</summary>
+        public static int Slot(BuildingPlan p, PlanCutter c) => p.cutters.IndexOf(c);
+
+        /// <summary>A cut ready to run anywhere (its part read on the main thread).</summary>
+        internal sealed class Job
+        {
+            public MeshBuilder part;
+            public SourceMesh source;
+            public List<List<VolumeTri>> volumes;
+            public int[] jamb;
+            public int submeshes, first;
+            public List<Owner> owners;
+            public string why;
+        }
+
+        /// <summary>A cutter's solid, for whose the cut faces on it are.</summary>
+        internal sealed class Owner
+        {
+            public int slot;
+            public Bounds box;
+            public List<(Vector3 a, Vector3 b, Vector3 c)> tris;
+        }
+
+        // the cutters' solids by their place (the first one's faces win where two lie on one another)
+        static List<Owner> Owners(BuildingPlan p, List<PlanCutter> cutters)
+        {
+            var r = new List<Owner>(cutters.Count);
+            foreach (var c in cutters)
+            {
+                var b = Bounds(p, c);
+                b.Expand(2e-3f);
+                r.Add(new Owner { slot = Slot(p, c), box = b, tris = Solid(p, c) });
+            }
+            r.Sort((x, y) => x.slot.CompareTo(y.slot));
+            return r;
+        }
+
+        // the convex polygon's part on the inner side of the plane through u with normal m (Sutherland-Hodgman)
+        static List<Vector3> Keep(List<Vector3> poly, Vector3 u, Vector3 m, bool inside)
+        {
+            var r = new List<Vector3>(poly.Count + 2);
+            for (int i = 0; i < poly.Count; i++)
+            {
+                var a = poly[i]; var b = poly[(i + 1) % poly.Count];
+                float da = Vector3.Dot(a - u, m), db = Vector3.Dot(b - u, m);
+                if (!inside) { da = -da; db = -db; }
+                if (da >= 0f) r.Add(a);
+                if (da >= 0f != db >= 0f) r.Add(a + (b - a) * (da / (da - db)));
+            }
+            return r;
+        }
+
+        static float Area(List<Vector3> poly)
+        {
+            var n = Vector3.zero;
+            for (int k = 2; k < poly.Count; k++) n += Vector3.Cross(poly[k - 1] - poly[0], poly[k] - poly[0]);
+            return n.magnitude * 0.5f;
+        }
+
         /// <summary>
-        /// The part's geometry with the cutters taken out (null: it failed, <paramref name="why"/> says why; the geometry
-        /// itself when no cutter touches it). Cut faces go in submesh <paramref name="firstReveal"/> + the cutter's place.
+        /// Each cut face (slots from <paramref name="first"/>) given, where it lies on the solid of a cutter before its own
+        /// (by place), to the first such: split along that solid's faces. A whole cut (cutters in their order: the first one's
+        /// faces stay where two meet on one plane) is left as it is; a cutter cut on the others' cut is made the same.
         /// </summary>
-        public static MeshBuilder Cut(MeshBuilder part, BuildingPlan p, List<PlanCutter> cutters, int firstReveal, out string why)
+        static void Settle(MeshBuilder mb, int first, List<Owner> owners)
+        {
+            if (owners == null || owners.Count < 2) return;
+            mb.Split(first, (s, a, b, c) =>
+            {
+                var n = Vector3.Cross(b - a, c - a);
+                if (n.sqrMagnitude < 1e-20f) return null;
+                n.Normalize();
+                var box = new Bounds(a, Vector3.zero); box.Encapsulate(b); box.Encapsulate(c);
+                List<List<Vector3>> left = null; // the parts of it no earlier cutter's face is on
+                List<(List<Vector3>, int)> given = null;
+                foreach (var o in owners)
+                {
+                    if (first + o.slot >= s) break; // only the cutters before its own
+                    if (!o.box.Intersects(box)) continue;
+                    foreach (var (fa, fb, fc) in o.tris)
+                    {
+                        var fn = Vector3.Cross(fb - fa, fc - fa);
+                        if (fn.sqrMagnitude < 1e-20f) continue;
+                        fn.Normalize();
+                        if (Mathf.Abs(Vector3.Dot(fn, n)) < 0.9999f || Mathf.Abs(Vector3.Dot(a - fa, fn)) > 1e-4f) continue;
+                        left ??= new List<List<Vector3>> { new List<Vector3> { a, b, c } };
+                        var next = new List<List<Vector3>>();
+                        foreach (var piece in left)
+                        {
+                            var rest = piece;
+                            var corners = new[] { fa, fb, fc };
+                            for (int e = 0; e < 3 && rest.Count >= 3; e++)
+                            {
+                                var u = corners[e]; var v = corners[(e + 1) % 3]; var w = corners[(e + 2) % 3];
+                                var m = Vector3.Cross(fn, v - u);
+                                if (Vector3.Dot(w - u, m) < 0f) m = -m; // towards the face's inside
+                                var outside = Keep(rest, u, m, false);
+                                if (outside.Count >= 3 && Area(outside) > 1e-10f) next.Add(outside);
+                                rest = Keep(rest, u, m, true);
+                            }
+                            if (rest.Count >= 3 && Area(rest) > 1e-10f) (given ??= new List<(List<Vector3>, int)>()).Add((rest, first + o.slot));
+                        }
+                        left = next;
+                    }
+                }
+                if (given == null) return null;
+                var r = new List<(List<Vector3>, int)>(given);
+                foreach (var piece in left) r.Add((piece, s));
+                return r;
+            });
+        }
+
+        /// <summary>Set by tests: every cut fails.</summary>
+        internal static bool FailAll;
+
+        /// <summary>The part read and the cutters' solids made (main thread); null and <paramref name="why"/> when that failed.</summary>
+        public static Job Begin(MeshBuilder part, BuildingPlan p, List<PlanCutter> cutters, int firstReveal, out string why, List<PlanCutter> all = null)
         {
             why = null;
-            Made++;
             Mesh mesh = null;
             try
             {
                 mesh = part.ToMesh(null, null, false);
-                var source = SourceMesh.Read(mesh);
-                var volumes = new List<List<VolumeTri>>(cutters.Count);
-                var jamb = new int[cutters.Count];
-                for (int i = 0; i < cutters.Count; i++) { volumes.Add(BooleanOps.Volume(Solid(p, cutters[i]))); jamb[i] = firstReveal + i; }
-                var cut = CutEngine.Cut(source, volumes, jamb);
-                if (cut.AffectedCount == 0) return part;
-                BooleanOps.Requad(cut, source, out _);
-                var r = MeshBuilder.From(cut);
-                r.EnsureSubmeshes(firstReveal + cutters.Count);
-                return r;
+                var j = new Job { part = part, source = SourceMesh.Read(mesh), volumes = new List<List<VolumeTri>>(cutters.Count), jamb = new int[cutters.Count] };
+                int top = 0;
+                for (int i = 0; i < cutters.Count; i++)
+                {
+                    j.volumes.Add(BooleanOps.Volume(Solid(p, cutters[i])));
+                    j.jamb[i] = firstReveal + Slot(p, cutters[i]);
+                    top = Mathf.Max(top, j.jamb[i] + 1);
+                }
+                j.first = firstReveal;
+                j.owners = Owners(p, all ?? cutters);
+                foreach (var o in j.owners) top = Mathf.Max(top, firstReveal + o.slot + 1);
+                j.submeshes = top;
+                return j;
             }
             catch (System.Exception e)
             {
@@ -171,6 +285,45 @@ namespace BasicBuilder.EditorTools
             {
                 if (mesh != null) Object.DestroyImmediate(mesh);
             }
+        }
+
+        /// <summary>The cut itself: no Unity object touched, so it may run on a worker thread. Null: it failed (<see cref="Job.why"/>).</summary>
+        public static MeshBuilder Run(Job j)
+        {
+            try
+            {
+                if (FailAll) throw new System.InvalidOperationException("failed on purpose (a test)");
+                CutResult cut;
+                using (PlanTiming.Time("cut: engine")) cut = CutEngine.Cut(j.source, j.volumes, j.jamb);
+                if (cut.AffectedCount == 0) return j.part;
+                using (PlanTiming.Time("cut: requad")) BooleanOps.Requad(cut, j.source, out _, false);
+                var r = MeshBuilder.From(cut);
+                r.EnsureSubmeshes(j.submeshes);
+                using (PlanTiming.Time("cut: settle")) Settle(r, j.first, j.owners);
+                return r;
+            }
+            catch (System.Exception e)
+            {
+                j.why = e.Message;
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// The part's geometry with the cutters taken out (null: it failed, <paramref name="why"/> says why; the geometry
+        /// itself when no cutter touches it). Cut faces go in submesh <paramref name="firstReveal"/> + <see cref="Slot"/>.
+        /// </summary>
+        /// <param name="all">The cutters the part is cut by in all (when <paramref name="cutters"/> are cut on the others' cut): whose its faces are.</param>
+        public static MeshBuilder Cut(MeshBuilder part, BuildingPlan p, List<PlanCutter> cutters, int firstReveal, out string why, List<PlanCutter> all = null)
+        {
+            Made++;
+            Job j;
+            using (PlanTiming.Time("cut: read")) j = Begin(part, p, cutters, firstReveal, out why, all);
+            if (j == null) return null;
+            MeshBuilder r;
+            using (PlanTiming.Time("cut: run")) r = Run(j);
+            why = j.why;
+            return r;
         }
     }
 }

@@ -96,6 +96,44 @@ namespace BasicBuilder.EditorTools
             return triangles[submesh];
         }
 
+        /// <summary>
+        /// Each triangle of the submeshes from <paramref name="from"/> on that <paramref name="split"/> splits (null: kept as it
+        /// is) made of the pieces it gives: convex polygons on the triangle, each in its submesh, wound as the triangle; their
+        /// corners take the triangle's normal and UV where they are.
+        /// </summary>
+        internal void Split(int from, Func<int, Vector3, Vector3, Vector3, List<(List<Vector3> poly, int sub)>> split)
+        {
+            var was = new List<List<int>>(triangles.Count);
+            for (int s = 0; s < triangles.Count; s++) { was.Add(new List<int>(triangles[s])); if (s >= from) triangles[s].Clear(); }
+            for (int s = from; s < was.Count; s++)
+                for (int i = 0; i + 2 < was[s].Count; i += 3)
+                {
+                    int a = was[s][i], b = was[s][i + 1], c = was[s][i + 2];
+                    var pieces = split(s, positions[a], positions[b], positions[c]);
+                    if (pieces == null) { var dst = Sub(s); dst.Add(a); dst.Add(b); dst.Add(c); continue; }
+                    Vector3 pa = positions[a], pb = positions[b], pc = positions[c];
+                    Vector3 e0 = pb - pa, e1 = pc - pa;
+                    float d00 = Vector3.Dot(e0, e0), d01 = Vector3.Dot(e0, e1), d11 = Vector3.Dot(e1, e1), den = d00 * d11 - d01 * d01;
+                    int At(Vector3 p)
+                    {
+                        var e2 = p - pa;
+                        float d20 = Vector3.Dot(e2, e0), d21 = Vector3.Dot(e2, e1);
+                        float v = Mathf.Abs(den) < 1e-20f ? 0f : (d11 * d20 - d01 * d21) / den, w = Mathf.Abs(den) < 1e-20f ? 0f : (d00 * d21 - d01 * d20) / den, u = 1f - v - w;
+                        positions.Add(p);
+                        normals.Add((normals[a] * u + normals[b] * v + normals[c] * w).normalized);
+                        uvs.Add(uvs[a] * u + uvs[b] * v + uvs[c] * w);
+                        return positions.Count - 1;
+                    }
+                    foreach (var (poly, sub) in pieces)
+                    {
+                        if (poly.Count < 3) continue;
+                        int p0 = At(poly[0]), prev = At(poly[1]);
+                        var dst = Sub(sub);
+                        for (int k = 2; k < poly.Count; k++) { int next = At(poly[k]); dst.Add(p0); dst.Add(prev); dst.Add(next); prev = next; }
+                    }
+                }
+        }
+
         /// <summary>Makes sure the mesh has at least this many submeshes (empty ones are allowed).</summary>
         public void EnsureSubmeshes(int count) { if (count > 0) Sub(count - 1); }
 

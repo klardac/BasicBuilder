@@ -238,7 +238,10 @@ namespace BasicBuilder.EditorTools
         /// the mesh stays closed) and paired into quads. <paramref name="origin"/>: per result triangle, the index of
         /// the source triangle it lies in (-1 for the cut's new inner faces).
         /// </summary>
-        internal static void Requad(CutResult r, SourceMesh source, out int[] origin)
+        internal static void Requad(CutResult r, SourceMesh source, out int[] origin) => Requad(r, source, out origin, true);
+
+        /// <summary>As above; without <paramref name="origins"/> (3.0: not needed) <paramref name="origin"/> is null, which spares a search of every source triangle per triangle.</summary>
+        internal static void Requad(CutResult r, SourceMesh source, out int[] origin, bool origins)
         {
             var pos = r.positions;
             Vector3Int Key(Vector3 p) => Vector3Int.RoundToInt(p * 100000f);
@@ -324,12 +327,17 @@ namespace BasicBuilder.EditorTools
             kept.AddRange(extra);
             // per submesh, in order (a quad's two triangles stay next to each other)
             var ordered = new List<(int sub, int a, int b, int c)>(kept.Count);
+            var bySub = new List<(int sub, int a, int b, int c)>[subs.Length]; // one pass (a cut may have many submeshes: a slot a cutter)
+            foreach (var t in kept)
+                if (t.sub >= 0 && t.sub < subs.Length) (bySub[t.sub] ??= new List<(int, int, int, int)>()).Add(t);
             for (int s = 0; s < subs.Length; s++)
-                foreach (var t in kept)
-                    if (t.sub == s) { subs[s].Add(t.a); subs[s].Add(t.b); subs[s].Add(t.c); ordered.Add(t); }
+                if (bySub[s] != null)
+                    foreach (var t in bySub[s]) { subs[s].Add(t.a); subs[s].Add(t.b); subs[s].Add(t.c); ordered.Add(t); }
             r.submeshes = subs;
 
             // where every triangle came from (for the material slots), in the mesh's order
+            origin = null;
+            if (!origins) return;
             origin = new int[ordered.Count];
             for (int k = 0; k < ordered.Count; k++)
             {

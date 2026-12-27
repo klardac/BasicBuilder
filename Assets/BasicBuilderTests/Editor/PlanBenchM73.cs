@@ -99,9 +99,61 @@ namespace BasicBuilder.Tests
             var first = b.Plan.cutters[0].id;
             float x0 = 1f;
             int cuts = PlanCutters.Made;
-            // a new place every time (no cut found made already)
-            var move = Time(10, () => { x0 += 0.01f; float v = x0; PlanFields.Commit(b, "Move Cutter", q => BuildingPlanOps.Cutter(q, first).position.x = v); });
-            Row("100 cutters in one closed wall: one moved", move, $"cuts per move: {(PlanCutters.Made - cuts) / 10.0:0.0} (the wall with its 100 cutters)");
+            // a new place every time (no cut found made already), not selected: the whole wall cut again
+            var move = Time(5, () => { x0 += 0.01f; float v = x0; PlanFields.Commit(b, "Move Cutter", q => BuildingPlanOps.Cutter(q, first).position.x = v); });
+            Row("100 cutters in one closed wall: one moved, not selected (whole cut)", move, $"cuts per move: {(PlanCutters.Made - cuts) / 5.0:0.0}");
+
+            // M7.3b: selected (the others' cut made on a worker thread), dragged (a preview a frame), let go (its edit)
+            sw.Restart();
+            PlanMeshes.Prepare(b, first);
+            double main = sw.Elapsed.TotalMilliseconds;
+            PlanMeshes.WaitPrepared();
+            sw.Stop();
+            sb.Append($"\nSelected: {main:0.0} ms on the main thread, the others' cut ready after {sw.Elapsed.TotalMilliseconds:0.0} ms (worker thread).\n\n");
+            var dragged = JsonUtility.FromJson<PlanCutter>(JsonUtility.ToJson(BuildingPlanOps.Cutter(b.Plan, first)));
+            cuts = PlanCutters.Made;
+            PlanTiming.Ms.Clear(); PlanTiming.On = true;
+            Row("100 cutters in one closed wall: dragged (a frame)", Time(20, () => { dragged.position.x += 0.01f; PlanMeshes.PreviewCutter(b, dragged); }), $"cuts a frame: {(PlanCutters.Made - cuts) / 20.0:0.0}");
+            PlanTiming.On = false;
+            sb.Append("\nWhere a drag frame goes (20 frames, ms in all): ").Append(string.Join(", ", PlanTiming.Ms.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {kv.Value:0}"))).Append($"; the wall: {b.GetComponent<MeshFilter>().sharedMesh.vertexCount} vertices.\n\n");
+            // how long a frame's cut takes to show (made on the worker thread, then the preview shown again)
+            var late = new List<double>();
+            for (int k = 0; k < 10; k++)
+            {
+                PlanMeshes.WaitPrepared();
+                dragged.position.x += 0.01f;
+                var watch0 = Stopwatch.StartNew();
+                PlanMeshes.PreviewCutter(b, dragged);
+                PlanMeshes.WaitPrepared();
+                late.Add(watch0.Elapsed.TotalMilliseconds);
+            }
+            late.Sort();
+            Row("100 cutters in one closed wall: a frame's cut shown after", (late[5], late[9]), "worker thread, the frames meanwhile show the last cut");
+            cuts = PlanCutters.Made;
+            Row("100 cutters in one closed wall: let go (mouse up)", Time(10, () =>
+            {
+                dragged.position.x += 0.01f;
+                PlanMeshes.PreviewCutter(b, dragged);
+                var at = dragged.position;
+                // the edit and the preview ended, the last frame's cut maybe still in flight (then made here)
+                PlanFields.Commit(b, "Move Cutter", q => BuildingPlanOps.Cutter(q, first).position = at);
+                PlanMeshes.EndPreview(b);
+            }), $"cuts: {(PlanCutters.Made - cuts) / 10.0:0.0} a drag (its last frame's)");
+            var up = new List<double>();
+            for (int k = 0; k < 10; k++)
+            {
+                dragged.position.x += 0.01f;
+                PlanMeshes.PreviewCutter(b, dragged);
+                PlanMeshes.WaitPrepared();
+                var at = dragged.position;
+                var watch = Stopwatch.StartNew();
+                PlanFields.Commit(b, "Move Cutter", q => BuildingPlanOps.Cutter(q, first).position = at);
+                PlanMeshes.EndPreview(b);
+                up.Add(watch.Elapsed.TotalMilliseconds);
+            }
+            up.Sort();
+            Row("100 cutters in one closed wall: mouse up alone (the last frame's cut made)", (up[5], up[9]));
+            PlanMeshes.Prepare(b, PartId.None);
 
             // ---- 100 cutters over 10 walls of their own (10 each)
             var c = PlanStairsTests.House(made, 0f, 4f, 4f, 1);

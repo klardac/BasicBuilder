@@ -45,6 +45,12 @@ namespace BasicBuilder.EditorTools
             public MeshBuilder uncut;
             public MeshBuilder boxed;
             public Bounds box;
+            // M7.3b: the cutters that cut it as made last, the first slot of their faces, its own materials; its last good cut
+            public List<PlanCutter> cutList;
+            public int first;
+            public Material[] plain;
+            public MeshBuilder lastCut;
+            public Material[] lastMats;
         }
 
         sealed class Live
@@ -61,6 +67,9 @@ namespace BasicBuilder.EditorTools
             public readonly HashSet<PartId> pulled = new HashSet<PartId>();
             public List<CellUse> cells = new List<CellUse>();
             public BuildingPlan resolved;
+            // M7.3b: the cutter being edited (its cuts chained on the others') and the revision it was prepared for
+            public PartId active;
+            public int prepared = int.MinValue;
         }
 
         static readonly Dictionary<string, Shared> shared = new Dictionary<string, Shared>();
@@ -127,6 +136,7 @@ namespace BasicBuilder.EditorTools
 
         internal static void Update()
         {
+            Collect();
             List<BuildingData> gone = null;
             stale.Clear();
             bool fresh = false;
@@ -392,6 +402,8 @@ namespace BasicBuilder.EditorTools
         /// <summary>The drag is over: the building shares a mesh again (its own one is dropped).</summary>
         public static void EndPreview(BuildingData d)
         {
+            if (previewing.d == d) previewing = default;
+            foreach (var k in new List<(BuildingData, PartKind, int)>(lastShown.Keys)) if (k.Item1 == d) { lastShown.Remove(k); flying.Remove(k); }
             var l = Track(d);
             if (l.own != null) { Object.DestroyImmediate(l.own); l.own = null; }
             l.dragged.Clear();
@@ -846,38 +858,244 @@ namespace BasicBuilder.EditorTools
             return piece.box = b;
         }
 
+        static PartId IdOf(BuildingPlan p, Piece piece) => piece.kind switch
+        {
+            PartKind.Wall => p.walls[piece.index].id, PartKind.Floor => p.floors[piece.index].id, PartKind.Roof => p.roofs[piece.index].id,
+            PartKind.Column => p.columns[piece.index].id, _ => p.stairs[piece.index].id,
+        };
+
+        static string Key(Piece piece, int first, BuildingPlan p, List<PlanCutter> cutters) => piece.sig + "|" + first + PlanCutters.Signature(p, cutters);
+
+        // the part's materials, then a slot a cutter (by its place among the building's cutters: the faces it cuts)
+        static Material[] Mats(Material[] plain, int first, BuildingPlan p, List<PlanCutter> cutters)
+        {
+            int top = 0;
+            foreach (var c in cutters) top = Mathf.Max(top, PlanCutters.Slot(p, c) + 1);
+            var mats = new Material[first + top];
+            for (int s = 0; s < mats.Length; s++) mats[s] = s < first && s < plain.Length ? plain[s] : plain[0];
+            foreach (var c in cutters) if (c.material != null) mats[first + PlanCutters.Slot(p, c)] = c.material;
+            return mats;
+        }
+
+        // M7.3b: the cut of the cutter edited, on the others' cut (made when it was selected): its local cut only. Null: not ready.
+        static MeshBuilder Chain(BuildingPlan p, Live l, Piece piece, MeshBuilder plain, List<PlanCutter> cutters, int first)
+        {
+            if (l.active.IsNone) return null;
+            int k = cutters.FindIndex(c => c.id == l.active);
+            if (k < 0) return null;
+            var others = new List<PlanCutter>(cutters);
+            others.RemoveAt(k);
+            var on = others.Count == 0 ? plain : Find(Key(piece, first, p, others));
+            if (on == null) return null;
+            return PlanCutters.Cut(on, p, new List<PlanCutter> { cutters[k] }, first, out _, cutters);
+        }
+
         // the parts the cutters touch made with their cuts (only theirs: the other parts' keys stay as they were)
         static void Cuts(BuildingPlan p, Live l, StringBuilder sb)
         {
             foreach (var piece in l.order)
             {
                 if (piece.uncut != null) { piece.mb = piece.uncut; piece.uncut = null; } // as made this time, before its cut
+                piece.cutList = null;
+                piece.plain = piece.mats;
                 if (p.cutters == null || p.cutters.Count == 0 || !PlanCutters.Cuts(piece.kind)) continue;
                 var cutters = PlanCutters.For(p, piece.kind, piece.index, Box(piece));
-                if (cutters == null) continue;
-                var id = piece.kind switch
-                {
-                    PartKind.Wall => p.walls[piece.index].id, PartKind.Floor => p.floors[piece.index].id, PartKind.Roof => p.roofs[piece.index].id,
-                    PartKind.Column => p.columns[piece.index].id, _ => p.stairs[piece.index].id,
-                };
+                if (cutters == null) { piece.lastCut = null; continue; }
+                var id = IdOf(p, piece);
                 int first = Mathf.Max(piece.mb.SubmeshCount, piece.mats.Length);
-                string key = piece.sig + "|" + first + PlanCutters.Signature(p, cutters);
-                if (!cuts.TryGetValue(key, out var weak) || !weak.TryGetTarget(out var cut))
+                piece.first = first;
+                piece.cutList = cutters;
+                string key = Key(piece, first, p, cutters);
+                var cut = Find(key);
+                var mats = Mats(piece.mats, first, p, cutters);
+                if (cut == null)
                 {
-                    cut = PlanCutters.Cut(piece.mb, p, cutters, first, out string why);
-                    if (cut == null) { PlanCutters.Failed[id] = why; Debug.LogWarning($"Basic Builder 3: a cut of {piece.kind} {id} failed ({why}); it is left uncut."); continue; }
-                    cuts[key] = new System.WeakReference<MeshBuilder>(cut);
+                    cut = Chain(p, l, piece, piece.mb, cutters, first);
+                    string why = null;
+                    if (cut == null) cut = PlanCutters.Cut(piece.mb, p, cutters, first, out why);
+                    if (cut == null)
+                    {
+                        // the last good cut kept (the holes the user has stay), else the part uncut; mesh and colliders alike
+                        var last = piece.lastCut != null ? piece : l.parts.TryGetValue(id, out var old) && old.lastCut != null ? old : null;
+                        PlanCutters.Failed[id] = why;
+                        Debug.LogWarning($"Basic Builder 3: a cut of {piece.kind} {id} failed ({why}); {(last != null ? "its last cut is kept" : "it is left uncut")}.");
+                        if (last == null) continue;
+                        cut = last.lastCut;
+                        mats = last.lastMats;
+                        piece.lastCut = last.lastCut; piece.lastMats = last.lastMats;
+                        sb.Append("F").Append(key.Substring(piece.sig.Length)).Append('#');
+                        piece.uncut = piece.mb; piece.mb = cut; piece.mats = mats;
+                        continue;
+                    }
+                    Keep(key, cut);
                 }
                 PlanCutters.Failed.Remove(id);
                 sb.Append(key.Substring(piece.sig.Length)).Append('#');
-                if (cut == piece.mb) continue; // its box met a cutter, its geometry did not
-                var mats = new Material[first + cutters.Count];
-                for (int s = 0; s < first; s++) mats[s] = s < piece.mats.Length ? piece.mats[s] : piece.mats[0];
-                for (int k = 0; k < cutters.Count; k++) mats[first + k] = cutters[k].material != null ? cutters[k].material : piece.mats[0];
+                if (cut == piece.mb) { piece.lastCut = null; continue; } // its box met a cutter, its geometry did not
                 piece.uncut = piece.mb;
                 piece.mb = cut;
                 piece.mats = mats;
+                piece.lastCut = cut; piece.lastMats = mats;
             }
+        }
+
+        // ------------------------------------------------------------------ M7.3b: the cutter edited
+
+        // the cuts the cutter edited needs (the others' cut of the parts it cuts, and its cuts made while dragged): held while it is
+        static Dictionary<string, MeshBuilder> held = new Dictionary<string, MeshBuilder>();
+        static readonly Dictionary<string, System.Threading.Tasks.Task<MeshBuilder>> pending = new Dictionary<string, System.Threading.Tasks.Task<MeshBuilder>>();
+        static readonly HashSet<string> wanted = new HashSet<string>();
+        /// <summary>Cuts being made on worker threads (benches and tests).</summary>
+        internal static int Preparing => pending.Count;
+        // the cutter dragged (shown again when a cut it waits for is made), each part's cut in flight and last shown
+        static (BuildingData d, PlanCutter moved) previewing;
+        static readonly Dictionary<(BuildingData, PartKind, int), string> flying = new Dictionary<(BuildingData, PartKind, int), string>();
+        static readonly Dictionary<(BuildingData, PartKind, int), (MeshBuilder mb, Material[] mats)> lastShown = new Dictionary<(BuildingData, PartKind, int), (MeshBuilder, Material[])>();
+
+        static MeshBuilder Find(string key) =>
+            held.TryGetValue(key, out var h) ? h : cuts.TryGetValue(key, out var weak) && weak.TryGetTarget(out var c) ? c : null;
+
+        static void Keep(string key, MeshBuilder cut) => cuts[key] = new System.WeakReference<MeshBuilder>(cut);
+
+        /// <summary>
+        /// The cutter selected on the building (none: no more): the others' cut of every part it cuts made on a worker thread
+        /// (the editor stays usable), so moving it cuts it alone. Called again when the plan changed; cheap when it did not.
+        /// </summary>
+        internal static void Prepare(BuildingData d, PartId cutter)
+        {
+            if (!live.TryGetValue(d, out var l) || l.revision != d.Revision || l.own != null) return; // not made yet, or dragged
+            if (l.active == cutter && l.prepared == d.Revision) return;
+            l.active = cutter;
+            l.prepared = d.Revision;
+            var was = held;
+            held = new Dictionary<string, MeshBuilder>();
+            wanted.Clear();
+            var p = l.resolved;
+            var c = cutter.IsNone || p == null ? null : BuildingPlanOps.Cutter(p, cutter);
+            if (c == null) return;
+            foreach (var piece in l.order)
+            {
+                if (piece.cutList == null || !piece.cutList.Contains(c)) continue;
+                var others = new List<PlanCutter>(piece.cutList);
+                others.Remove(c);
+                var plain = piece.uncut ?? piece.mb;
+                string key = Key(piece, piece.first, p, others);
+                var on = others.Count == 0 ? plain : was.TryGetValue(key, out var h) ? h : Find(key);
+                if (on != null) { held[key] = on; continue; }
+                wanted.Add(key);
+                if (pending.ContainsKey(key)) continue;
+                var job = PlanCutters.Begin(plain, p, others, piece.first, out _);
+                if (job != null) pending[key] = System.Threading.Tasks.Task.Run(() => PlanCutters.Run(job));
+            }
+        }
+
+        // the worker threads' cuts taken in: kept only if still wanted (an older one never lands on a newer edit)
+        static void Collect()
+        {
+            if (pending.Count == 0) return;
+            List<string> done = null;
+            foreach (var kv in pending) if (kv.Value.IsCompleted) (done ??= new List<string>()).Add(kv.Key);
+            if (done == null) return;
+            bool landed = false;
+            foreach (var key in done)
+            {
+                var t = pending[key];
+                pending.Remove(key);
+                if (t.Status != System.Threading.Tasks.TaskStatus.RanToCompletion || t.Result == null || !wanted.Contains(key)) continue;
+                held[key] = t.Result;
+                Keep(key, t.Result);
+                landed = true;
+            }
+            // the dragged cutter's preview shown again with what came in (and the next cut sent for where it is now)
+            if (landed && previewing.d != null) PreviewCutter(previewing.d, previewing.moved);
+            SceneView.RepaintAll();
+        }
+
+        /// <summary>Waits for the cuts being made, and those they lead to (tests and benches).</summary>
+        internal static void WaitPrepared()
+        {
+            while (pending.Count > 0)
+            {
+                foreach (var t in new List<System.Threading.Tasks.Task<MeshBuilder>>(pending.Values)) t.Wait();
+                Collect();
+            }
+        }
+
+        /// <summary>
+        /// The building shown with a cutter where it is dragged (<paramref name="moved"/>: a copy of it, the plan unchanged), in
+        /// a mesh of its own: each part it leaves or meets is the others' cut with it cut again alone, on a worker thread (one
+        /// in flight a part; till it is made the part shows its last cut, and the cutter's wire where it goes). A part whose
+        /// others' cut is not made yet stays as it was. Ended with <see cref="EndPreview"/>.
+        /// </summary>
+        public static void PreviewCutter(BuildingData d, PlanCutter moved)
+        {
+            var l = Track(d);
+            var p = l.resolved;
+            if (p == null || l.revision != d.Revision) return;
+            int gi = p.cutters.FindIndex(c => c.id == moved.id);
+            if (gi < 0) return;
+            previewing = (d, moved);
+            var was = p.cutters[gi];
+            p.cutters[gi] = moved; // for this call only: its place, the others as they are
+            try
+            {
+                var order = new List<Piece>(l.order.Count);
+                foreach (var piece in l.order)
+                {
+                    bool had = piece.cutList != null && piece.cutList.Contains(was);
+                    var now = PlanCutters.Cuts(piece.kind) ? PlanCutters.For(p, piece.kind, piece.index, Box(piece)) : null;
+                    bool has = now != null && now.Contains(moved);
+                    if (!had && !has) { order.Add(piece); continue; }
+                    var plain = piece.uncut ?? piece.mb;
+                    int first = piece.cutList != null ? piece.first : Mathf.Max(plain.SubmeshCount, piece.mats.Length);
+                    var others = new List<PlanCutter>(now ?? new List<PlanCutter>());
+                    others.Remove(moved);
+                    var on = others.Count == 0 ? plain : had ? Find(Key(piece, first, p, others)) : piece.mb;
+                    if (on == null) { order.Add(piece); continue; } // not made yet: as it was
+                    MeshBuilder mb = on;
+                    var mats = others.Count == 0 ? piece.plain : Mats(piece.plain, first, p, others);
+                    var part = (d, piece.kind, piece.index);
+                    if (has)
+                    {
+                        string key = Key(piece, first, p, now);
+                        var cut = Find(key);
+                        if (cut == null)
+                        {
+                            if (!flying.TryGetValue(part, out var fk) || !pending.ContainsKey(fk))
+                            {
+                                PlanCutters.Made++;
+                                var job = PlanCutters.Begin(on, p, new List<PlanCutter> { moved }, first, out _, now);
+                                if (job != null) { pending[key] = System.Threading.Tasks.Task.Run(() => PlanCutters.Run(job)); wanted.Add(key); flying[part] = key; }
+                            }
+                            if (lastShown.TryGetValue(part, out var last)) order.Add(new Piece { kind = piece.kind, index = piece.index, sig = piece.sig, mb = last.mb, mats = last.mats });
+                            else order.Add(piece);
+                            continue;
+                        }
+                        held[key] = cut; // its letting go finds it made
+                        mb = cut;
+                        mats = Mats(piece.plain, first, p, now);
+                    }
+                    lastShown[part] = (mb, mats);
+                    order.Add(new Piece { kind = piece.kind, index = piece.index, sig = piece.sig, mb = mb, mats = mats });
+                }
+                if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
+                List<Material> shown;
+                using (PlanTiming.Time("preview: combine")) shown = Combine(order, l.own, dragging: true);
+                Release(l, keepOwn: true);
+                Show(d.GetComponent<MeshFilter>(), d.GetComponent<MeshRenderer>(), l.own, shown);
+            }
+            finally { p.cutters[gi] = was; }
+        }
+
+        /// <summary>A part as made last: its geometry, before its cut, its cut faces' first slot and its cutters (tests).</summary>
+        internal static bool CutOf(BuildingData d, PartKind kind, int index, out MeshBuilder mb, out MeshBuilder plain, out int first, out List<PlanCutter> cutters)
+        {
+            mb = plain = null; first = 0; cutters = null;
+            if (!live.TryGetValue(d, out var l)) return false;
+            var piece = l.order.Find(x => x.kind == kind && x.index == index);
+            if (piece == null) return false;
+            mb = piece.mb; plain = piece.uncut ?? piece.mb; first = piece.first; cutters = piece.cutList;
+            return true;
         }
 
         /// <summary>The building's parts cut by its cutters as made last (their kind, index in the resolved plan and geometry).</summary>
