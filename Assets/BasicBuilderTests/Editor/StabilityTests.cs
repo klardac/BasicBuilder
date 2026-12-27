@@ -360,8 +360,10 @@ namespace BasicBuilder.Tests
             {
                 if (o.kind != OpeningKind.Door || BuilderSystem.OpeningIssues.ContainsKey(o)) continue;
                 Vector3 p = o.transform.position, n = o.transform.forward;
-                bool c0 = Clear(p), c1 = Clear(p + n * 0.55f), c2 = Clear(p - n * 0.55f);
                 var ra = RoomAt(p + n * 0.55f); var rb = RoomAt(p - n * 0.55f);
+                // inside, where one stands beside the door must have a floor (not a stairwell)
+                bool Floor(Vector3 q, BuilderRoom r) => r == null || Physics.Raycast(q + Vector3.up * 0.3f, Vector3.down, 0.6f);
+                bool c0 = Clear(p), c1 = Clear(p + n * 0.55f) && Floor(p + n * 0.55f, ra), c2 = Clear(p - n * 0.55f) && Floor(p - n * 0.55f, rb);
                 Ways += $"\n  {o.name} at {p} n {n} w {o.width}: clear {c0}/{c1}/{c2} rooms {(ra ? ra.name : "out")} | {(rb ? rb.name : "out")}";
                 if (!c0) Ways += " hits " + string.Join(", ", Physics.OverlapCapsule(p + Vector3.up * 0.35f, p + Vector3.up * 1.70f, 0.3f).Select(Path));
                 if (!c0 || !c1 || !c2) continue;
@@ -428,6 +430,40 @@ namespace BasicBuilder.Tests
             foreach (var (w, d) in new[] { (8f, 7f), (11f, 9f), (14f, 10f) })
                 Assert.IsFalse(refused.Any(r => r.Contains($" {w}x{d} 2 storey")), $"{w}x{d} must be built: {string.Join("; ", refused)}");
             Assert.LessOrEqual(refused.Count, Sizes.Length / 4 * 3, string.Join("\n", refused));
+        }
+
+        [Test]
+        public void ThreeStoreyHouses_EveryRoomCanBeReached_OrTheHouseIsRefused()
+        {
+            LogAssert.ignoreFailingMessages = true; // a refused house logs why
+            var report = new System.Text.StringBuilder("# Stability: three storeys\n");
+            var refused = new List<string>();
+            float x = 3000f;
+            foreach (var themeName in new[] { "Brick", "Modern", "Rustic" })
+                foreach (var (w, d) in new[] { (8f, 7f), (9f, 8f), (10f, 9f), (11f, 9f), (12f, 10f), (14f, 10f), (16f, 12f) })
+                {
+                    string label = $"{themeName} {w}x{d}";
+                    var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/{themeName}.asset");
+                    var h = HouseOps.Create(new Vector3(x += 40f, 0f, 0f), w, d, 3, 0.2f, theme, HouseSide.MinusZ);
+                    if (h == null)
+                    {
+                        StringAssert.Contains("three-storey house cannot fit", HouseOps.LastProblem, label);
+                        refused.Add($"{label}: {HouseOps.LastProblem}");
+                        continue;
+                    }
+                    var b = h.GetComponent<Building>();
+                    Assert.AreEqual(3, b.GetLevels().Count, label);
+                    var stairs = b.GetComponentsInChildren<BuilderStairs>();
+                    Assert.AreEqual(2, stairs.Length, $"{label}: stairs up to each storey");
+                    Assert.IsEmpty(Unreachable(b), $"{label}: cannot be reached{Ways}");
+                    foreach (var st in stairs) AssertWalkable(st, $"{label} {st.transform.parent.parent.name}");
+                    report.AppendLine($"- {label}: built, stairs {string.Join(", ", stairs.Select(st => st.transform.parent.parent.name + "/" + st.transform.parent.name))}");
+                    Object.DestroyImmediate(h.gameObject);
+                }
+            foreach (var r in refused) report.AppendLine("- refused " + r);
+            System.IO.File.WriteAllText("Logs/stability_reach3.md", report.ToString());
+            foreach (var size in new[] { "14x10", "16x12" })
+                Assert.IsFalse(refused.Any(r => r.Contains(" " + size + ":")), $"{size} must be built: {string.Join("; ", refused)}");
         }
 
         [Test]
