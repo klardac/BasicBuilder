@@ -25,6 +25,14 @@ namespace BasicBuilder.EditorTools
             return Mathf.Max(0.1f, level.height - slabAbove);
         }
 
+        /// <summary>A wall's height as it is built: its level's clear height (less its base offset) with Height From Level, else its own.</summary>
+        public static float WallHeight(BuildingPlan p, PlanWall w)
+        {
+            if (!w.autoHeight) return Mathf.Max(0.05f, w.height);
+            int i = p.levels.FindIndex(l => l.id == w.level);
+            return i < 0 ? Mathf.Max(0.05f, w.height) : Mathf.Max(0.05f, ClearHeight(p, p.levels[i]) - w.baseOffset);
+        }
+
         static List<PlanPoint> Points(PlanWall w)
         {
             var r = new List<PlanPoint>(w.corners.Count);

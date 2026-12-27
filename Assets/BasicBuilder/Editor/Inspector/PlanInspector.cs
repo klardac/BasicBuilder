@@ -1,0 +1,176 @@
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// The 3.0 inspector's drawing: one code for both ways in (Unity's Inspector on a <see cref="BuildingData"/>, and the Basic
+    /// Builder Inspector window). It shows the selected part (picked in the Scene view: Unity's selection is left alone), or the
+    /// building when no part is selected; once the selection is gone it shows nothing of the old part. It never makes objects.
+    /// </summary>
+    internal static partial class PlanInspector
+    {
+        static readonly Color Teal = new Color(0.15f, 0.7f, 0.7f);
+        static GUIStyle title, system;
+
+        /// <summary>Draws the selection if it is a part of <paramref name="d"/> (any 3.0 building when null), else the building.</summary>
+        public static void Draw(BuildingData d)
+        {
+            PlanFields.HandleEscape();
+            var sel = BuilderSelection.Current;
+            if (sel.Backend == BackendKind.Plan && sel.Data != null && (d == null || sel.Data == d) && !sel.PartId.IsNone) d = sel.Data;
+            else sel = default;
+            if (d == null) { EditorGUILayout.HelpBox("No Plan 3.0 building or part is selected.", MessageType.None); return; }
+            if (!d.Usable)
+            {
+                Header(d, null);
+                EditorGUILayout.HelpBox("This building's plan is of another version or broken, so it is shown and left as it is.", MessageType.Warning);
+                return;
+            }
+            Header(d, sel);
+            EditorGUI.indentLevel = 0;
+            switch (sel.PartKind)
+            {
+                case PartKind.Wall: Wall(d, sel); break;
+                case PartKind.Opening: Opening(d, sel.PartId); break;
+                case PartKind.Room: Room(d, sel.PartId); break;
+                case PartKind.Floor: Floor(d, sel); break;
+                case PartKind.Roof: Roof(d, sel.PartId); break;
+                case PartKind.RoofPart: RoofPart(d, sel.PartId); break;
+                case PartKind.Stairs: Stairs(d, sel.PartId); break;
+                case PartKind.Railing: Railing(d, sel.PartId); break;
+                case PartKind.Level: Level(d, sel.PartId); break;
+                default: Building(d); break;
+            }
+            if (PlanFields.Refused != null) EditorGUILayout.HelpBox(PlanFields.Refused, MessageType.Warning);
+        }
+
+        // ------------------------------------------------------------------ header
+
+        static void Header(BuildingData d, BuilderSelection? sel)
+        {
+            title ??= new GUIStyle(EditorStyles.boldLabel) { fontSize = 13 };
+            system ??= new GUIStyle(EditorStyles.miniBoldLabel) { alignment = TextAnchor.MiddleRight };
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                GUILayout.Label("BASIC BUILDER", EditorStyles.miniBoldLabel);
+                var c = GUI.contentColor;
+                GUI.contentColor = Teal;
+                GUILayout.Label("PLAN 3.0 ALPHA", system);
+                GUI.contentColor = c;
+            }
+            string path = d.name;
+            if (sel is BuilderSelection s && !s.IsNone)
+            {
+                if (!s.LevelId.IsNone) path += " / " + LevelName(d.Plan, s.LevelId);
+                if (s.PartKind != PartKind.Level) path += " / " + KindName(s.PartKind);
+            }
+            EditorGUILayout.LabelField(path, EditorStyles.miniLabel);
+            var line = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
+            EditorGUI.DrawRect(line, new Color(0.5f, 0.5f, 0.5f, 0.5f));
+            EditorGUILayout.Space(2f);
+        }
+
+        internal static string LevelName(BuildingPlan p, PartId level)
+        {
+            int i = p.levels.FindIndex(l => l.id == level);
+            return i >= 0 ? "Level " + (i + 1) : "Level";
+        }
+
+        static string KindName(PartKind k) => k switch
+        {
+            PartKind.RoofPart => "Roof Part",
+            PartKind.Stairs => "Stairs",
+            _ => ObjectNames.NicifyVariableName(k.ToString()),
+        };
+
+        static void Title(string kind) => GUILayout.Label(kind.ToUpperInvariant(), title);
+
+        // ------------------------------------------------------------------ sections
+
+        /// <summary>A foldout section, open or shut as it was left (per section, for the session).</summary>
+        static bool Fold(string name, bool open = true)
+        {
+            string key = "BasicBuilder.PlanInspector." + name.Split('(')[0].Trim();
+            bool was = SessionState.GetBool(key, open);
+            bool now = EditorGUILayout.Foldout(was, name, true, EditorStyles.foldoutHeader);
+            if (now != was) SessionState.SetBool(key, now);
+            return now;
+        }
+
+        static void Buttons(params (string label, bool on, System.Action run)[] buttons)
+        {
+            EditorGUILayout.Space(4f);
+            var line = GUILayoutUtility.GetRect(1f, 1f, GUILayout.ExpandWidth(true));
+            EditorGUI.DrawRect(line, new Color(0.5f, 0.5f, 0.5f, 0.5f));
+            using (new EditorGUILayout.HorizontalScope())
+                foreach (var (label, on, run) in buttons)
+                    using (new EditorGUI.DisabledScope(!on))
+                        if (GUILayout.Button(label)) run();
+        }
+
+        /// <summary>Selects a part of the building (Basic Builder's selection: no Undo step, Unity's selection unchanged).</summary>
+        internal static void Select(BuildingData d, PartId id) => DirectEdit.SelectId(d, id);
+
+        /// <summary>The building itself: the part selection cleared, Unity's selection on the building's object.</summary>
+        internal static void SelectBuilding(BuildingData d)
+        {
+            DirectEdit.ClearSelection();
+            Selection.activeGameObject = d.gameObject;
+        }
+
+        // ------------------------------------------------------------------ the building and its levels
+
+        static void Building(BuildingData d)
+        {
+            var p = d.Plan;
+            Title("Building");
+            PlanFields.Info("Levels", p.levels.Count.ToString());
+            PlanFields.Info("Walls", p.walls.Count.ToString());
+            PlanFields.Info("Openings", p.openings.Count.ToString());
+            PlanFields.Info("Floors · Roofs", $"{p.floors.Count} · {p.roofs.Count}");
+            PlanFields.Info("Rooms · Stairs · Railings", $"{p.rooms.Count} · {p.stairs.Count} · {p.railings.Count}");
+            var f = new PlanFields(d, PartKind.None, -1, PartId.None);
+            if (Fold("Building"))
+            {
+                f.Enum("Colliders", f.plan.colliders, (q, v) => q.colliders = v, "Simple boxes, the exact meshes, or none.");
+                var theme = (BuildingTheme)EditorGUILayout.ObjectField(new GUIContent("Theme", "The materials the building's parts take where they have none of their own."), f.plan.theme, typeof(BuildingTheme), false);
+                if (theme != f.plan.theme) PlanFields.Commit(d, "Theme", q => q.theme = theme);
+            }
+            if (Fold($"Levels ({p.levels.Count})"))
+                foreach (var l in p.levels)
+                {
+                    var id = l.id;
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.LabelField(LevelName(p, id), $"{Units.Length(l.elevation)} up, {Units.Length(l.height)} high");
+                        if (GUILayout.Button("Select", GUILayout.Width(60f))) Select(d, id);
+                    }
+                }
+            EditorGUILayout.HelpBox("Click a wall, opening, floor, roof or stairs in the Scene view to edit it here.", MessageType.None);
+        }
+
+        static void Level(BuildingData d, PartId id)
+        {
+            int i = d.Plan.levels.FindIndex(l => l.id == id);
+            if (i < 0) return;
+            var f = new PlanFields(d, PartKind.Level, i, id);
+            var l = f.plan.levels[i];
+            Title("Level");
+            PlanFields.Info("Walls on it", f.plan.walls.Count(w => w.level == id).ToString());
+            if (Fold("Shape"))
+            {
+                f.Length("Elevation", l.elevation, (q, v) => Set(q, i, (ref PlanLevel x) => x.elevation = v), -10f, 30f, "Its floor's height above the building's base.");
+                f.Length("Height", l.height, (q, v) => Set(q, i, (ref PlanLevel x) => x.height = v), 0.5f, 8f, "Floor to floor.");
+                f.Length("Slab", l.slab, (q, v) => Set(q, i, (ref PlanLevel x) => x.slab = v), 0f, 1f, "The floor's thickness under this level (walls with Height From Level stop under the next one's).");
+            }
+            Buttons(("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        delegate void Mod<T>(ref T x);
+
+        static void Set(BuildingPlan q, int i, Mod<PlanLevel> m) { var l = q.levels[i]; m(ref l); q.levels[i] = l; }
+        static void Set(BuildingPlan q, int i, Mod<PlanOpening> m) { var o = q.openings[i]; m(ref o); q.openings[i] = o; }
+    }
+}
