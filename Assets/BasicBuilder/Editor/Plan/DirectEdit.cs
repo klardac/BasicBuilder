@@ -603,6 +603,11 @@ namespace BasicBuilder.EditorTools
                 {
                     var pid = t.part;
                     if (BuildingPlanOps.Stairs(p, pid) != null)
+                    {
+                        foreach (var (name, by) in new[] { ("Turn Left", -90f), ("Turn Right", 90f) })
+                            menu.AddItem(new GUIContent(name), false, () => { PlanEdits.Edit(d, name, q => { var st = BuildingPlanOps.Stairs(q, pid); if (st == null) return false; st.rotation = Mathf.Repeat(st.rotation + by + 180f, 360f) - 180f; return true; }); PlanMeshes.Build(d); });
+                    }
+                    if (BuildingPlanOps.Stairs(p, pid) != null)
                         foreach (var (name, sides) in new[] { ("Railing Left", new[] { RailingSide.Left }), ("Railing Right", new[] { RailingSide.Right }), ("Railing Both", new[] { RailingSide.Left, RailingSide.Right }) })
                             menu.AddItem(new GUIContent(name), false, () => StairsRailings(d, pid, sides));
                     if (p.railings.Find(r => r.id == pid) is PlanRailing rl && !rl.stairs.IsNone) menu.AddItem(new GUIContent("Detach from Stairs"), false, () => { if (DetachRailing(d, pid) is string why) BuilderToolRouter.Refuse(why); });

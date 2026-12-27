@@ -297,6 +297,96 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void NoColliderWhereNothingIsDrawn()
+        {
+            var d = House(made, 560f, 11f, 9f, 3);
+            Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f);
+            Stairs(d, 1, new Vector2(10.2f, 3.1f), 270f, StairPreset.Straight);
+            // railings are solid boxes over their gaps on purpose (nobody walks through them): left out here
+            Assert.IsTrue(PlanFields.Commit(d, "No railings", q => q.railings.Clear()));
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            // the building's drawn mesh as a collider of its own, apart from everything else
+            var probe = new GameObject("Drawn mesh probe");
+            made.Add(probe);
+            probe.transform.SetPositionAndRotation(d.transform.position, d.transform.rotation);
+            var drawn = probe.AddComponent<MeshCollider>();
+            drawn.sharedMesh = d.GetComponent<MeshFilter>().sharedMesh;
+            Physics.SyncTransforms();
+            int boxes = 0;
+            foreach (var box in d.GetComponentsInChildren<BoxCollider>(true))
+            {
+                var t = box.transform;
+                Vector3 c = box.center, e = box.size * 0.5f;
+                // its top face (inset 3 cm) over the drawn mesh: 5 points, each within its thickness below
+                foreach (var (u, v) in new[] { (0f, 0f), (1f, 1f), (-1f, 1f), (1f, -1f), (-1f, -1f) })
+                {
+                    var top = t.TransformPoint(c + new Vector3(u * Mathf.Max(0f, e.x - 0.03f), e.y, v * Mathf.Max(0f, e.z - 0.03f)));
+                    var ray = new Ray(top + Vector3.up * 0.01f, Vector3.down);
+                    Assert.IsTrue(drawn.Raycast(ray, out _, e.y * 2f + 0.02f), $"{box.name} at {top}: a collider where nothing is drawn");
+                }
+                boxes++;
+            }
+            Assert.Greater(boxes, 6);
+        }
+
+        [Test]
+        public void StairsDrag_AndLetGo_AreFastEnough()
+        {
+            var d = House(made, 600f, 14f, 10f, 3);
+            var id = Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f, StairPreset.LShape);
+            Stairs(d, 1, new Vector2(13.2f, 5f), 270f);
+            PlanMeshes.Build(d);
+            var target = new PlanTarget { kind = DragKind.Part, part = id, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1 };
+            var moves = new List<double>();
+            var ups = new List<double>();
+            var sw = new System.Diagnostics.Stopwatch();
+            for (int drag = 0; drag < 12; drag++)
+            {
+                var pd = new PlanDrag(d, target);
+                for (int k = 1; k <= 30; k++)
+                {
+                    sw.Restart();
+                    pd.Move(new Vector2(0.02f * k, 0.01f * k), false);
+                    pd.Show(); // as DirectEdit does each mouse move: the stairs, their railing and the floors they cut made again
+                    sw.Stop();
+                    if (drag > 0) moves.Add(sw.Elapsed.TotalMilliseconds);
+                }
+                sw.Restart();
+                pd.Commit();
+                sw.Stop();
+                if (drag > 0) ups.Add(sw.Elapsed.TotalMilliseconds);
+            }
+            double P95(List<double> l) { l.Sort(); return l[Mathf.Clamp(Mathf.CeilToInt(l.Count * 0.95f) - 1, 0, l.Count - 1)]; }
+            double move = P95(moves), up = P95(ups);
+            System.IO.File.WriteAllText("Logs/m4_stairs_drag.md", $"# M4 stairs drag (14x10, 3 storeys, batch)\nwarm drag P95 {move:0.000} ms over {moves.Count} moves\nMouseUp P95 {up:0.000} ms over {ups.Count} drags\n");
+            Assert.LessOrEqual(move, 5.0, "warm drag P95");
+            Assert.LessOrEqual(up, 16.7, "MouseUp P95");
+            Assert.Greater(BuildingPlanOps.Stairs(d.Plan, id).position.x, 0.8f, "it moved");
+        }
+
+        [Test]
+        public void TheInspector_DrawsStairsRailingsAndStairwells()
+        {
+            var d = House(made, 640f, 8f, 7f, 2);
+            var id = Stairs(d, 0, new Vector2(0.8f, 0.9f), 90f, StairPreset.UShape);
+            DirectEdit.StairsRailings(d, id, new[] { RailingSide.Left, RailingSide.Right });
+            var outer = d.Plan.railings.First(r => r.stairs == id && r.side == RailingSide.Right).id;
+            DirectEdit.DetachRailing(d, outer);
+            PlanMeshes.Build(d);
+            BasicBuilderInspector.Open();
+            var window = Resources.FindObjectsOfTypeAll<BasicBuilderInspector>().First();
+            var repaint = typeof(EditorWindow).GetMethod("RepaintImmediately", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+            Assume.That(repaint, Is.Not.Null);
+            var ids = new List<PartId> { id };
+            ids.AddRange(d.Plan.railings.Select(r => r.id));
+            ids.AddRange(d.Plan.floors.Select(f => f.id));
+            foreach (var part in ids) { DirectEdit.SelectId(d, part); repaint.Invoke(window, null); }
+            DirectEdit.ClearSelection();
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
         public void OldFloors_CutStairwells()
         {
             var f = JsonUtility.FromJson<PlanFloor>("{}");

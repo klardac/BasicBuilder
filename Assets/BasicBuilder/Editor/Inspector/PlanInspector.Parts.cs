@@ -35,6 +35,18 @@ namespace BasicBuilder.EditorTools
                 else f.Length("Thickness", fl.thickness, (q, v) => q.floors[i].thickness = v, 0.01f, 1f);
                 f.Length("Top Offset", fl.topOffset, (q, v) => q.floors[i].topOffset = v, -1f, 1f, "Raises its top from the level's floor.");
             }
+            if (Fold("Stairwells"))
+            {
+                int wells = PlanGeometry.Floor(f.plan, i).wells.Count;
+                f.Toggle("Cut Stairwells", fl.stairwells, (q, v) => q.floors[i].stairwells = v, "Stairs that come up through this floor cut their own hole, made from the stairs (it moves and goes with them).");
+                if (fl.stairwells)
+                    using (new EditorGUI.IndentLevelScope())
+                    {
+                        f.Length("Headroom", fl.headroom, (q, v) => q.floors[i].headroom = v, 1.5f, 3f, "Kept over every tread under the floor.");
+                        f.Length("Margin", fl.stairwellMargin, (q, v) => q.floors[i].stairwellMargin = v, 0f, 0.5f, "Beside the stairs, on every side but the one they arrive at.");
+                        PlanFields.Info("Stairwells", wells.ToString());
+                    }
+            }
             if (Fold("Surfaces"))
             {
                 f.Material("Top", fl.topMaterial, (q, v) => q.floors[i].topMaterial = v);
@@ -150,8 +162,22 @@ namespace BasicBuilder.EditorTools
             {
                 f.Length("Width", st.width, (q, v) => q.stairs[i].width = v, 0.3f, 4f);
                 f.Length("Going", st.going, (q, v) => q.stairs[i].going = v, 0.15f, 0.5f, "Each step's depth.");
-                f.Toggle("Rise From Level", st.autoRise, (q, v) => q.stairs[i].autoRise = v, "Climbs to the next level.");
-                if (st.autoRise) PlanFields.ReadOnly("Rise", "to the next level", "Follows the levels. Turn off Rise From Level to set it.");
+                f.Toggle("Rise From Level", st.autoRise, (q, v) => q.stairs[i].autoRise = v, "Climbs to the level they go up to.");
+                if (st.autoRise)
+                {
+                    // M4.4: the level they arrive at, by its id: any level above theirs
+                    var from = f.plan.levels.FirstOrDefault(l => l.id == st.level);
+                    var above = f.plan.levels.Where(l => l.elevation > from.elevation + 1e-4f).OrderBy(l => l.elevation).ToList();
+                    var target = PlanGeometry.StairsTarget(f.plan, st);
+                    if (above.Count > 0)
+                    {
+                        int at = Mathf.Max(0, above.FindIndex(l => l.id == target));
+                        var names = above.Select(l => $"Level {f.plan.levels.IndexOf(l) + 1} ({Units.Length(l.elevation)})").ToArray();
+                        int to = EditorGUILayout.Popup(new GUIContent("Up To", "The level they arrive at: their rise follows it when the levels move."), at, names);
+                        if (to != at) { var lid = above[to].id; PlanFields.Commit(d, "Up To", q => q.stairs[i].toLevel = lid); }
+                    }
+                    PlanFields.ReadOnly("Rise", Units.Length(PlanGeometry.StairsRise(f.plan, st)), above.Count > 0 ? "Follows the level they go up to. Turn off Rise From Level to set it." : "Up to this level's height (there is no level above).");
+                }
                 else f.Length("Rise", st.rise, (q, v) => q.stairs[i].rise = v, 0.1f, 8f);
                 f.Toggle("Steps From Riser", st.autoSteps, (q, v) => q.stairs[i].autoSteps = v, "As many steps as the target riser height gives.");
                 if (st.autoSteps) f.Length("Target Riser", st.targetRiser, (q, v) => q.stairs[i].targetRiser = v, 0.1f, 0.25f);
@@ -183,7 +209,10 @@ namespace BasicBuilder.EditorTools
             var r = f.plan.railings[i];
             Title("Railing");
             bool onStairs = !r.stairs.IsNone;
-            PlanFields.Info("Along", onStairs ? "its stairs" : $"{r.points.Count} points");
+            bool sloping = !onStairs && r.heights != null && r.heights.Count == r.points.Count && r.points.Count > 0;
+            PlanFields.Info("Along", onStairs ? "its stairs" : sloping ? $"{r.points.Count} points, sloping as the stairs it was taken off" : $"{r.points.Count} points");
+            if (onStairs && GUILayout.Button(new GUIContent("Detach from Stairs", "A railing of its own where it is: it keeps its slope and no longer follows the stairs.")))
+                if (DirectEdit.DetachRailing(d, id) is string why) PlanFields.Refused = why;
             if (Fold("Shape"))
             {
                 if (onStairs) f.Enum("Side", r.side, (q, v) => q.railings[i].side = v);
