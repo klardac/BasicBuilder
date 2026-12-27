@@ -295,7 +295,14 @@ namespace BasicBuilder.EditorTools
                 PartKind.RoofPart => p => BuildingPlanOps.RemoveRoofPart(p, id),
                 PartKind.Stairs => p => BuildingPlanOps.RemoveStairs(p, id),
                 PartKind.Railing => p => BuildingPlanOps.RemoveRailing(p, id),
-                PartKind.Room => p => BuildingPlanOps.RemoveRoom(p, id),
+                PartKind.Room => p =>
+                {
+                    // its floor and roof go with it, as in 2.x; its walls stay (another room may use them)
+                    var followers = new List<PartId>();
+                    BuildingPlanOps.Followers(p, id, followers);
+                    foreach (var f in followers) { BuildingPlanOps.RemoveFloor(p, f); BuildingPlanOps.RemoveRoof(p, f); }
+                    return BuildingPlanOps.RemoveRoom(p, id);
+                },
                 _ => null,
             };
             if (part.kind == PartKind.Wall || part.kind == PartKind.Edge)

@@ -19,11 +19,17 @@ namespace BasicBuilder.EditorTools
         public readonly BuildingData data;
         /// <summary>The 3.0 level drawn on.</summary>
         public readonly PartId level;
+        /// <summary>The stage drawn in (the scene, or the prefab being edited).</summary>
+        public readonly UnityEditor.SceneManagement.Stage stage;
 
         DrawTarget(BackendKind system, Transform frame, float floorY, BuildingData data, PartId level)
         {
             this.system = system; this.frame = frame; this.floorY = floorY; this.data = data; this.level = level;
+            stage = UnityEditor.SceneManagement.StageUtility.GetCurrentStage();
         }
+
+        /// <summary>The same system, building, level (2.x: level object) and stage: a drawing started on one can go on.</summary>
+        public bool Same(DrawTarget o) => system == o.system && data == o.data && level == o.level && frame == o.frame && stage == o.stage;
 
         /// <summary>The target of the current context (a Mixed selection draws nothing: the router keeps the tool off).</summary>
         public static DrawTarget Current()

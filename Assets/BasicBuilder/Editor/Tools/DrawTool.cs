@@ -119,7 +119,7 @@ namespace BasicBuilder.EditorTools
             int id = GUIUtility.GetControlID(FocusType.Passive);
             if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(id);
 
-            target = DrawTarget.Current();
+            Retarget();
             float floorY = target.floorY;
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
             {
@@ -150,8 +150,7 @@ namespace BasicBuilder.EditorTools
                 }
                 else if (e.keyCode == KeyCode.Escape)
                 {
-                    if (typed.Length > 0) typed = "";
-                    else if (points.Count > 0) points.Clear(); else ToolManager.RestorePreviousPersistentTool();
+                    Escape();
                     e.Use();
                 }
                 else if (e.keyCode == KeyCode.Backspace && typed.Length > 0) { typed = typed.Substring(0, typed.Length - 1); e.Use(); }
@@ -449,6 +448,32 @@ namespace BasicBuilder.EditorTools
         /// As the drawing is written: the same system and building it was started on (the selection can change while drawing),
         /// and one that can take it. Else it is dropped with the reason.
         /// </summary>
+        /// <summary>Works out where the drawing goes; a drawing started on another level, building or stage is dropped.</summary>
+        internal void Retarget()
+        {
+            target = DrawTarget.Current();
+            if (points.Count == 0 || target.Same(started)) return;
+            points.Clear();
+            typed = "";
+            BuilderToolRouter.Refuse("The level, building or stage changed while drawing, so the drawing was dropped.");
+        }
+
+        /// <summary>Esc: the typed length, else the corners drawn, else the tool. Nothing was written, so nothing is left.</summary>
+        internal void Escape()
+        {
+            if (typed.Length > 0) typed = "";
+            else if (points.Count > 0) points.Clear(); else ToolManager.RestorePreviousPersistentTool();
+        }
+
+        /// <summary>A corner, as a click puts it (for tests: the tool's own clicks also snap first).</summary>
+        internal void Corner(Vector3 p)
+        {
+            if (points.Count == 0) started = target;
+            points.Add(p);
+        }
+
+        internal int Corners => points.Count;
+
         bool Check()
         {
             var (need, what) = Needs(CurrentMode);
@@ -473,13 +498,14 @@ namespace BasicBuilder.EditorTools
                 Mode.Floor => PlanDraw.Floor(target, pts, SurfaceMaterial),
                 _ => PartId.None,
             };
-            if (made.IsNone) BuilderToolRouter.Refuse("That would break the building's plan, so nothing was made.");
+            if (made.IsNone) BuilderToolRouter.Refuse(PlanDraw.Refusal ?? "That would break the building's plan, so nothing was made.");
         }
 
         const string RoofPref = "BasicBuilder.Draw.RoofOnRoom";
         static bool RoofOnRoom { get => EditorPrefs.GetBool(RoofPref, false); set => EditorPrefs.SetBool(RoofPref, value); }
 
-        void Finish(bool closed)
+        /// <summary>Finishes what is drawn, as Enter does (closed: a loop, or a room's two corners).</summary>
+        internal void Finish(bool closed)
         {
             if (TwoCorners)
             {

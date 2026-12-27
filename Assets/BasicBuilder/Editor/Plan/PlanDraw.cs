@@ -24,6 +24,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         public static PartId Write(DrawTarget t, string label, Vector3 origin, Add add)
         {
+            Refusal = null;
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             var made = PartId.None;
@@ -60,21 +61,113 @@ namespace BasicBuilder.EditorTools
         /// <summary>The index of a part in its list (after an Add the new part is the last).</summary>
         public static int Last<T>(List<T> list) => list.Count - 1;
 
+        /// <summary>Why the last drawing was refused (for the tool's notice), or null.</summary>
+        public static string Refusal;
+
         // the room drawn by two opposite corners, as the 2.x tool makes it: its walls' outer faces on the corners, a floor
-        // following the room, a roof over it if asked for
+        // following the room, a roof over it if asked for. A side along a wall already there (another room's) uses that wall's
+        // face instead of a second wall on top of it (M2.5): the room's own walls stop at it.
         public static PartId Room(DrawTarget t, Vector3 a, Vector3 b, float thickness, WallStyle style, Material front, bool roof) =>
             Write(t, "Draw Room", (a + b) * 0.5f, (q, d, level) =>
             {
+                Refusal = null;
                 var c = Plan(d, new[] { a, b });
                 float th = style != null ? style.thickness : thickness;
-                float width = Mathf.Abs(c[1].x - c[0].x) - 2f * th, depth = Mathf.Abs(c[1].y - c[0].y) - 2f * th;
-                var room = BuildingPlanOps.CreateRoom(q, level, (c[0] + c[1]) * 0.5f, width, depth, th);
+                // the walls' centre lines: half a thickness inside the corners clicked
+                var box = new[] { Mathf.Min(c[0].x, c[1].x) + th * 0.5f, Mathf.Min(c[0].y, c[1].y) + th * 0.5f, Mathf.Max(c[0].x, c[1].x) - th * 0.5f, Mathf.Max(c[0].y, c[1].y) - th * 0.5f };
+                var shared = new RoomSide?[4];
+                Refusal = Share(q, level, th, box, shared);
+                if (Refusal != null) return PartId.None;
+                if (box[2] - box[0] < th + 0.3f || box[3] - box[1] < th + 0.3f) { Refusal = "The room is too small inside its walls."; return PartId.None; }
+                var corner = new[] { new Vector2(box[0], box[1]), new Vector2(box[2], box[1]), new Vector2(box[2], box[3]), new Vector2(box[0], box[3]) };
+                var sides = new RoomSide[4];
+                if (System.Array.TrueForAll(shared, x => x == null))
+                {
+                    // no neighbour: one closed wall round it
+                    var wall = BuildingPlanOps.AddWall(q, level, corner, true, th);
+                    if (wall.IsNone) return wall;
+                    var w = q.walls[Last(q.walls)];
+                    Style(w, style, front);
+                    for (int k = 0; k < 4; k++) sides[k] = new RoomSide { wall = wall, edge = w.corners[k].edge, left = true };
+                }
+                else
+                {
+                    // its own walls: one open wall for each run of sides with no neighbour, from wall to wall
+                    for (int k = 0; k < 4; k++) if (shared[k] is RoomSide x) sides[k] = x;
+                    int first = System.Array.FindIndex(shared, x => x != null);
+                    for (int i = 1; i <= 4; i++)
+                    {
+                        int k = (first + i) % 4;
+                        if (shared[k] != null) continue;
+                        int m = k;
+                        while (shared[(m + 1) % 4] == null) m = (m + 1) % 4;
+                        int count = (m - k + 4) % 4 + 1;
+                        var pts = new List<Vector2>();
+                        for (int j = 0; j <= count; j++) pts.Add(corner[(k + j) % 4]);
+                        var wall = BuildingPlanOps.AddWall(q, level, pts, false, th);
+                        if (wall.IsNone) return wall;
+                        var w = q.walls[Last(q.walls)];
+                        Style(w, style, front);
+                        for (int j = 0; j < count; j++) sides[(k + j) % 4] = new RoomSide { wall = wall, edge = w.corners[j].edge, left = true };
+                        i += count - 1;
+                    }
+                }
+                var room = BuildingPlanOps.AddRoom(q, level, sides);
                 if (room.IsNone) return room;
-                Style(q.walls[Last(q.walls)], style, front);
                 if (BuildingPlanOps.AddFloorIn(q, room).IsNone) return PartId.None;
                 if (roof && BuildingPlanOps.AddRoofOver(q, room).IsNone) return PartId.None;
                 return room;
             });
+
+        /// <summary>
+        /// For each side of a room's box (x0, z0, x1, z1; sides counter-clockwise from the one at z0), a wall edge already there
+        /// along it: parallel, its wall touching or overlapping the side's wall. The side moves onto that wall's centre line, and
+        /// the room uses its face. Null, or why the room cannot be made safely (a side only partly along a wall).
+        /// </summary>
+        static string Share(BuildingPlan q, PartId level, float th, float[] box, RoomSide?[] shared)
+        {
+            const float eps = 1e-3f;
+            // side k: along x (k = 0, 2) or z (1, 3), at box[line[k]]
+            int[] line = { 1, 2, 3, 0 };
+            var hit = new (PlanWall w, int e, float at, float lo, float hi)?[4];
+            for (int k = 0; k < 4; k++)
+            {
+                bool alongX = k % 2 == 0;
+                float v = box[line[k]], lo = alongX ? box[0] : box[1], hi = alongX ? box[2] : box[3], best = float.MaxValue;
+                foreach (var w in q.walls)
+                {
+                    if (w.level != level) continue;
+                    for (int e = 0; e < w.EdgeCount; e++)
+                    {
+                        Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position, u = (b - a).normalized;
+                        if (Mathf.Abs(alongX ? u.y : u.x) > eps) continue; // not parallel
+                        var n = new Vector2(u.y, -u.x) * PlanOps.CenterOffset(w.alignment, w.thickness);
+                        float at = alongX ? a.y + n.y : a.x + n.x; // its wall's centre line
+                        float dist = Mathf.Abs(at - v);
+                        if (dist > (th + w.thickness) * 0.5f + 0.02f || dist >= best) continue;
+                        float elo = Mathf.Min(alongX ? a.x : a.y, alongX ? b.x : b.y), ehi = Mathf.Max(alongX ? a.x : a.y, alongX ? b.x : b.y);
+                        if (Mathf.Min(hi, ehi) - Mathf.Max(lo, elo) < 0.05f) continue; // end to end, not along
+                        best = dist;
+                        hit[k] = (w, e, at, elo, ehi);
+                    }
+                }
+            }
+            for (int k = 0; k < 4; k++) if (hit[k] is var h && h != null) box[line[k]] = h.Value.at;
+            Vector2 centre = new Vector2((box[0] + box[2]) * 0.5f, (box[1] + box[3]) * 0.5f);
+            for (int k = 0; k < 4; k++)
+            {
+                if (!(hit[k] is var h) || h == null) continue;
+                bool alongX = k % 2 == 0;
+                float lo = alongX ? box[0] : box[1], hi = alongX ? box[2] : box[3];
+                if (h.Value.lo > lo + eps || h.Value.hi < hi - eps)
+                    return "This room runs only partly along a wall already there. Draw it to that wall's ends, or away from it, so no wall is made on top of another.";
+                var w = h.Value.w;
+                Vector2 a = w.corners[h.Value.e].position, b = w.corners[(h.Value.e + 1) % w.corners.Count].position;
+                float cross = (b.x - a.x) * (centre.y - a.y) - (b.y - a.y) * (centre.x - a.x);
+                shared[k] = new RoomSide { wall = w.id, edge = w.corners[h.Value.e].edge, left = cross > 0f };
+            }
+            return null;
+        }
 
         // a floor drawn by its corners, as the 2.x tool makes it: turning the plan's way (counter-clockwise), the tool's material
         // on top
