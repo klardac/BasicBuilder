@@ -265,6 +265,46 @@ namespace BasicBuilder.EditorTools
             SelectionChanged?.Invoke();
         }
 
+        /// <summary>Turns an opening to face the wall's other side (its trim, sill and model go with it). One Undo step.</summary>
+        internal static bool FlipOpening(BuildingData d, PartId id)
+        {
+            bool ok = PlanEdits.Edit(d, "Flip Opening", q =>
+            {
+                int i = q.openings.FindIndex(o => o.id == id);
+                if (i < 0) return false;
+                var o = q.openings[i]; o.faceBack = !o.faceBack; q.openings[i] = o;
+                return true;
+            });
+            if (ok) PlanMeshes.Build(d);
+            return ok;
+        }
+
+        /// <summary>
+        /// A copy of an opening beside it on the same side of the wall (after it, else before it), selected. One Undo step.
+        /// Null when made, else why not.
+        /// </summary>
+        internal static string DuplicateOpening(BuildingData d, PartId id)
+        {
+            var p = d.Plan;
+            int i = p.openings.FindIndex(o => o.id == id);
+            if (i < 0) return "That opening is gone.";
+            var copy = p.openings[i];
+            copy.id = PartId.New();
+            float step = copy.width + 0.3f, from = copy.along;
+            string why = null;
+            foreach (float along in new[] { from + step, from - step })
+            {
+                copy.along = along;
+                why = PlanOpeningRules.Clash(p, copy);
+                if (why == null) break;
+            }
+            if (why != null) return "No room for a copy beside it: " + why;
+            if (!PlanEdits.Edit(d, "Duplicate Opening", q => { q.openings.Add(copy); return true; })) return "That would break the building's plan.";
+            PlanMeshes.Build(d);
+            SelectId(d, copy.id);
+            return null;
+        }
+
         /// <summary>Selects a part by its id (a wall, room, level... any part of the plan), no Undo step.</summary>
         internal static void SelectId(BuildingData d, PartId id)
         {
@@ -607,6 +647,9 @@ namespace BasicBuilder.EditorTools
                         var oid = o.id;
                         menu.AddItem(new GUIContent("Trim"), o.trim, () => SetTrim(d, oid, !o.trim, o.sill));
                         if (o.kind == OpeningKind.Window) menu.AddItem(new GUIContent("Sill"), o.sill, () => SetTrim(d, oid, o.trim, !o.sill));
+                        menu.AddItem(new GUIContent("Flip"), false, () => FlipOpening(d, oid));
+                        menu.AddItem(new GUIContent("Duplicate"), false, () => { if (DuplicateOpening(d, oid) is string why) BuilderToolRouter.Refuse(why); });
+                        menu.AddItem(new GUIContent("Delete Opening"), false, () => { if (PlanEdits.Edit(d, "Delete Opening", q => BuildingPlanOps.RemoveOpening(q, oid))) { ClearSelection(); PlanMeshes.Build(d); } });
                         menu.AddSeparator("");
                     }
                     if (t.kind == DragKind.Edge) menu.AddItem(new GUIContent("Add Corner"), false, () => InsertCorner(d, t));

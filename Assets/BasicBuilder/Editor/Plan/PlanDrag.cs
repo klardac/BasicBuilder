@@ -71,6 +71,9 @@ namespace BasicBuilder.EditorTools
             return new RoofMesher.Surface(spec).At(rp.at, out _, out _, out _);
         }
 
+        /// <summary>Why the last place tried for a dragged opening was refused, or null.</summary>
+        public string Clash { get; private set; }
+
         public PlanDrag(BuildingData data, PlanTarget target)
         {
             this.data = data;
@@ -187,6 +190,8 @@ namespace BasicBuilder.EditorTools
             {
                 var o = preview.openings[target.opening];
                 if (o.width < MinOpening - 1e-4f || o.height < MinOpening - 1e-4f || o.bottom < -1e-4f) { ok = false; scratch.Add(target.opening); }
+                // over another opening or the end of a wall joining here: stays at the last place it fitted (M3.2)
+                else if ((Clash = PlanOpeningRules.Clash(preview, o, target.opening)) != null) { ok = false; scratch.Add(target.opening); }
             }
             if (bad != null) bad.AddRange(scratch);
             return ok || !startFits && target.opening < 0;

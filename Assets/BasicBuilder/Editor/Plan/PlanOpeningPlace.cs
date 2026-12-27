@@ -25,7 +25,7 @@ namespace BasicBuilder.EditorTools
     /// </summary>
     internal static class PlanOpeningPlace
     {
-        const float Margin = 0.05f, Gap = 0.05f;
+        const float Margin = PlanOpeningRules.Margin;
 
         public static bool Pick(Ray ray, out PlanHover h)
         {
@@ -65,14 +65,7 @@ namespace BasicBuilder.EditorTools
         {
             var p = h.data.Plan;
             var w = p.walls[h.wall];
-            float len = BuildingPlanOps.EdgeLength(w, h.edge);
-            if (along - width * 0.5f < Margin - 1e-4f || along + width * 0.5f > len - Margin + 1e-4f) return "It is wider than this side of the wall.";
-            if (bottom + height > PlanGeometry.WallHeight(p, w) - 0.02f + 1e-4f) return "It is taller than the wall.";
-            var edge = w.corners[h.edge].edge;
-            foreach (var o in p.openings)
-                if (o.edge == edge && along + width * 0.5f + Gap > o.along - o.width * 0.5f && along - width * 0.5f - Gap < o.along + o.width * 0.5f)
-                    return "It would overlap another opening.";
-            return null;
+            return PlanOpeningRules.Clash(p, new PlanOpening { wall = w.id, edge = w.corners[h.edge].edge, along = along, width = width, height = height, bottom = bottom });
         }
 
         /// <summary>The opening's outline on the face hit: green where it fits, red where it does not.</summary>

@@ -127,6 +127,67 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ADraggedOpening_StopsAtTheLastPlaceItFits_ClearOfOpeningsAndJoints()
+        {
+            var d = Empty(120f);
+            Room(d, 0f, 0f, 5f, 4f);
+            Room(d, 5f, 0f, 9f, 4f);
+            // the second room's own wall (an open wall) ends on the shared side at z = 0.1 and 3.9; its bottom side runs along z = 0.1
+            var bottom = d.Plan.walls[1];
+            var h = new PlanHover { valid = true, data = d, wall = 1, edge = 0, along = 1f, up = 1f };
+            PlanOpeningPlace.Place(h, OpeningKind.Window, 1.5f, 1.0f, 1.2f, 0.9f);
+            PlanOpeningPlace.Place(h, OpeningKind.Window, 3.0f, 0.6f, 1.2f, 0.9f);
+            PlanMeshes.Build(d);
+            var p = d.Plan;
+            Assert.IsNull(PlanOpeningRules.Clash(p, p.openings[0], 0));
+            // drag the first towards the second: it stops before it
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Opening, wall = 1, edge = 0, corner = -1, opening = 0, floor = -1, floorHole = -1, roof = -1, local = new Vector3(6.4f, 1.5f, 0.1f) });
+            drag.Move(new Vector2(1.0f, 0f), false);
+            drag.Commit();
+            float s1 = d.Plan.openings[0].along + 0.5f, other = d.Plan.openings[1].along - 0.3f;
+            Assert.LessOrEqual(s1 + PlanOpeningRules.Gap, other + 1e-3f, "not over the other opening");
+            Assert.Greater(d.Plan.openings[0].along, 1.5f, "but it did move as far as it fits");
+
+            // a door on the shared side over the end of the second room's wall: refused, that would cut into it
+            var shared = new PlanHover { valid = true, data = d, wall = 0, edge = 1, along = 0.3f, up = 1f };
+            StringAssert.Contains("joining", PlanOpeningPlace.Check(shared, 0.5f, 0.9f, 2.1f, 0f));
+            Assert.IsNull(PlanOpeningPlace.Check(shared, 1.9f, 0.9f, 2.1f, 0f));
+        }
+
+        [Test]
+        public void Flip_Duplicate_Delete_EachOneUndoStep()
+        {
+            var d = Empty(160f);
+            Room(d, 0f, 0f, 6f, 4f);
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 1.5f, up = 1f };
+            var id = PlanOpeningPlace.Place(h, OpeningKind.Window, 1.5f, 1.0f, 1.2f, 0.9f);
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(DirectEdit.FlipOpening(d, id));
+            Assert.IsTrue(d.Plan.openings[0].faceBack);
+            Undo.PerformUndo();
+            Assert.IsFalse(d.Plan.openings[0].faceBack, "one undo");
+            Undo.IncrementCurrentGroup();
+            Assert.IsNull(DirectEdit.DuplicateOpening(d, id));
+            Assert.AreEqual(2, d.Plan.openings.Count);
+            Assert.AreEqual(2.8f, d.Plan.openings[1].along, 1e-4f, "beside it");
+            Assert.AreNotEqual(id, d.Plan.openings[1].id);
+            Assert.AreEqual(d.Plan.openings[1].id, BuilderContext.ActivePlanPart.id, "the copy is selected");
+            Undo.PerformUndo();
+            Assert.AreEqual(1, d.Plan.openings.Count);
+            // no room beside it on a short side
+            var small = new PlanHover { valid = true, data = d, wall = 0, edge = 1, along = 1.9f, up = 1f };
+            var wide = PlanOpeningPlace.Place(small, OpeningKind.Window, 1.9f, 2.5f, 1.2f, 0.9f);
+            StringAssert.Contains("No room", DirectEdit.DuplicateOpening(d, wide));
+            // Delete
+            DirectEdit.SelectId(d, id);
+            Undo.IncrementCurrentGroup();
+            Assert.IsNull(DirectEdit.DeleteSelected());
+            Assert.AreEqual(1, d.Plan.openings.Count);
+            Undo.PerformUndo();
+            Assert.AreEqual(2, d.Plan.openings.Count);
+        }
+
+        [Test]
         public void ALibraryOpening_KeepsItsSettings_OnA3Wall()
         {
             var go = new GameObject("Preset");
