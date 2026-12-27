@@ -163,6 +163,41 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ARoomDrawnOnA3Building_HasWallsFloorAndRoof_InOneUndoStep()
+        {
+            var d = Plan(240f);
+            Selection.activeGameObject = d.gameObject;
+            BuilderContext.Refresh();
+            Assert.IsTrue(BuilderToolRouter.CanRun(Capability.CreateRoom));
+            var p = d.Plan;
+            int walls = p.walls.Count, rooms = p.rooms.Count, floors = p.floors.Count, roofs = p.roofs.Count, legacy = Count<BuilderWall>() + Count<BuilderRoom>();
+            int group = Undo.GetCurrentGroup();
+            var w = Line(d, new Vector2(10f, -2f), new Vector2(15f, 2f));
+            var id = PlanDraw.Room(DrawTarget.Current(), w[0], w[1], 0.2f, null, null, true);
+            Assert.IsFalse(id.IsNone);
+            p = d.Plan;
+            Assert.AreEqual(rooms + 1, p.rooms.Count);
+            Assert.AreEqual(walls + 1, p.walls.Count);
+            Assert.AreEqual(floors + 1, p.floors.Count);
+            Assert.AreEqual(roofs + 1, p.roofs.Count);
+            Assert.AreEqual(OutlineSource.FollowRoom, p.floors.Last().source);
+            Assert.AreEqual(OutlineSource.FollowRoom, p.roofs.Last().source);
+            // its walls' outer faces on the corners clicked: the centre line half a thickness inside
+            var c = p.walls.Last().corners.Select(x => x.position).ToList();
+            Assert.AreEqual(10.1f, c.Min(v => v.x), 1e-4f);
+            Assert.AreEqual(14.9f, c.Max(v => v.x), 1e-4f);
+            Assert.AreEqual(1.9f, c.Max(v => v.y), 1e-4f);
+            Assert.AreEqual(legacy, Count<BuilderWall>() + Count<BuilderRoom>(), "no 2.x room on the way");
+            Assert.AreEqual(id, BuilderContext.ActivePlanPart.id, "the room is selected");
+            Assert.AreEqual(group + 1, Undo.GetCurrentGroup());
+            Undo.PerformUndo();
+            Assert.AreEqual(rooms, d.Plan.rooms.Count);
+            Assert.AreEqual(walls, d.Plan.walls.Count);
+            Assert.AreEqual(floors, d.Plan.floors.Count);
+            Assert.AreEqual(roofs, d.Plan.roofs.Count);
+        }
+
+        [Test]
         public void HundredDrawsUndone_LeaveNoMesh()
         {
             var d = Plan(200f);

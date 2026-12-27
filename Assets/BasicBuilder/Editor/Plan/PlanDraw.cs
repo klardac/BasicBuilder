@@ -60,24 +60,41 @@ namespace BasicBuilder.EditorTools
         /// <summary>The index of a part in its list (after an Add the new part is the last).</summary>
         public static int Last<T>(List<T> list) => list.Count - 1;
 
+        // the room drawn by two opposite corners, as the 2.x tool makes it: its walls' outer faces on the corners, a floor
+        // following the room, a roof over it if asked for
+        public static PartId Room(DrawTarget t, Vector3 a, Vector3 b, float thickness, WallStyle style, Material front, bool roof) =>
+            Write(t, "Draw Room", (a + b) * 0.5f, (q, d, level) =>
+            {
+                var c = Plan(d, new[] { a, b });
+                float th = style != null ? style.thickness : thickness;
+                float width = Mathf.Abs(c[1].x - c[0].x) - 2f * th, depth = Mathf.Abs(c[1].y - c[0].y) - 2f * th;
+                var room = BuildingPlanOps.CreateRoom(q, level, (c[0] + c[1]) * 0.5f, width, depth, th);
+                if (room.IsNone) return room;
+                Style(q.walls[Last(q.walls)], style, front);
+                if (BuildingPlanOps.AddFloorIn(q, room).IsNone) return PartId.None;
+                if (roof && BuildingPlanOps.AddRoofOver(q, room).IsNone) return PartId.None;
+                return room;
+            });
+
+        static void Style(PlanWall w, WallStyle style, Material front)
+        {
+            if (style == null) { if (front != null) w.frontMaterial = front; return; }
+            w.alignment = style.alignment;
+            w.autoHeight = style.autoHeight;
+            w.height = style.height;
+            w.frontMaterial = style.frontMaterial;
+            w.backMaterial = style.backMaterial;
+            w.edgeMaterial = style.edgeMaterial;
+            w.jambMaterial = style.jambMaterial;
+        }
+
         // the walls drawn, as the 2.x tool makes them: a style's or the tool's thickness and materials
         public static PartId Wall(DrawTarget t, IList<Vector3> world, bool closed, float thickness, WallStyle style, Material front, bool floorUnder) =>
             Write(t, "Draw Wall", world[0], (q, d, level) =>
             {
                 var id = BuildingPlanOps.AddWall(q, level, Plan(d, world), closed, style != null ? style.thickness : thickness);
                 if (id.IsNone) return id;
-                var w = q.walls[Last(q.walls)];
-                if (style != null)
-                {
-                    w.alignment = style.alignment;
-                    w.autoHeight = style.autoHeight;
-                    w.height = style.height;
-                    w.frontMaterial = style.frontMaterial;
-                    w.backMaterial = style.backMaterial;
-                    w.edgeMaterial = style.edgeMaterial;
-                    w.jambMaterial = style.jambMaterial;
-                }
-                else if (front != null) w.frontMaterial = front;
+                Style(q.walls[Last(q.walls)], style, front);
                 if (closed && floorUnder && BuildingPlanOps.AddFloorUnder(q, id).IsNone) return PartId.None;
                 return id;
             });
