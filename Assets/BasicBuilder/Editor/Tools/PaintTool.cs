@@ -16,9 +16,12 @@ namespace BasicBuilder.EditorTools
     internal sealed class PaintTool : EditorTool
     {
         internal static Material Current;
+        /// <summary>What a click paints on a 3.0 building (M6.2).</summary>
+        internal static PaintScope Scope = PaintScope.Face;
         static GUIContent icon;
         Rect panel;
         string hover;
+        int stroke = -1; // the Undo group of a stroke being painted (Face: dragged over several faces)
 
         public override GUIContent toolbarIcon => icon ??= new GUIContent(ToolIcons.Get("paint"), "Paint Materials (Basic Builder): I");
 
@@ -51,8 +54,27 @@ namespace BasicBuilder.EditorTools
             }
             if (e.type == EventType.MouseMove)
             {
-                hover = MaterialDrop.Pick(e.mousePosition, out var owner, out string field) ? $"{owner.name}: {ObjectNames.NicifyVariableName(field)}" : null;
+                hover = PlanHit(e.mousePosition, out var ph) ? $"{ph.data.name}: {ph.kind}" :
+                    MaterialDrop.Pick(e.mousePosition, out var owner, out string field) ? $"{owner.name}: {ObjectNames.NicifyVariableName(field)}" : null;
                 view.Repaint();
+            }
+            // a 3.0 building: painted with the scope chosen; a stroke over several faces is one Undo step
+            if (e.button == 0 && !e.alt && (e.type == EventType.MouseDown || e.type == EventType.MouseDrag && stroke >= 0) && !panel.Contains(e.mousePosition) && PlanHit(e.mousePosition, out var hit))
+            {
+                if (e.type == EventType.MouseDown) { Undo.IncrementCurrentGroup(); stroke = Undo.GetCurrentGroup(); }
+                if (Current == null || e.control) Current = PlanPaint.Shown(hit.data.Plan, hit);
+                else if (e.type == EventType.MouseDown || Scope == PaintScope.Face) PlanPaint.Paint(hit, Current, Scope);
+                GUIUtility.hotControl = id;
+                e.Use();
+                return;
+            }
+            if (e.type == EventType.MouseUp && stroke >= 0)
+            {
+                Undo.CollapseUndoOperations(stroke);
+                stroke = -1;
+                GUIUtility.hotControl = 0;
+                e.Use();
+                return;
             }
             if (e.type != EventType.MouseDown || e.button != 0 || e.alt || panel.Contains(e.mousePosition)) return;
             if (Current == null || e.control) Take(e.mousePosition);
@@ -60,6 +82,15 @@ namespace BasicBuilder.EditorTools
             else Paint(e.mousePosition, Current);
             GUIUtility.hotControl = 0;
             e.Use();
+        }
+
+        /// <summary>The face of a 3.0 building under the mouse.</summary>
+        static bool PlanHit(Vector2 mouse, out PaintHit hit)
+        {
+            hit = default;
+            var ray = HandleUtility.GUIPointToWorldRay(mouse);
+            var cam = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
+            return PlanPicking.Pick(ray, cam, out var d, out _, out _) && PlanPaint.Hit(d, ray, out hit);
         }
 
         /// <summary>The material of the face under the mouse: its renderer's, for the triangle hit.</summary>
@@ -115,7 +146,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 32 - 96, 300, 96);
+            panel = new Rect(10, view.position.height - 32 - 118, 300, 118);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Paint Materials", EditorStyles.boldLabel);
             using (new EditorGUILayout.HorizontalScope())
@@ -124,6 +155,7 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label(preview, GUILayout.Width(36), GUILayout.Height(36));
                 Current = (Material)EditorGUILayout.ObjectField(Current, typeof(Material), false);
             }
+            Scope = (PaintScope)EditorGUILayout.EnumPopup(new GUIContent("3.0 Buildings", "Face: one wall side or face. Part: all of it. Same Material: every face showing it. Outside / Inside Walls: the walls' faces that look out, or in."), Scope);
             GUILayout.Label(Current == null ? "Click a face to take its material." : (hover != null ? $"Click: paint {hover}. " : "Click: paint. ") + "Ctrl + click: take. Shift + click: the room's walls. I / Esc: leave.",
                 EditorStyles.wordWrappedMiniLabel);
             GUILayout.EndArea();

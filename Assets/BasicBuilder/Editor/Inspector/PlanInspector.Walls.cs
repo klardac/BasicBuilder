@@ -45,6 +45,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Back", w.backMaterial, (q, v) => q.walls[i].backMaterial = v);
                 f.Material("Top / Ends", w.edgeMaterial, (q, v) => q.walls[i].edgeMaterial = v);
                 f.Material("Reveals", w.jambMaterial, (q, v) => q.walls[i].jambMaterial = v, "The inner faces of its openings' holes.");
+                f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Wall, i), q => PlanPaint.ResetOverrides(q, PartKind.Wall, i));
             }
             if (Fold($"Openings ({openings.Count})", false))
                 foreach (var o in openings)
@@ -189,6 +190,7 @@ namespace BasicBuilder.EditorTools
             }
             if (Fold("Materials"))
             {
+                f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Opening, i), q => PlanPaint.ResetOverrides(q, PartKind.Opening, i));
                 f.Material("Reveals", o.jambMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.jambMaterial = v), "The hole's inner faces (empty: the wall's).");
                 if (o.trim || o.sill) f.Material("Trim / Sill", o.trimMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimMaterial = v), "Empty: the theme's trim, else the reveals'.");
                 if (generated)

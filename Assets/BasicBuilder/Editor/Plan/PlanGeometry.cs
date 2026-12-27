@@ -33,7 +33,7 @@ namespace BasicBuilder.EditorTools
             return i < 0 ? Mathf.Max(0.05f, w.height) : Mathf.Max(0.05f, ClearHeight(p, p.levels[i]) - w.baseOffset);
         }
 
-        static List<PlanPoint> Points(PlanWall w)
+        internal static List<PlanPoint> Points(PlanWall w)
         {
             var r = new List<PlanPoint>(w.corners.Count);
             foreach (var c in w.corners) r.Add(new PlanPoint(c.position, c.radius));

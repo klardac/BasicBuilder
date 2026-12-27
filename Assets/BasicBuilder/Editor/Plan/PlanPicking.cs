@@ -36,9 +36,13 @@ namespace BasicBuilder.EditorTools
         /// The nearest triangle of the building hit by a world ray: the part it belongs to (Wall or Floor, and its place in its
         /// list); <paramref name="t"/> in world units along the ray.
         /// </summary>
-        public static bool Raycast(BuildingData d, Ray ray, out float t, out PartKind kind, out int index, out Vector3 local)
+        public static bool Raycast(BuildingData d, Ray ray, out float t, out PartKind kind, out int index, out Vector3 local) =>
+            Raycast(d, ray, out t, out kind, out index, out local, out _);
+
+        /// <summary>As above, and the part's material slot the triangle is in (<paramref name="slot"/>).</summary>
+        public static bool Raycast(BuildingData d, Ray ray, out float t, out PartKind kind, out int index, out Vector3 local, out int slot)
         {
-            t = float.PositiveInfinity; kind = PartKind.None; index = -1; local = default;
+            t = float.PositiveInfinity; kind = PartKind.None; index = -1; local = default; slot = -1;
             if (!PlanMeshes.TryPicking(d, out var pk)) return false;
             var m = d.transform.worldToLocalMatrix;
             Vector3 o = m.MultiplyPoint3x4(ray.origin), dir = m.MultiplyVector(ray.direction); // not normalised: t stays the world distance
@@ -46,7 +50,7 @@ namespace BasicBuilder.EditorTools
             var tri = pk.triangles;
             int piece = -1;
             for (int i = 0; i < tri.Length; i += 3)
-                if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; piece = pk.partOf[i / 3]; }
+                if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; piece = pk.partOf[i / 3]; slot = pk.slotIn != null ? pk.slotIn[i / 3] : -1; }
             if (piece < 0) return false;
             kind = pk.kindOf[piece];
             index = pk.indexOf[piece];

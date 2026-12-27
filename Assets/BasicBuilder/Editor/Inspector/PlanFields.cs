@@ -100,9 +100,24 @@ namespace BasicBuilder.EditorTools
 
         public void Material(string label, Material value, Action<BuildingPlan, Material> set, string tip = null)
         {
-            var v = (Material)EditorGUILayout.ObjectField(new GUIContent(label, tip), value, typeof(Material), false);
+            Material v;
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                v = (Material)EditorGUILayout.ObjectField(new GUIContent(label, tip), value, typeof(Material), false);
+                // M6.1: an own material cleared, the theme's (or what the slot falls back to) shown again
+                using (new EditorGUI.DisabledScope(value == null))
+                    if (GUILayout.Button(new GUIContent("Use Theme", "Clears this material: the building's theme fills it (else what it falls back to)."), EditorStyles.miniButton, GUILayout.Width(72))) v = null;
+            }
             if (v != value) Change(label, p => set(p, v), false);
             Under();
+        }
+
+        /// <summary>M6.1: every material of its own a part has cleared (its theme's again), in one Undo step.</summary>
+        public void ResetOverride(bool overridden, Action<BuildingPlan> reset)
+        {
+            using (new EditorGUI.DisabledScope(!overridden))
+                if (GUILayout.Button(new GUIContent("Reset Override", "Clears every material of this part's own (its zones too): its building's theme shows again."), EditorStyles.miniButton))
+                    Change("Reset Override", reset, false);
         }
 
         public void Text(string label, string value, Action<BuildingPlan, string> set, string tip = null)

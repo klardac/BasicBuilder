@@ -21,6 +21,7 @@ namespace BasicBuilder.EditorTools
             public Vector3[] vertices;
             public int[] triangles;
             public int[] partOf;      // per triangle: a piece below
+            public int[] slotIn;      // per triangle: its submesh in that piece (the part's material slot, M6.2)
             public PartKind[] kindOf; // per piece: Wall or Floor
             public int[] indexOf;     // per piece: its place in the plan's walls or floors
         }
@@ -588,19 +589,20 @@ namespace BasicBuilder.EditorTools
         static Picking PickingOf(List<Piece> pieces, Mesh mesh)
         {
             var partOf = new List<int>();
+            var slotIn = new List<int>();
             var tris = new List<int>();
             for (int k = 0; k < mesh.subMeshCount; k++)
             {
                 for (int i = 0; i < pieces.Count; i++)
                     for (int s = 0; s < pieces[i].mb.SubmeshCount; s++)
                         if (pieces[i].slotOf[s] == k)
-                            for (int t = pieces[i].mb.TrianglesIn(s); t > 0; t--) partOf.Add(i);
+                            for (int t = pieces[i].mb.TrianglesIn(s); t > 0; t--) { partOf.Add(i); slotIn.Add(s); }
                 tris.AddRange(mesh.GetTriangles(k));
             }
             var kinds = new PartKind[pieces.Count];
             var places = new int[pieces.Count];
             for (int i = 0; i < pieces.Count; i++) { kinds[i] = pieces[i].kind; places[i] = pieces[i].index; }
-            return new Picking { vertices = mesh.vertices, triangles = tris.ToArray(), partOf = partOf.ToArray(), kindOf = kinds, indexOf = places };
+            return new Picking { vertices = mesh.vertices, triangles = tris.ToArray(), partOf = partOf.ToArray(), slotIn = slotIn.ToArray(), kindOf = kinds, indexOf = places };
         }
 
         static readonly List<Material> current = new List<Material>();

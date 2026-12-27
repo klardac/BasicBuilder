@@ -52,6 +52,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Top", fl.topMaterial, (q, v) => q.floors[i].topMaterial = v);
                 f.Material("Bottom", fl.bottomMaterial, (q, v) => q.floors[i].bottomMaterial = v);
                 f.Material("Edges", fl.edgeMaterial, (q, v) => q.floors[i].edgeMaterial = v);
+                f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Floor, i), q => PlanPaint.ResetOverrides(q, PartKind.Floor, i));
             }
             Buttons(("Unlink Outline", fl.source != OutlineSource.Independent, () => DirectEdit.UnlinkFloor(d, id)), ("Select Building", true, () => SelectBuilding(d)));
         }
@@ -94,6 +95,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Edges", r.edgeMaterial, (q, v) => q.roofs[i].edgeMaterial = v);
                 if (r.fillGables) f.Material("Gables", r.gableMaterial, (q, v) => q.roofs[i].gableMaterial = v);
                 if (r.gutters) f.Material("Gutters", r.gutterMaterial, (q, v) => q.roofs[i].gutterMaterial = v);
+                f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Roof, i), q => PlanPaint.ResetOverrides(q, PartKind.Roof, i));
             }
             if (Fold($"Roof Parts ({r.parts.Count})", false))
                 foreach (var rp in r.parts)
@@ -196,6 +198,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Steps", st.stepMaterial, (q, v) => q.stairs[i].stepMaterial = v);
                 f.Material("Sides", st.sideMaterial, (q, v) => q.stairs[i].sideMaterial = v);
                 f.Material("Underside", st.undersideMaterial, (q, v) => q.stairs[i].undersideMaterial = v);
+                f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Stairs, i), q => PlanPaint.ResetOverrides(q, PartKind.Stairs, i));
             }
             var railing = f.plan.railings.FirstOrDefault(r => r.stairs == id);
             Buttons(("Select Railing", railing != null, () => Select(d, railing.id)), ("Select Building", true, () => SelectBuilding(d)));
@@ -249,6 +252,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Rail", r.railMaterial, (q, v) => q.railings[i].railMaterial = v);
                 f.Material("Posts", r.postMaterial, (q, v) => q.railings[i].postMaterial = v);
                 f.Material("Infill", r.infillMaterial, (q, v) => q.railings[i].infillMaterial = v);
+                f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Railing, i), q => PlanPaint.ResetOverrides(q, PartKind.Railing, i));
             }
             var stairs = r.stairs;
             Buttons(("Select Stairs", onStairs, () => Select(d, stairs)), ("Select Building", true, () => SelectBuilding(d)));
