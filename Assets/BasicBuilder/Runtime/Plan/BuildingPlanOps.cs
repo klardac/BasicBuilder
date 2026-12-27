@@ -246,6 +246,13 @@ namespace BasicBuilder
             for (int k = g - 1; k >= 0; k--) At(k, (k + 1 < order.Count ? p.levels[order[k + 1]].elevation : 0f) - p.levels[order[k]].height);
         }
 
+        /// <summary>Every level on Auto Elevation and stacked (the user's own: closes the gaps left, undoes elevations set by hand).</summary>
+        public static void StackAll(BuildingPlan p)
+        {
+            for (int i = 0; i < p.levels.Count; i++) { var l = p.levels[i]; l.manualElevation = false; p.levels[i] = l; }
+            Stack(p);
+        }
+
         /// <summary>A level on top of the building (<paramref name="above"/>) or under it, with the building's new-level height and slab, stacked.</summary>
         public static PartId AddLevel(BuildingPlan p, bool above)
         {
@@ -642,12 +649,17 @@ namespace BasicBuilder
                 if (relink) st.toLevel = LevelAbove(p, st.level);
                 else RemoveStairs(p, st.id);
             }
-            // their numbers in height order again, basements under 0 still; the levels stay where they are (stacked again with the next height change)
+            // their numbers in height order again, basements under 0 still
             var order = new List<PlanLevel>(p.levels);
             order.Sort((a, b) => a.elevation.CompareTo(b.elevation));
             int ground = order.FindIndex(o => o.index >= 0);
             if (ground < 0) ground = order.Count;
             for (int i = 0; i < p.levels.Count; i++) { var l = p.levels[i]; l.index = order.FindIndex(o => o.id == l.id) - ground; p.levels[i] = l; }
+            // the levels stay where they are, the gap kept: those the stack would move set by hand (Stack Levels closes it)
+            var at = p.levels.ConvertAll(l => l.elevation);
+            Stack(p);
+            for (int i = 0; i < p.levels.Count; i++)
+                if (Mathf.Abs(p.levels[i].elevation - at[i]) > 1e-4f) { var l = p.levels[i]; l.elevation = at[i]; l.manualElevation = true; p.levels[i] = l; }
             return true;
         }
 

@@ -885,7 +885,15 @@ namespace BasicBuilder.EditorTools
             if (k < 0) return null;
             var others = new List<PlanCutter>(cutters);
             others.RemoveAt(k);
-            var on = others.Count == 0 ? plain : Find(Key(piece, first, p, others));
+            string key = others.Count == 0 ? null : Key(piece, first, p, others);
+            var on = key == null ? plain : Find(key);
+            // let go before the others' cut is made: waited for (less than cutting them all again, which would race it)
+            if (on == null && pending.TryGetValue(key, out var t))
+            {
+                pending.Remove(key);
+                try { t.Wait(); } catch (System.AggregateException) { }
+                if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && t.Result != null) { on = t.Result; held[key] = on; Keep(key, on); }
+            }
             if (on == null) return null;
             return PlanCutters.Cut(on, p, new List<PlanCutter> { cutters[k] }, first, out _, cutters);
         }
@@ -948,7 +956,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Cuts being made on worker threads (benches and tests).</summary>
         internal static int Preparing => pending.Count;
         // the cutter dragged (shown again when a cut it waits for is made), each part's cut in flight and last shown
-        static (BuildingData d, PlanCutter moved) previewing;
+        static (BuildingData d, PlanCutter moved, int revision) previewing;
         static readonly Dictionary<(BuildingData, PartKind, int), string> flying = new Dictionary<(BuildingData, PartKind, int), string>();
         static readonly Dictionary<(BuildingData, PartKind, int), (MeshBuilder mb, Material[] mats)> lastShown = new Dictionary<(BuildingData, PartKind, int), (MeshBuilder, Material[])>();
 
@@ -1006,8 +1014,10 @@ namespace BasicBuilder.EditorTools
                 Keep(key, t.Result);
                 landed = true;
             }
-            // the dragged cutter's preview shown again with what came in (and the next cut sent for where it is now)
-            if (landed && previewing.d != null) PreviewCutter(previewing.d, previewing.moved);
+            // the dragged cutter's preview shown again with what came in (and the next cut sent for where it is now); never on a
+            // building gone or a plan changed under it (an Undo mid-drag): the preview is the plan it was made on, or none
+            if (landed && previewing.d != null && previewing.d.Revision == previewing.revision) PreviewCutter(previewing.d, previewing.moved);
+            else if (landed) previewing = default;
             SceneView.RepaintAll();
         }
 
@@ -1034,7 +1044,7 @@ namespace BasicBuilder.EditorTools
             if (p == null || l.revision != d.Revision) return;
             int gi = p.cutters.FindIndex(c => c.id == moved.id);
             if (gi < 0) return;
-            previewing = (d, moved);
+            previewing = (d, moved, d.Revision);
             var was = p.cutters[gi];
             p.cutters[gi] = moved; // for this call only: its place, the others as they are
             try
@@ -1215,6 +1225,8 @@ namespace BasicBuilder.EditorTools
 
         static void Drop(BuildingData d)
         {
+            if (previewing.d == d) previewing = default; // gone (its scene closed): a cut landing later shows nothing
+            foreach (var k in new List<(BuildingData, PartKind, int)>(lastShown.Keys)) if (k.Item1 == d) { lastShown.Remove(k); flying.Remove(k); }
             if (!live.TryGetValue(d, out var l)) return;
             Release(l);
             foreach (var u in l.cells) Let(u.key);

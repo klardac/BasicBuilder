@@ -48,7 +48,7 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void ALevelsHeight_MovesTheAutoLevelsAbove_NotOneSetByHand_RemovingALevelLeavesThemTillTheNext()
+        public void ALevelsHeight_MovesTheAutoLevelsAbove_NotOneSetByHand_RemovingALevelKeepsTheGap_TillStacked()
         {
             var d = PlanStairsTests.House(made, 20f, 6f, 4f, 3);
             var ids = d.Plan.levels.OrderBy(l => l.index).Select(l => l.id).ToList();
@@ -61,11 +61,14 @@ namespace BasicBuilder.Tests
             // on again: stacked
             Assert.IsTrue(PlanFields.Commit(d, "Auto", q => { int i = q.levels.FindIndex(l => l.id == ids[2]); var l = q.levels[i]; l.manualElevation = false; q.levels[i] = l; BuildingPlanOps.Stack(q); }));
             Assert.AreEqual(6f, L(d, ids[2]).elevation);
-            // the middle one gone: the top one stays where it was (3.0's), stacked again with the next height change
+            // the middle one gone: the top one stays where it was, the gap kept, through the next height change too
             Assert.IsTrue(PlanEdits.Edit(d, "Remove", q => BuildingPlanOps.RemoveLevel(q, ids[1], true)));
-            Assert.AreEqual((1, 6f), (L(d, ids[2]).index, L(d, ids[2]).elevation));
+            Assert.AreEqual((1, 6f, true), (L(d, ids[2]).index, L(d, ids[2]).elevation, L(d, ids[2]).manualElevation));
             Assert.IsTrue(PlanFields.Commit(d, "Height", q => BuildingPlanOps.SetLevelHeight(q, ids[0], 3.2f)));
-            Assert.AreEqual(3.2f, L(d, ids[2]).elevation, 1e-5f);
+            Assert.AreEqual(6f, L(d, ids[2]).elevation, 1e-5f, "not moved down unasked");
+            // Stack Levels, asked: the gap closed
+            Assert.IsTrue(PlanFields.Commit(d, "Stack Levels", BuildingPlanOps.StackAll));
+            Assert.AreEqual((3.2f, false), (L(d, ids[2]).elevation, L(d, ids[2]).manualElevation));
         }
     }
 }

@@ -4,6 +4,7 @@ using BasicBuilder.EditorTools;
 using NUnit.Framework;
 using UnityEditor;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace BasicBuilder.Tests
 {
@@ -191,6 +192,77 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(plan, JsonUtility.ToJson(d.Plan));
             Assert.AreEqual(group, Undo.GetCurrentGroup(), "no Undo step");
             Assert.IsFalse(Solid(d, new Vector3(1.5f, 1.2f, 0f)), "its hole where it was");
+        }
+
+        PlanCutter Moved(BuildingData d, PartId id, float x)
+        {
+            var m = JsonUtility.FromJson<PlanCutter>(JsonUtility.ToJson(BuildingPlanOps.Cutter(d.Plan, id)));
+            m.position.x = x;
+            return m;
+        }
+
+        static bool Editing(BuildingData d) => d.GetComponent<MeshFilter>().sharedMesh.name.EndsWith("(editing)");
+
+        [Test]
+        public void LetGoBeforeTheOthersCutIsReady_IsTheWholeCut_WhatLandsLaterChangesNothing()
+        {
+            var d = PlanStairsTests.House(made, 60f, 6f, 4f, 1);
+            var ids = Cutters(d);
+            PlanMeshes.Prepare(d, ids[0]); // selected: not waited for
+            PlanMeshes.PreviewCutter(d, Moved(d, ids[0], 2.2f));
+            Assert.IsTrue(PlanFields.Commit(d, "Move Cutter", q => BuildingPlanOps.Cutter(q, ids[0]).position.x = 2.2f));
+            PlanMeshes.EndPreview(d);
+            var shown = d.GetComponent<MeshFilter>().sharedMesh;
+            int revision = d.Revision;
+            PlanMeshes.WaitPrepared();
+            Assert.AreSame(shown, d.GetComponent<MeshFilter>().sharedMesh, "the cuts landing later show nothing");
+            Assert.AreEqual(revision, d.Revision);
+            Assert.IsFalse(Editing(d));
+            Assert.IsFalse(Solid(d, new Vector3(2.2f, 1.2f, 0f)), "its hole where it was let go");
+            Assert.IsTrue(Solid(d, new Vector3(1.5f, 1.2f, 0.05f)), "none where it was");
+        }
+
+        [Test]
+        public void ACutInFlight_LandingAfterEscUndoOrTheBuildingGone_IsNotShown()
+        {
+            var d = PlanStairsTests.House(made, 80f, 6f, 4f, 1);
+            var ids = Cutters(d);
+            int vertices = d.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+            // Esc: the drag's cut still being made
+            PlanMeshes.Prepare(d, ids[0]);
+            PlanMeshes.WaitPrepared();
+            PlanMeshes.PreviewCutter(d, Moved(d, ids[0], 2.2f));
+            Assert.Greater(PlanMeshes.Preparing, 0, "in flight");
+            int group = Undo.GetCurrentGroup(), revision = d.Revision;
+            PlanMeshes.EndPreview(d);
+            PlanMeshes.WaitPrepared();
+            Assert.IsFalse(Editing(d));
+            Assert.AreEqual((vertices, revision, group), (d.GetComponent<MeshFilter>().sharedMesh.vertexCount, d.Revision, Undo.GetCurrentGroup()));
+
+            // Undo mid-drag: the plan undone shown (the gizmo ends the drag), never the drag on it
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanFields.Commit(d, "Move Cutter", q => BuildingPlanOps.Cutter(q, ids[3]).position.x = 5f));
+            PlanMeshes.Prepare(d, ids[0]);
+            PlanMeshes.WaitPrepared();
+            PlanMeshes.PreviewCutter(d, Moved(d, ids[0], 2.3f));
+            Assert.Greater(PlanMeshes.Preparing, 0, "in flight");
+            Undo.IncrementCurrentGroup();
+            Undo.PerformUndo();
+            PlanMeshes.Build(d); // the revision is the undone plan's now: a cut landing does not show the drag again
+            PlanMeshes.WaitPrepared();
+            Assert.AreEqual(4.5f, BuildingPlanOps.Cutter(d.Plan, ids[3]).position.x, 1e-5f);
+            PlanMeshes.EndPreview(d);
+            Assert.IsFalse(Editing(d));
+            Assert.AreEqual(vertices, d.GetComponent<MeshFilter>().sharedMesh.vertexCount);
+
+            // the building gone (its scene closed) with a cut in flight: nothing shown, nothing thrown
+            PlanMeshes.Prepare(d, ids[0]);
+            PlanMeshes.WaitPrepared();
+            PlanMeshes.PreviewCutter(d, Moved(d, ids[0], 2.4f));
+            Object.DestroyImmediate(d.gameObject);
+            PlanMeshes.WaitPrepared();
+            PlanMeshes.WaitPrepared();
+            LogAssert.NoUnexpectedReceived();
         }
 
         [Test]

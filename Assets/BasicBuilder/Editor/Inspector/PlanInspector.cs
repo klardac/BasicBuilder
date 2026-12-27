@@ -229,7 +229,8 @@ namespace BasicBuilder.EditorTools
                         if (GUILayout.Button("Select", GUILayout.Width(60f))) Select(d, id);
                     }
                 }
-                Buttons(("Add Level Above", true, () => AddLevel(d, true)), ("Add Basement", true, () => AddLevel(d, false)));
+                Buttons(("Add Level Above", true, () => AddLevel(d, true)), ("Add Basement", true, () => AddLevel(d, false)),
+                    ("Stack Levels", p.levels.Exists(l => l.manualElevation), () => PlanFields.Commit(d, "Stack Levels", BuildingPlanOps.StackAll)));
             }
             EditorGUILayout.HelpBox("Click a wall, opening, floor, roof or stairs in the Scene view to edit it here.", MessageType.None);
         }

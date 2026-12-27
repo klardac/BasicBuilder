@@ -17,7 +17,11 @@ namespace BasicBuilder.EditorTools
         static PlanCutter dragged; // a copy of the cutter while it is dragged
         static BuildingData draggedOn;
 
-        static PlanCutterGizmos() => SceneView.duringSceneGui += OnScene;
+        static PlanCutterGizmos()
+        {
+            SceneView.duringSceneGui += OnScene;
+            Undo.undoRedoPerformed += Drop; // an Undo mid-drag ends it: the plan undone shown, never the drag on it
+        }
 
         static void OnScene(SceneView view)
         {

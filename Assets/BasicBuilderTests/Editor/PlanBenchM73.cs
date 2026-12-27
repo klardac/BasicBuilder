@@ -153,6 +153,29 @@ namespace BasicBuilder.Tests
             }
             up.Sort();
             Row("100 cutters in one closed wall: mouse up alone (the last frame's cut made)", (up[5], up[9]));
+            // let go within the first ~500 ms of selecting (the others' cut still on the worker thread): what the editor waits,
+            // and nothing changed by the cuts landing after
+            var early = new List<double>();
+            bool same = true;
+            for (int k = 0; k < 5; k++)
+            {
+                var id = b.Plan.cutters[20 + 7 * k].id; // another cutter each time: its others' cut not made before
+                PlanMeshes.Prepare(b, id);
+                var moved = JsonUtility.FromJson<PlanCutter>(JsonUtility.ToJson(BuildingPlanOps.Cutter(b.Plan, id)));
+                moved.position.x += 0.01f;
+                var watch = Stopwatch.StartNew();
+                PlanMeshes.PreviewCutter(b, moved);
+                var at = moved.position;
+                PlanFields.Commit(b, "Move Cutter", q => BuildingPlanOps.Cutter(q, id).position = at);
+                PlanMeshes.EndPreview(b);
+                early.Add(watch.Elapsed.TotalMilliseconds);
+                var shown = b.GetComponent<MeshFilter>().sharedMesh;
+                int rev = b.Revision;
+                PlanMeshes.WaitPrepared();
+                same &= shown == b.GetComponent<MeshFilter>().sharedMesh && rev == b.Revision;
+            }
+            early.Sort();
+            Row("100 cutters in one closed wall: drag let go before the others' cut is ready", (early[2], early[4]), $"the others' cut waited for at mouse up, it alone cut on it; the cuts landing later changed nothing: {same}");
             PlanMeshes.Prepare(b, PartId.None);
 
             // ---- 100 cutters over 10 walls of their own (10 each)
