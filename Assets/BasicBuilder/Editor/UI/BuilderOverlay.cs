@@ -88,7 +88,7 @@ namespace BasicBuilder.EditorTools
                 var m = new GenericMenu();
                 Item(m, "Railing", Capability.DrawRailing, "Railings", () => DrawTool.Activate(DrawTool.Mode.Railing));
                 Item(m, "Columns", Capability.PlaceColumns, "Columns", PlaceColumnsTool.Activate);
-                if (BuilderToolRouter.Can(Capability.AddStairs)) AddStairs.Items(m, "Stairs/");
+                if (BuilderToolRouter.CanRun(Capability.AddStairs)) AddStairs.Items(m, "Stairs/");
                 else m.AddDisabledItem(new GUIContent("Stairs"));
                 Item(m, "Roof", Capability.EditRoof, "Roofs", AddRoof.Place);
                 m.ShowAsContext();

@@ -34,6 +34,8 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        public override void OnActivated() => BuilderToolRouter.Guard(Capability.Paint, "Paint tools");
+
         public override void OnToolGUI(EditorWindow window)
         {
             if (!(window is SceneView view)) return;

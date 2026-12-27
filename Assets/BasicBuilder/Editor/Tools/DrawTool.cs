@@ -80,23 +80,31 @@ namespace BasicBuilder.EditorTools
         public override GUIContent toolbarIcon =>
             icon ??= new GUIContent(EditorGUIUtility.IconContent("d_editicon.sml").image, "Draw Walls, Floors and Railings (Basic Builder)");
 
+        /// <summary>What a mode needs of the system, and its name in messages.</summary>
+        internal static (Capability need, string what) Needs(Mode mode) => mode switch
+        {
+            Mode.Floor => (Capability.DrawFloor, "Floors"),
+            Mode.Railing => (Capability.DrawRailing, "Railings"),
+            Mode.Room => (Capability.CreateRoom, "Rooms"),
+            Mode.House => (Capability.CreateHouse, "Houses"),
+            _ => (Capability.DrawWall, "Walls"),
+        };
+
         public static void Activate(Mode mode)
         {
-            var (need, what) = mode switch
-            {
-                Mode.Floor => (Capability.DrawFloor, "Floors"),
-                Mode.Railing => (Capability.DrawRailing, "Railings"),
-                Mode.Room => (Capability.CreateRoom, "Rooms"),
-                Mode.House => (Capability.CreateHouse, "Houses"),
-                _ => (Capability.DrawWall, "Walls"),
-            };
+            var (need, what) = Needs(mode);
             if (!BuilderToolRouter.Allow(need, what)) return;
             CurrentMode = mode;
             ToolManager.SetActiveTool<DrawTool>();
             SceneView.lastActiveSceneView?.Focus();
         }
 
-        public override void OnActivated() { points.Clear(); typed = ""; }
+        public override void OnActivated()
+        {
+            points.Clear(); typed = "";
+            var (need, what) = Needs(CurrentMode);
+            BuilderToolRouter.Guard(need, what); // started from Unity's Tools overlay, not a Basic Builder button
+        }
 
         public override void OnWillBeDeactivated() { points.Clear(); typed = ""; }
 

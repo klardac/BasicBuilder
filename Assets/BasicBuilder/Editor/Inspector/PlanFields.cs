@@ -140,16 +140,34 @@ namespace BasicBuilder.EditorTools
             public static BuildingPlan plan;
             static string label;
             static Action<BuildingPlan> last;
+            // what the preview is of: the building as it was when the drag started, the part and the field. A commit for
+            // anything else (the plan changed under it, the part moved in its list or is gone) is dropped, never applied.
+            static int revision;
+            static PartId part;
 
             public static bool Active => data != null;
 
-            public static void Move(BuildingData d, string name, Action<BuildingPlan> set, PartKind kind, int index, PartId id)
+            static Drag()
             {
-                if (data != d || label != name) Commit();
+                // whatever moves the building or the selection under a drag ends it without a change (and without an Undo step)
+                Undo.undoRedoPerformed += Cancel;
+                AssemblyReloadEvents.beforeAssemblyReload += Cancel;
+                UnityEditor.SceneManagement.EditorSceneManager.activeSceneChangedInEditMode += (_, __) => Cancel();
+                UnityEditor.SceneManagement.EditorSceneManager.sceneSaving += (_, __) => Cancel();
+                EditorApplication.playModeStateChanged += _ => Cancel();
+                Selection.selectionChanged += Cancel;
+                DirectEdit.SelectionChanged += Cancel;
+            }
+
+            public static void Move(BuildingData d, string name, Action<BuildingPlan> set, PartKind kind, int i, PartId id)
+            {
+                if (data != d || label != name || part != id) Commit();
                 if (data == null)
                 {
                     data = d;
                     label = name;
+                    part = id;
+                    revision = d.Revision;
                     plan = Copy(d.Plan);
                     EditorApplication.update -= Poll;
                     EditorApplication.update += Poll;
@@ -163,7 +181,7 @@ namespace BasicBuilder.EditorTools
                     last?.Invoke(plan);
                     Refused = $"{name}: that value would break the building; it stays at the last one that does not.";
                 }
-                PlanMeshes.Preview(d, plan, kind, index, id);
+                PlanMeshes.Preview(d, plan, kind, i, id);
                 SceneView.RepaintAll();
             }
 
@@ -177,9 +195,12 @@ namespace BasicBuilder.EditorTools
             public static void Commit()
             {
                 if (data == null) return;
-                var (d, name, set) = (data, label, last);
+                var (d, name, set, rev, id) = (data, label, last, revision, part);
                 End();
-                if (d != null && set != null) PlanFields.Commit(d, name, set);
+                if (d == null || set == null) return;
+                // the building changed under the drag, or the part is not where it was: drop it
+                if (d.Revision != rev || !d.TryFind(id, out _)) return; // same revision: same lists, so the same index
+                PlanFields.Commit(d, name, set);
             }
 
             /// <summary>Esc: the drag is dropped, the building as it was.</summary>
@@ -192,6 +213,7 @@ namespace BasicBuilder.EditorTools
                 plan = null;
                 last = null;
                 label = null;
+                part = PartId.None;
                 EditorApplication.update -= Poll;
                 if (d != null) PlanMeshes.EndPreview(d);
             }

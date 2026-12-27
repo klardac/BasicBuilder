@@ -42,6 +42,7 @@ namespace BasicBuilder.EditorTools
             DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
             if (e.type == EventType.DragPerform)
             {
+                if (!BuilderToolRouter.Confirm(hover.wall, Capability.PlaceOpening, "Openings")) { e.Use(); showing = false; return; }
                 DragAndDrop.AcceptDrag();
                 Place(prefab, hover);
                 showing = false;

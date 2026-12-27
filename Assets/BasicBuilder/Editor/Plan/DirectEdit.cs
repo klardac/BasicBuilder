@@ -55,7 +55,7 @@ namespace BasicBuilder.EditorTools
             EditorApplication.playModeStateChanged += _ => Cancel();
             EditorSceneManager.sceneSaving += (_, __) => Cancel();
             EditorApplication.update += CheckOwner;
-            Selection.selectionChanged += ClearSelection; // a Delete meant for Unity's selection never removes a corner
+            Selection.selectionChanged += UnitySelectionChanged;
         }
 
         [MenuItem(Menu + "Create sample house")]
@@ -200,6 +200,28 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ part selection (Basic Builder's own, no Undo)
 
+        static GameObject adopted; // the building Unity's selection was moved to when one of its parts was picked
+
+        // A new Unity selection ends the part selection (a Delete meant for Unity's selection never removes a corner), except
+        // the one made by picking a part: its building alone.
+        static void UnitySelectionChanged()
+        {
+            if (selected != null && adopted == selected.gameObject && Selection.objects.Length == 1 && Selection.activeGameObject == adopted) return;
+            adopted = null;
+            ClearSelection();
+        }
+
+        // Picking a part while Unity has something else selected (a 2.x wall, another building) moves Unity's selection to the
+        // part's building, so Unity's Inspector, the Basic Builder Inspector and the toolbar show the same thing. With nothing
+        // selected in Unity, its selection is left alone.
+        static void Adopt(BuildingData d)
+        {
+            var objects = Selection.objects;
+            if (objects.Length == 0 || (objects.Length == 1 && Selection.activeGameObject == d.gameObject)) return;
+            adopted = d.gameObject;
+            Selection.activeGameObject = d.gameObject;
+        }
+
         /// <summary>Selects the part of <paramref name="t"/>: its wall face (edge), corner or opening.</summary>
         internal static void Select(BuildingData d, PlanTarget t)
         {
@@ -238,6 +260,7 @@ namespace BasicBuilder.EditorTools
             if (selected == d && selectedPart == id) return;
             selected = d;
             selectedPart = id;
+            Adopt(d);
             SceneView.RepaintAll();
             SelectionChanged?.Invoke();
         }
@@ -249,6 +272,7 @@ namespace BasicBuilder.EditorTools
             if (selected == d && selectedPart == id) return;
             selected = d;
             selectedPart = id;
+            Adopt(d);
             SceneView.RepaintAll();
             SelectionChanged?.Invoke();
         }

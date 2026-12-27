@@ -34,6 +34,8 @@ namespace BasicBuilder.EditorTools
             SceneView.lastActiveSceneView?.Focus();
         }
 
+        public override void OnActivated() => BuilderToolRouter.Guard(Capability.PlaceColumns, "Columns");
+
         public override void OnToolGUI(EditorWindow window)
         {
             if (!(window is SceneView view)) return;

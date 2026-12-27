@@ -170,6 +170,38 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ADrag_IsNeverAppliedToABuildingThatChangedUnderIt()
+        {
+            var d = Sample(280f);
+            float was = d.Plan.walls[0].thickness;
+            var id = d.Plan.walls[0].id;
+            Undo.IncrementCurrentGroup();
+            // another change while dragging (a script, another window): the drag is dropped, not applied over it
+            PlanFields.Drag.Move(d, "Thickness", q => q.walls[0].thickness = 0.4f, PartKind.Wall, 0, id);
+            PlanFields.Commit(d, "Height", q => { q.walls[0].autoHeight = false; q.walls[0].height = 2.5f; });
+            PlanFields.Drag.Commit();
+            Assert.AreEqual(was, d.Plan.walls[0].thickness, 1e-5f);
+            Assert.AreEqual(2.5f, d.Plan.walls[0].height, 1e-5f);
+
+            // Undo / Redo ends it
+            Undo.IncrementCurrentGroup();
+            PlanFields.Drag.Move(d, "Thickness", q => q.walls[0].thickness = 0.4f, PartKind.Wall, 0, id);
+            Undo.PerformUndo();
+            Assert.IsFalse(PlanFields.Drag.Active, "undo ends the drag");
+            Assert.AreEqual(was, d.Plan.walls[0].thickness, 1e-5f);
+
+            // so does another selection, with no Undo step
+            PlanFields.Drag.Move(d, "Thickness", q => q.walls[0].thickness = 0.4f, PartKind.Wall, 0, id);
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            DirectEdit.SelectId(d, d.Plan.walls[0].corners[0].edge);
+            Assert.IsFalse(PlanFields.Drag.Active, "a selection change ends the drag");
+            Assert.AreEqual(was, d.Plan.walls[0].thickness, 1e-5f);
+            Assert.AreEqual(group, Undo.GetCurrentGroup());
+            Assert.IsFalse(d.GetComponent<MeshFilter>().sharedMesh.name.Contains("(editing)"), "and its preview is gone");
+        }
+
+        [Test]
         public void AMaterialSwap_MakesNoGeometryAgain()
         {
             var d = Sample(200f);

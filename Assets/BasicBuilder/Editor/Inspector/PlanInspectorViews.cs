@@ -8,7 +8,11 @@ namespace BasicBuilder.EditorTools
     internal sealed class BuildingDataEditor : Editor
     {
         void OnEnable() => BuilderContext.Changed += Repaint;
-        void OnDisable() => BuilderContext.Changed -= Repaint;
+        void OnDisable()
+        {
+            BuilderContext.Changed -= Repaint;
+            if (PlanFields.Drag.data == target) PlanFields.Drag.Cancel(); // the inspector closed under a drag
+        }
 
         public override void OnInspectorGUI()
         {
@@ -42,6 +46,7 @@ namespace BasicBuilder.EditorTools
         void OnDisable()
         {
             BuilderContext.Changed -= Repaint;
+            PlanFields.Drag.Cancel();
             if (legacy != null) DestroyImmediate(legacy);
         }
 

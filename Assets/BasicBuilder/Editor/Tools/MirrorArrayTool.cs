@@ -29,7 +29,11 @@ namespace BasicBuilder.EditorTools
             SceneView.lastActiveSceneView?.Focus();
         }
 
-        public override void OnActivated() { plane = null; Selection.selectionChanged += Forget; }
+        public override void OnActivated()
+        {
+            plane = null; Selection.selectionChanged += Forget;
+            BuilderToolRouter.Guard(Capability.MirrorArray, "Mirror / Array tools");
+        }
         public override void OnWillBeDeactivated() => Selection.selectionChanged -= Forget;
         static void Forget() => plane = null;
 

@@ -19,15 +19,12 @@ namespace BasicBuilder.EditorTools
             var openings = f.plan.openings.Where(o => o.wall == id).ToList();
 
             Title("Wall");
-            PlanFields.Info("Length", Units.Length(length));
+            int face = sel.SubElementKind == SubElementKind.WallFace ? BuildingPlanOps.EdgeStart(w, sel.SubElementId) : -1;
+            if (face >= 0) PlanFields.Info("Selected Edge", $"{Units.Length(BuildingPlanOps.EdgeLength(w, face))} (side {face + 1} of {w.EdgeCount})");
+            PlanFields.Info(w.closed ? "Total Perimeter" : "Total Length", Units.Length(length));
             PlanFields.Info("Height", Units.Length(PlanGeometry.WallHeight(f.plan, w)));
             PlanFields.Info("Openings", openings.Count.ToString());
-            if (sel.SubElementKind == SubElementKind.WallFace)
-            {
-                int start = BuildingPlanOps.EdgeStart(w, sel.SubElementId);
-                if (start >= 0) PlanFields.Info("Face", $"side {start + 1} of {w.EdgeCount}, {Units.Length(BuildingPlanOps.EdgeLength(w, start))}");
-            }
-            else if (sel.SubElementKind == SubElementKind.Corner)
+            if (sel.SubElementKind == SubElementKind.Corner)
             {
                 int c = w.corners.FindIndex(x => x.id == sel.SubElementId);
                 if (c >= 0) PlanFields.Info("Corner", $"{c + 1} of {w.corners.Count} at {Units.Length(w.corners[c].position.x)}, {Units.Length(w.corners[c].position.y)}");

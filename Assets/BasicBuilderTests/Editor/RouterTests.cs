@@ -63,11 +63,11 @@ namespace BasicBuilder.Tests
         {
             BuilderContext.Refresh();
             Assert.AreEqual(BackendKind.None, BuilderContext.ActiveBackend);
-            Assert.IsTrue(BuilderToolRouter.Can(Capability.DrawWall), "new 2.x buildings: every tool");
+            Assert.IsTrue(BuilderToolRouter.CanRun(Capability.DrawWall), "new 2.x buildings: every tool");
             StringAssert.StartsWith("New Building Mode · Legacy 2.x", SystemIndicator.Look().text);
 
             BuilderContext.NewBuildingSystem = BackendKind.Plan;
-            Assert.IsFalse(BuilderToolRouter.Can(Capability.DrawWall), "new 3.0 buildings: the tools not moved yet are off");
+            Assert.IsFalse(BuilderToolRouter.CanRun(Capability.DrawWall), "new 3.0 buildings: the tools not moved yet are off");
             StringAssert.Contains("Plan 3.0", BuilderToolRouter.WhyNot(Capability.DrawWall, "Walls"));
             StringAssert.StartsWith("New Building Mode · Plan 3.0 Alpha", SystemIndicator.Look().text);
         }
@@ -83,7 +83,7 @@ namespace BasicBuilder.Tests
             Assert.AreSame(b, BuilderContext.ActiveBuilding);
             Assert.AreSame(b.GetLevels()[0], BuilderContext.ActiveLevel);
             Assert.AreSame(wall.gameObject, BuilderContext.ActivePart);
-            Assert.IsTrue(BuilderToolRouter.Can(Capability.PlaceColumns));
+            Assert.IsTrue(BuilderToolRouter.CanRun(Capability.PlaceColumns));
             StringAssert.StartsWith("Legacy 2.x · Router 2.x", SystemIndicator.Look().text);
 
             // a 2.x part on its own is 2.x too
@@ -152,7 +152,7 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(BackendKind.Mixed, BuilderContext.ActiveBackend);
             Assert.IsNull(BuilderContext.ActiveBuilding);
             Assert.AreEqual("Mixed", SystemIndicator.Look().text);
-            Assert.IsFalse(BuilderToolRouter.Can(Capability.DrawWall));
+            Assert.IsFalse(BuilderToolRouter.CanRun(Capability.DrawWall));
             StringAssert.Contains("2.x and 3.0", BuilderToolRouter.WhyNot(Capability.DrawWall, "Walls"));
         }
 
@@ -180,6 +180,58 @@ namespace BasicBuilder.Tests
             BuilderContext.Refresh();
             Assert.AreEqual(BackendKind.Legacy, BuilderContext.ActiveBackend);
             Assert.AreSame(b, BuilderContext.ActiveBuilding);
+        }
+
+        [Test]
+        public void A3xClick_WithA2xWallSelected_IsPlanAtOnce_AndEveryViewShowsIt()
+        {
+            var b = Legacy(600f);
+            var d = Plan(620f);
+            var wall = b.GetComponentInChildren<BuilderWall>().gameObject;
+            Selection.activeGameObject = wall;
+            BuilderContext.Refresh();
+            Assert.AreEqual(BackendKind.Legacy, BuilderContext.ActiveBackend);
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            SelectWallFace(d); // no clearing in between
+            Assert.AreEqual(BackendKind.Plan, BuilderContext.ActiveBackend, "the click wins at once, no Mixed");
+            Assert.AreSame(d, BuilderContext.ActiveBuilding);
+            Assert.AreSame(d.gameObject, Selection.activeGameObject, "Unity's Inspector shows the same building");
+            Assert.AreSame(d, BuilderSelection.Current.Data, "and so does the Basic Builder Inspector");
+            Assert.AreEqual(group, Undo.GetCurrentGroup(), "no Undo step");
+            Assert.IsTrue(BuilderToolRouter.CanRun(Capability.None));
+
+            // a new Unity selection makes the part selection old at once
+            Selection.activeGameObject = wall;
+            BuilderContext.Refresh();
+            Assert.AreEqual(BackendKind.Legacy, BuilderContext.ActiveBackend);
+            Assert.IsNull(BuilderContext.ActivePlanPart.building);
+            Assert.AreSame(b, BuilderContext.ActiveBuilding);
+
+            // Mixed only when both are selected on purpose
+            Selection.objects = new Object[] { wall, d.gameObject };
+            BuilderContext.Refresh();
+            Assert.AreEqual(BackendKind.Mixed, BuilderContext.ActiveBackend);
+        }
+
+        [Test]
+        public void OneDecision_ForEveryWayIn()
+        {
+            var b = Legacy(700f);
+            var d = Plan(720f);
+            var wall = b.GetComponentInChildren<BuilderWall>().gameObject;
+            Selection.objects = new Object[] { wall, d.gameObject };
+            BuilderContext.Refresh();
+            foreach (Capability c in System.Enum.GetValues(typeof(Capability)))
+                if (c != Capability.None) Assert.IsFalse(BuilderToolRouter.CanRun(c), $"{c} on a Mixed selection");
+            Assert.IsFalse(BuilderToolRouter.Guard(Capability.Paint, "Paint tools"), "Unity's Tools overlay: refused too");
+            Assert.IsFalse(BuilderToolRouter.Run(Capability.DrawWall, "Walls", () => Assert.Fail("ran")));
+            // the target decides when the tool writes (a Library drop, a click that places)
+            Assert.IsTrue(BuilderToolRouter.Confirm(wall, Capability.PlaceColumns, "Columns"));
+            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.PlaceColumns, "Columns"));
+            Assert.AreEqual(BackendKind.Plan, BuilderToolRouter.SystemOf(d.gameObject));
+            Assert.AreEqual(BackendKind.Legacy, BuilderToolRouter.SystemOf(wall));
+            Assert.AreEqual(BackendKind.None, BuilderToolRouter.SystemOf(null));
         }
 
         [Test]

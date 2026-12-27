@@ -159,7 +159,10 @@ namespace BasicBuilder.EditorTools
             ActivePlanPart = default;
             ActiveSubElement = PartKind.None;
             ActiveLevelId = PartId.None;
-            if (DirectEdit.SelectedPart(out var data, out var id) && StageUtility.GetStage(data.gameObject) == Stage)
+            // it counts only with Unity's selection empty or its building alone: a part selection Unity's selection has moved on
+            // from is old (it ends on the next update), never half of a Mixed selection
+            if (DirectEdit.SelectedPart(out var data, out var id) && StageUtility.GetStage(data.gameObject) == Stage
+                && (Selection.objects.Length == 0 || (Selection.objects.Length == 1 && Selection.activeGameObject == data.gameObject)))
             {
                 if (!selectedBackends.Contains(Plan)) selectedBackends.Add(Plan);
                 buildings.Add(data);
@@ -175,8 +178,9 @@ namespace BasicBuilder.EditorTools
             if (ActiveBuilding is BuildingData pd && ActiveLevelId.IsNone && pd.Plan != null && pd.Plan.levels.Count > 0) ActiveLevelId = pd.Plan.levels[0].id;
 
             // with nothing selected: what new buildings are made with; with both systems selected: what both can do
+            // with both systems selected: nothing (no tool writes to two systems at once)
             Capabilities = ActiveBackend == BackendKind.None ? Backend(NewBuildingSystem).Capabilities
-                : selectedBackends.Aggregate((Capability)~0, (c, b) => c & b.Capabilities);
+                : ActiveBackend == BackendKind.Mixed ? Capability.None : selectedBackends[0].Capabilities;
             Changed?.Invoke();
         }
 
