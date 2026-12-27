@@ -204,6 +204,8 @@ namespace BasicBuilder.EditorTools
                 if (f.plan.foundationDepth > 0f)
                     using (new EditorGUI.IndentLevelScope())
                         f.Material("Foundation Material", f.plan.foundationMaterial, (q, v) => q.foundationMaterial = v, "Empty: the theme's outside wall material.");
+                f.Length("New Level Height", f.plan.defaultLevelHeight, (q, v) => q.defaultLevelHeight = v, 0.5f, 20f, "Floor-to-floor height of new levels.");
+                f.Length("New Level Slab", f.plan.defaultSlab, (q, v) => q.defaultSlab = v, 0f, 2f, "Slab thickness of new levels.");
                 var theme = (BuildingTheme)EditorGUILayout.ObjectField(new GUIContent("Theme", "The materials the building's parts take where they have none of their own."), f.plan.theme, typeof(BuildingTheme), false);
                 if (theme != f.plan.theme) PlanFields.Commit(d, "Theme", q => q.theme = theme);
             }
@@ -217,6 +219,7 @@ namespace BasicBuilder.EditorTools
                 }
             }
             if (Fold($"Levels ({p.levels.Count})"))
+            {
                 foreach (var l in p.levels)
                 {
                     var id = l.id;
@@ -226,6 +229,8 @@ namespace BasicBuilder.EditorTools
                         if (GUILayout.Button("Select", GUILayout.Width(60f))) Select(d, id);
                     }
                 }
+                Buttons(("Add Level Above", true, () => AddLevel(d, true)), ("Add Basement", true, () => AddLevel(d, false)));
+            }
             EditorGUILayout.HelpBox("Click a wall, opening, floor, roof or stairs in the Scene view to edit it here.", MessageType.None);
         }
 
@@ -239,11 +244,23 @@ namespace BasicBuilder.EditorTools
             PlanFields.Info("Walls on it", f.plan.walls.Count(w => w.level == id).ToString());
             if (Fold("Shape"))
             {
-                f.Length("Elevation", l.elevation, (q, v) => Set(q, i, (ref PlanLevel x) => x.elevation = v), -10f, 30f, "Its floor's height above the building's base.");
+                f.Toggle("Auto Elevation", !l.manualElevation, (q, v) => { Set(q, i, (ref PlanLevel x) => x.manualElevation = !v); BuildingPlanOps.Stack(q); },
+                    "On: stacked on the levels below (a basement under those above), moving when their heights change. Off: it stays where it is set.");
+                using (new EditorGUI.DisabledScope(!l.manualElevation))
+                    f.Length("Elevation", l.elevation, (q, v) => { Set(q, i, (ref PlanLevel x) => x.elevation = v); BuildingPlanOps.Stack(q); }, -100f, 300f, "Its floor's height above the building's base (set by Auto Elevation while it is on).");
                 f.Length("Height", l.height, (q, v) => BuildingPlanOps.SetLevelHeight(q, id, v), 0.5f, 8f, "Floor to floor: the levels above move with it (and stairs up to them).");
                 f.Length("Slab", l.slab, (q, v) => Set(q, i, (ref PlanLevel x) => x.slab = v), 0f, 1f, "The floor's thickness under this level (walls with Height From Level stop under the next one's).");
             }
             Buttons(("Delete Level", f.plan.levels.Count > 1, () => DirectEdit.DeleteLevel(d, id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        /// <summary>A level above the building or under it (its new-level height and slab), stacked, selected. One Undo step.</summary>
+        internal static PartId AddLevel(BuildingData d, bool above)
+        {
+            var made = PartId.None;
+            if (!PlanFields.Commit(d, above ? "Add Level Above" : "Add Basement", q => made = BuildingPlanOps.AddLevel(q, above))) return PartId.None;
+            Select(d, made);
+            return made;
         }
 
         internal delegate void Mod<T>(ref T x);

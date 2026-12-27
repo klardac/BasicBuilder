@@ -48,6 +48,7 @@ namespace BasicBuilder
             if (p.building.IsNone) Bad("the building has no id");
             if (p.levels == null || p.walls == null || p.openings == null) { Bad("a part list is missing"); return false; }
             if (!(p.foundationDepth >= 0f && p.foundationDepth <= 100f)) Bad("the foundation depth " + p.foundationDepth + " is not 0..100 m");
+            if (!(p.defaultLevelHeight >= 0.5f && p.defaultLevelHeight <= 100f) || !(p.defaultSlab >= 0f && p.defaultSlab <= 10f)) Bad("the new levels' height or slab is out of range");
 
             var seen = new HashSet<PartId>();
             void Id(PartId id, string what) { if (id.IsNone) Bad(what + " has no id"); else if (!seen.Add(id)) Bad(what + " " + id + " uses an id already taken"); }
@@ -223,11 +224,43 @@ namespace BasicBuilder
             int i = p.levels.FindIndex(l => l.id == level);
             if (i < 0 || !(height >= 0.5f)) return false;
             var l = p.levels[i];
-            float by = height - l.height, from = l.elevation;
             l.height = height; p.levels[i] = l;
-            for (int k = 0; k < p.levels.Count; k++)
-                if (p.levels[k].elevation > from + 1e-4f) { var o = p.levels[k]; o.elevation += by; p.levels[k] = o; }
+            Stack(p);
             return true;
+        }
+
+        /// <summary>
+        /// Auto Elevation (M7.4), as 2.43's: by number, the ground level (the first numbered 0 or up) at 0 and each level above
+        /// on the one below it; a basement under the one above it. A level with <see cref="PlanLevel.manualElevation"/> stays
+        /// where it is (and those stacked on it follow it).
+        /// </summary>
+        public static void Stack(BuildingPlan p)
+        {
+            var order = new List<int>(p.levels.Count);
+            for (int i = 0; i < p.levels.Count; i++) order.Add(i);
+            order.Sort((a, b) => p.levels[a].index.CompareTo(p.levels[b].index));
+            int g = 0;
+            while (g < order.Count && p.levels[order[g]].index < 0) g++;
+            void At(int k, float e) { var l = p.levels[order[k]]; if (!l.manualElevation) { l.elevation = e; p.levels[order[k]] = l; } }
+            for (int k = g; k < order.Count; k++) At(k, k == g ? 0f : p.levels[order[k - 1]].elevation + p.levels[order[k - 1]].height);
+            for (int k = g - 1; k >= 0; k--) At(k, (k + 1 < order.Count ? p.levels[order[k + 1]].elevation : 0f) - p.levels[order[k]].height);
+        }
+
+        /// <summary>A level on top of the building (<paramref name="above"/>) or under it, with the building's new-level height and slab, stacked.</summary>
+        public static PartId AddLevel(BuildingPlan p, bool above)
+        {
+            int index = 0;
+            float elevation = 0f;
+            if (p.levels.Count > 0)
+            {
+                var edge = p.levels[0];
+                foreach (var l in p.levels) if (above ? l.index > edge.index : l.index < edge.index) edge = l;
+                index = above ? edge.index + 1 : Mathf.Min(-1, edge.index - 1);
+                elevation = above ? edge.elevation + edge.height : edge.elevation - p.defaultLevelHeight;
+            }
+            var id = AddLevel(p, index, elevation, p.defaultLevelHeight, p.defaultSlab);
+            Stack(p);
+            return id;
         }
 
         public static PartId AddWall(BuildingPlan p, PartId level, IList<Vector2> points, bool closed, float thickness = 0.2f)
@@ -609,10 +642,12 @@ namespace BasicBuilder
                 if (relink) st.toLevel = LevelAbove(p, st.level);
                 else RemoveStairs(p, st.id);
             }
-            // their numbers in height order again
+            // their numbers in height order again, basements under 0 still; the levels stay where they are (stacked again with the next height change)
             var order = new List<PlanLevel>(p.levels);
             order.Sort((a, b) => a.elevation.CompareTo(b.elevation));
-            for (int i = 0; i < p.levels.Count; i++) { var l = p.levels[i]; l.index = order.FindIndex(o => o.id == l.id); p.levels[i] = l; }
+            int ground = order.FindIndex(o => o.index >= 0);
+            if (ground < 0) ground = order.Count;
+            for (int i = 0; i < p.levels.Count; i++) { var l = p.levels[i]; l.index = order.FindIndex(o => o.id == l.id) - ground; p.levels[i] = l; }
             return true;
         }
 

@@ -50,6 +50,10 @@ namespace BasicBuilder
         public float foundationDepth;
         /// <summary>The foundation skirt's material. None: the theme's outside wall material, else the walls' default.</summary>
         public Material foundationMaterial;
+        /// <summary>Floor-to-floor height of new levels (m), as 2.43's building's (M7.4).</summary>
+        public float defaultLevelHeight = 3f;
+        /// <summary>Slab thickness of new levels (m).</summary>
+        public float defaultSlab = 0.2f;
     }
 
     /// <summary>
@@ -260,6 +264,11 @@ namespace BasicBuilder
         public float elevation;
         [Min(0.5f)] public float height;
         [Min(0f)] public float slab;
+        /// <summary>
+        /// Off (Auto Elevation, M7.4): stacked on the levels below (a basement under those above), as 2.43's, whenever a level's
+        /// height changes or a level comes or goes. On: its elevation stays as set.
+        /// </summary>
+        public bool manualElevation;
     }
 
     /// <summary>A corner of a wall, and the edge that leaves it towards the next corner (none on an open wall's last corner).</summary>

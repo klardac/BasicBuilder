@@ -172,13 +172,17 @@ namespace BasicBuilder.EditorTools
             p.theme = b.theme;
             p.foundationDepth = b.foundationDepth;
             p.foundationMaterial = b.foundationMaterial;
+            p.defaultLevelHeight = b.DefaultLevelHeight;
+            p.defaultSlab = b.DefaultSlabThickness;
             var levelOf = new Dictionary<BuildingLevel, PlanLevel>();
             var levels = b.GetLevels();
             foreach (var l in levels)
             {
                 float elevation = root.InverseTransformPoint(l.transform.position).y;
                 var id = BuildingPlanOps.AddLevel(p, l.index, elevation, l.height, l.slabThickness);
-                levelOf[l] = p.levels.Find(x => x.id == id);
+                int at = p.levels.FindIndex(x => x.id == id);
+                var pl = p.levels[at]; pl.manualElevation = !l.autoElevation; p.levels[at] = pl;
+                levelOf[l] = pl;
             }
             r.levels = levels.Count;
             if (levels.Count == 0) { r.blockers.Add("the building has no level"); return f; }

@@ -308,6 +308,22 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(-0.5f, d.GetComponent<MeshFilter>().sharedMesh.bounds.min.y, 1e-4f, "the skirt made");
         }
 
+        [Test]
+        public void A243BuildingsNewLevelSettings_AndALevelSetByHand_AreCarriedOver()
+        {
+            var o = OldHouse("Levels", 80f);
+            var so = new SerializedObject(o.b);
+            so.FindProperty("defaultLevelHeight").floatValue = 2.7f;
+            so.FindProperty("defaultSlabThickness").floatValue = 0.3f;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            var lo = new SerializedObject(o.b.GetLevels()[0]);
+            lo.FindProperty("autoElevation").boolValue = false;
+            lo.ApplyModifiedPropertiesWithoutUndo();
+            var d = Convert(o.b);
+            Assert.AreEqual((2.7f, 0.3f), (d.Plan.defaultLevelHeight, d.Plan.defaultSlab));
+            Assert.IsTrue(d.Plan.levels[0].manualElevation);
+        }
+
         static int CountOf(Transform root, string holder)
         {
             var h = root.Find(holder);
