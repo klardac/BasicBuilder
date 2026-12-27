@@ -305,6 +305,17 @@ namespace BasicBuilder.EditorTools
 
         internal static void Place()
         {
+            var target = DrawTarget.Current();
+            if (target.IsPlan)
+            {
+                // a 3.0 building (or a new one): into its plan, at the view's centre on the level's floor when nothing is selected
+                var view = SceneView.lastActiveSceneView;
+                var at = view != null ? view.pivot : Vector3.zero;
+                float g = BuilderSettings.instance.SafeGrid;
+                at = new Vector3(Mathf.Round(at.x / g) * g, target.floorY, Mathf.Round(at.z / g) * g);
+                if (PlanDraw.Roof(target, at).IsNone) BuilderToolRouter.Refuse("That would break the building's plan, so no roof was made.");
+                return;
+            }
             var w = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponent<BuilderWall>() : null;
             if (w != null && w.closed) { Selection.activeGameObject = RoofOps.OnWall(w).gameObject; return; }
             var parent = AddStairs.Parent(out var c);

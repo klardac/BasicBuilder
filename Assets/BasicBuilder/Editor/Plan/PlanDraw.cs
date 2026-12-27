@@ -90,6 +90,35 @@ namespace BasicBuilder.EditorTools
                 return id;
             });
 
+        /// <summary>
+        /// The Roof button on a 3.0 building, as on 2.x: on the selected closed wall or room a roof following it (the one already
+        /// there is selected instead of a second), else a 6 x 4 m roof of its own round <paramref name="centre"/>. Edited after
+        /// with its corners and edges in the Scene view and in the inspector.
+        /// </summary>
+        public static PartId Roof(DrawTarget t, Vector3 centre)
+        {
+            var d = t.data;
+            var sel = BuilderSelection.Current;
+            if (d != null && sel.Data == d)
+            {
+                var p = d.Plan;
+                var wall = PartId.None;
+                var room = PartId.None;
+                if (sel.PartKind == PartKind.Wall && BuildingPlanOps.Wall(p, sel.PartId) is PlanWall w && w.closed) wall = w.id;
+                else if (sel.PartKind == PartKind.Room) room = sel.PartId;
+                var there = p.roofs.Find(r => (!wall.IsNone && r.source == OutlineSource.FollowWall && r.follow == wall)
+                                           || (!room.IsNone && r.source == OutlineSource.FollowRoom && r.follow == room));
+                if (there != null) { DirectEdit.SelectId(d, there.id); return there.id; }
+                if (!wall.IsNone) return Write(t, "Add Roof", centre, (q, _, __) => BuildingPlanOps.AddRoofOn(q, wall));
+                if (!room.IsNone) return Write(t, "Add Roof", centre, (q, _, __) => BuildingPlanOps.AddRoofOver(q, room));
+            }
+            return Write(t, "Add Roof", centre, (q, b, level) =>
+            {
+                var c = Plan(b, new[] { centre })[0];
+                return BuildingPlanOps.AddRoof(q, level, new[] { c + new Vector2(-3f, -2f), c + new Vector2(3f, -2f), c + new Vector2(3f, 2f), c + new Vector2(-3f, 2f) });
+            });
+        }
+
         static void Style(PlanWall w, WallStyle style, Material front)
         {
             if (style == null) { if (front != null) w.frontMaterial = front; return; }

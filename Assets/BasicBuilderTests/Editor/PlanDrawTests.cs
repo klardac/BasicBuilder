@@ -230,6 +230,49 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void TheRoofButton_OnA3WallRoomOrNothing()
+        {
+            var d = Plan(320f);
+            var p = d.Plan;
+            // the sample's outer wall is closed; a roof follows it
+            var outer = p.walls.First(w => w.closed);
+            DirectEdit.SelectId(d, outer.corners[0].edge);
+            Assert.IsTrue(BuilderToolRouter.CanRun(Capability.EditRoof));
+            int roofs = p.roofs.Count;
+            int group = Undo.GetCurrentGroup();
+            Assert.IsTrue(BuilderToolRouter.Run(Capability.EditRoof, "Roofs", AddRoof.Place));
+            Assert.AreEqual(roofs + 1, d.Plan.roofs.Count);
+            var roof = d.Plan.roofs.Last();
+            Assert.AreEqual(OutlineSource.FollowWall, roof.source);
+            Assert.AreEqual(outer.id, roof.follow);
+            Assert.AreEqual(roof.id, BuilderContext.ActivePlanPart.id, "the roof is selected (to edit it)");
+            Assert.AreEqual(group + 1, Undo.GetCurrentGroup(), "one Undo step");
+            // again on the wall: the roof there is selected, no second one
+            DirectEdit.SelectId(d, outer.corners[0].edge);
+            AddRoof.Place();
+            Assert.AreEqual(roofs + 1, d.Plan.roofs.Count);
+            Assert.AreEqual(roof.id, BuilderContext.ActivePlanPart.id);
+            // on a room
+            var room = d.Plan.rooms.First();
+            DirectEdit.SelectId(d, room.id);
+            AddRoof.Place();
+            Assert.AreEqual(OutlineSource.FollowRoom, d.Plan.roofs.Last().source);
+            Assert.AreEqual(room.id, d.Plan.roofs.Last().follow);
+            // the building alone: a roof of its own
+            DirectEdit.ClearSelection();
+            Selection.activeGameObject = d.gameObject;
+            BuilderContext.Refresh();
+            int before = d.Plan.roofs.Count, legacy = Count<BuilderRoof>();
+            AddRoof.Place();
+            Assert.AreEqual(before + 1, d.Plan.roofs.Count);
+            Assert.AreEqual(OutlineSource.Independent, d.Plan.roofs.Last().source);
+            Assert.AreEqual(4, d.Plan.roofs.Last().corners.Count);
+            Assert.AreEqual(legacy, Count<BuilderRoof>(), "no 2.x roof on the way");
+            Undo.PerformUndo();
+            Assert.AreEqual(before, d.Plan.roofs.Count);
+        }
+
+        [Test]
         public void HundredDrawsUndone_LeaveNoMesh()
         {
             var d = Plan(200f);
