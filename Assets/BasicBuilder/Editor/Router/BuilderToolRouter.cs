@@ -88,7 +88,8 @@ namespace BasicBuilder.EditorTools
         /// <summary>The last message a refused tool gave (for tests).</summary>
         internal static string LastRefusal;
 
-        static void Refuse(string why)
+        /// <summary>Tells the user why something was not done (the Scene view's notice and the Console).</summary>
+        internal static void Refuse(string why)
         {
             LastRefusal = why;
             var view = SceneView.lastActiveSceneView;

@@ -53,10 +53,13 @@ namespace BasicBuilder
         internal void SetPlan(BuildingPlan value) { plan = value; Changed(); }
 
         /// <summary>Call after the plan was changed.</summary>
-        public void Changed() { index = null; Revision++; }
+        public void Changed() { index = null; Revision++; Revisions++; }
+
+        /// <summary>Counts every building's changes (for the drawing tools' snap points: gathered again when it moves on).</summary>
+        public static int Revisions { get; private set; }
 
         public void OnBeforeSerialize() { }
-        public void OnAfterDeserialize() { index = null; Revision++; }
+        public void OnAfterDeserialize() { index = null; Revision++; Revisions++; }
 
         void Reset() { plan = BuildingPlanOps.New(); Changed(); }
 

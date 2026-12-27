@@ -1,0 +1,85 @@
+using System;
+using System.Collections.Generic;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using Object = UnityEngine.Object;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// The shared drawing tools' way into a 3.0 building (M2): a finished drawing goes straight into the BuildingPlan, as one
+    /// Undo step, with no 2.x objects on the way. Nothing is written while drawing (the tool's preview is lines and labels
+    /// only), so Esc leaves nothing behind. With no 3.0 building to draw in, the first drawing makes a new one.
+    /// </summary>
+    internal static class PlanDraw
+    {
+        /// <summary>Adds a part to a plan: (plan, building, level) to the part made, or None to refuse it.</summary>
+        public delegate PartId Add(BuildingPlan plan, BuildingData building, PartId level);
+
+        /// <summary>
+        /// Writes a drawing into <paramref name="t"/>'s building (a new 3.0 building at <paramref name="origin"/> if it has none),
+        /// one Undo step named <paramref name="label"/>, and selects the part made. None when the plan refused it: then
+        /// nothing changed (and no building was made).
+        /// </summary>
+        public static PartId Write(DrawTarget t, string label, Vector3 origin, Add add)
+        {
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            var made = PartId.None;
+            var d = t.data;
+            if (d == null)
+            {
+                var go = new GameObject("Basic Builder 3 • Building");
+                go.transform.position = origin;
+                StageUtility.PlaceGameObjectInCurrentStage(go);
+                d = go.AddComponent<BuildingData>();
+                var p = d.Plan;
+                made = add(p, d, p.levels[0].id);
+                if (made.IsNone || !BuildingPlanOps.Validate(p)) { Object.DestroyImmediate(go); return PartId.None; }
+                d.Changed();
+                BuildingIds.Claim(d);
+                Undo.RegisterCreatedObjectUndo(go, label);
+            }
+            else if (!PlanEdits.Edit(d, label, q => !(made = add(q, d, t.level)).IsNone)) return PartId.None;
+            PlanMeshes.Build(d);
+            Undo.SetCurrentGroupName(label);
+            Undo.CollapseUndoOperations(group);
+            DirectEdit.SelectId(d, made);
+            return made;
+        }
+
+        /// <summary>World points in a building's plan (its x and z).</summary>
+        public static List<Vector2> Plan(BuildingData d, IList<Vector3> world)
+        {
+            var r = new List<Vector2>(world.Count);
+            foreach (var w in world) { var l = d.transform.InverseTransformPoint(w); r.Add(new Vector2(l.x, l.z)); }
+            return r;
+        }
+
+        /// <summary>The index of a part in its list (after an Add the new part is the last).</summary>
+        public static int Last<T>(List<T> list) => list.Count - 1;
+
+        // the walls drawn, as the 2.x tool makes them: a style's or the tool's thickness and materials
+        public static PartId Wall(DrawTarget t, IList<Vector3> world, bool closed, float thickness, WallStyle style, Material front, bool floorUnder) =>
+            Write(t, "Draw Wall", world[0], (q, d, level) =>
+            {
+                var id = BuildingPlanOps.AddWall(q, level, Plan(d, world), closed, style != null ? style.thickness : thickness);
+                if (id.IsNone) return id;
+                var w = q.walls[Last(q.walls)];
+                if (style != null)
+                {
+                    w.alignment = style.alignment;
+                    w.autoHeight = style.autoHeight;
+                    w.height = style.height;
+                    w.frontMaterial = style.frontMaterial;
+                    w.backMaterial = style.backMaterial;
+                    w.edgeMaterial = style.edgeMaterial;
+                    w.jambMaterial = style.jambMaterial;
+                }
+                else if (front != null) w.frontMaterial = front;
+                if (closed && floorUnder && BuildingPlanOps.AddFloorUnder(q, id).IsNone) return PartId.None;
+                return id;
+            });
+    }
+}

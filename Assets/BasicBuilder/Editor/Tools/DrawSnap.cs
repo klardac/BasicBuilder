@@ -23,7 +23,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Counts the scene's changes and the parts' rebuilds: what was gathered for an older count is gathered again.</summary>
-        public static int Version => changes * 7919 + BuilderSystem.Revision;
+        public static int Version => changes * 7919 + BuilderSystem.Revision + BuildingData.Revisions * 104729;
         static int changes;
 
         static DrawSnap()
@@ -56,6 +56,29 @@ namespace BasicBuilder.EditorTools
 
         static void Gather(float y, List<Vector3> corners, List<(Vector3 a, Vector3 b)> sides)
         {
+            // 3.0 walls: the same corners, middles and lines (one tool set for both systems)
+            foreach (var d in Object.FindObjectsByType<BuildingData>(FindObjectsSortMode.None))
+            {
+                var p = d.Plan;
+                if (!d.isActiveAndEnabled || p == null) continue;
+                foreach (var w in p.walls)
+                {
+                    int li = p.levels.FindIndex(l => l.id == w.level);
+                    if (li < 0 || w.corners.Count < 2) continue;
+                    float level = p.levels[li].elevation + w.baseOffset;
+                    if (Mathf.Abs(d.transform.TransformPoint(new Vector3(0f, level, 0f)).y - y) > 0.1f) continue;
+                    int n = w.corners.Count;
+                    var pts = new List<Vector3>(n);
+                    foreach (var c in w.corners)
+                    {
+                        var q = d.transform.TransformPoint(new Vector3(c.position.x, level, c.position.y));
+                        q.y = y;
+                        pts.Add(q);
+                    }
+                    corners.AddRange(pts);
+                    for (int i = 0; i < (w.closed && n >= 3 ? n : n - 1); i++) sides.Add((pts[i], pts[(i + 1) % n]));
+                }
+            }
             foreach (var w in Object.FindObjectsByType<BuilderWall>(FindObjectsSortMode.None))
             {
                 if (!w.isActiveAndEnabled || w.points.Count < 2) continue;

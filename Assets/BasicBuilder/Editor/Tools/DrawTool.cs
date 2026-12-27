@@ -71,6 +71,9 @@ namespace BasicBuilder.EditorTools
         /// <summary>A rectangle by two corners: a room.</summary>
         static bool TwoCorners => CurrentMode == Mode.Room;
 
+        // where the drawing goes (a 2.x level, a 3.0 building, a new building), worked out each pass; and where it was started
+        static DrawTarget target, started;
+
         static bool FloorUnderRoom
         {
             get => EditorPrefs.GetBool(FloorPref, true);
@@ -116,7 +119,8 @@ namespace BasicBuilder.EditorTools
             int id = GUIUtility.GetControlID(FocusType.Passive);
             if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(id);
 
-            PartOps.DefaultParent(out float floorY);
+            target = DrawTarget.Current();
+            float floorY = target.floorY;
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
             {
                 hoverValid = !panel.Contains(e.mousePosition) && Pick(e.mousePosition, floorY, e, out hover);
@@ -162,6 +166,7 @@ namespace BasicBuilder.EditorTools
 
             if (e.type == EventType.MouseDown && e.button == 0 && !e.alt && hoverValid)
             {
+                if (points.Count == 0) started = target;
                 bool closesLoop = points.Count >= 3 && (HandleUtility.WorldToGUIPoint(points[0]) - e.mousePosition).magnitude < 12f;
                 bool doubleClick = EditorApplication.timeSinceStartup - lastClick < 0.3 && points.Count >= 2;
                 lastClick = EditorApplication.timeSinceStartup;
@@ -218,7 +223,7 @@ namespace BasicBuilder.EditorTools
             else if (!e.control)
             {
                 // snap in the parent's space (the building may be rotated; a house makes a building of its own)
-                var parent = CurrentMode == Mode.House ? null : PartOps.DefaultParent(out _);
+                var parent = CurrentMode == Mode.House ? null : target.frame;
                 float g = BuilderSettings.instance.SafeGrid;
                 Vector3 local = parent != null ? parent.InverseTransformPoint(p) : p;
                 local.x = Mathf.Round(local.x / g) * g;
@@ -281,7 +286,7 @@ namespace BasicBuilder.EditorTools
                     string text = typed.Length > 0 ? $"{typed}_ m  (Enter)" : Units.Length(len);
                     if (TwoCorners)
                     {
-                        var parent = PartOps.DefaultParent(out _);
+                        var parent = target.frame;
                         var d = parent != null ? parent.InverseTransformVector(hover - points[0]) : hover - points[0];
                         text = $"{Units.Length(Mathf.Abs(d.x))} × {Units.Length(Mathf.Abs(d.z))}";
                     }
@@ -326,8 +331,17 @@ namespace BasicBuilder.EditorTools
                 var o = EditorGUILayout.ObjectField(new GUIContent("Material / Texture", "Used for what you draw (a texture gets a material made for it)."), Surface, typeof(Object), false);
                 if (o == null || o is Material || o is Texture2D) Surface = o;
             }
-            var b = LevelOps.FindBuilding();
-            string where = b != null && b.ActiveLevel != null ? $"On {b.name} / {b.ActiveLevel.name}" : "No building selected: drawing at height 0";
+            string where;
+            if (target.IsPlan)
+                where = target.data != null ? $"On {target.data.name} / Level {target.data.Plan.levels.FindIndex(l => l.id == target.level) + 1} (Plan 3.0)" : "No building selected: a new Plan 3.0 building";
+            else
+            {
+                var b = LevelOps.FindBuilding();
+                where = b != null && b.ActiveLevel != null ? $"On {b.name} / {b.ActiveLevel.name}" : "No building selected: drawing at height 0";
+            }
+            var (modeNeed, modeName) = Needs(CurrentMode);
+            if (BuilderToolRouter.WhyNotFor(target.IsPlan ? (target.data != null ? BackendKind.Plan : BackendKind.None) : BackendKind.Legacy, modeNeed, modeName) is string off)
+                GUILayout.Label(off, EditorStyles.wordWrappedMiniLabel);
             GUILayout.Label(where, EditorStyles.miniLabel);
             GUILayout.Label("Click: corner   Type a length + Enter: exact corner   First corner / Enter: finish   Backspace: undo   Esc / right click: leave   Shift: 45°   Ctrl: free (no grid, no snapping to walls)", EditorStyles.wordWrappedMiniLabel);
             // as high as what is in it
@@ -345,7 +359,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>The axis-aligned rectangle (in the active level's plan) with these opposite corners, closed.</summary>
         internal static List<Vector3> Rectangle(Vector3 a, Vector3 b)
         {
-            var parent = PartOps.DefaultParent(out _);
+            var parent = target.frame;
             Vector3 la = parent != null ? parent.InverseTransformPoint(a) : a, lb = parent != null ? parent.InverseTransformPoint(b) : b;
             var l = new List<Vector3> { la, new Vector3(lb.x, la.y, la.z), new Vector3(lb.x, la.y, lb.z), new Vector3(la.x, la.y, lb.z) };
             // counter-clockwise in plan (x, z), the way the other tools draw rooms: the walls' fronts face out
@@ -372,7 +386,9 @@ namespace BasicBuilder.EditorTools
         /// <summary>A room whose walls' outer faces are on the clicked corners.</summary>
         void FinishRoom()
         {
-            var parent = PartOps.DefaultParent(out _);
+            if (!Check()) return;
+            if (target.IsPlan) { FinishPlan(true); return; }
+            var parent = target.frame;
             Vector3 a = parent != null ? parent.InverseTransformPoint(points[0]) : points[0], b = parent != null ? parent.InverseTransformPoint(points[1]) : points[1];
             var style = Style;
             float t = style != null ? style.thickness : Thickness;
@@ -429,6 +445,35 @@ namespace BasicBuilder.EditorTools
             Selection.activeGameObject = h.gameObject;
         }
 
+        /// <summary>
+        /// As the drawing is written: the same system and building it was started on (the selection can change while drawing),
+        /// and one that can take it. Else it is dropped with the reason.
+        /// </summary>
+        bool Check()
+        {
+            var (need, what) = Needs(CurrentMode);
+            var now = DrawTarget.Current();
+            bool ok = now.system == started.system && now.data == started.data;
+            if (!ok) BuilderToolRouter.Refuse("The selection changed while drawing, so nothing was made. Draw it again.");
+            else ok = BuilderToolRouter.Confirm(now.IsPlan ? now.data : (Object)now.frame, need, what);
+            if (!ok) points.Clear();
+            return ok;
+        }
+
+        // a drawing into a 3.0 building: straight into its plan, one Undo step
+        void FinishPlan(bool closed)
+        {
+            var pts = new List<Vector3>(points);
+            points.Clear();
+            typed = "";
+            var made = CurrentMode switch
+            {
+                Mode.Walls => PlanDraw.Wall(target, pts, closed, Thickness, Style, SurfaceMaterial, FloorUnderRoom),
+                _ => PartId.None,
+            };
+            if (made.IsNone) BuilderToolRouter.Refuse("That would break the building's plan, so nothing was made.");
+        }
+
         const string RoofPref = "BasicBuilder.Draw.RoofOnRoom";
         static bool RoofOnRoom { get => EditorPrefs.GetBool(RoofPref, false); set => EditorPrefs.SetBool(RoofPref, value); }
 
@@ -447,7 +492,9 @@ namespace BasicBuilder.EditorTools
             }
             int min = closed ? 3 : 2;
             if (points.Count < min) return;
-            var parent = PartOps.DefaultParent(out _);
+            if (!Check()) return;
+            if (target.IsPlan) { FinishPlan(closed); return; }
+            var parent = target.frame;
             var local = new List<PlanPoint>();
             int seg = BuilderSettings.instance.cornerSegments;
             foreach (var p in points)

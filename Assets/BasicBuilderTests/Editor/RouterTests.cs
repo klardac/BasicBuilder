@@ -67,8 +67,9 @@ namespace BasicBuilder.Tests
             StringAssert.StartsWith("New Building Mode · Legacy 2.x", SystemIndicator.Look().text);
 
             BuilderContext.NewBuildingSystem = BackendKind.Plan;
-            Assert.IsFalse(BuilderToolRouter.CanRun(Capability.DrawWall), "new 3.0 buildings: the tools not moved yet are off");
-            StringAssert.Contains("Plan 3.0", BuilderToolRouter.WhyNot(Capability.DrawWall, "Walls"));
+            Assert.IsTrue(BuilderToolRouter.CanRun(Capability.DrawWall), "new 3.0 buildings: the tools moved (M2) are on");
+            Assert.IsFalse(BuilderToolRouter.CanRun(Capability.PlaceColumns), "the tools not moved yet are off");
+            StringAssert.Contains("Plan 3.0", BuilderToolRouter.WhyNot(Capability.PlaceColumns, "Columns"));
             StringAssert.StartsWith("New Building Mode · Plan 3.0 Alpha", SystemIndicator.Look().text);
         }
 
@@ -113,7 +114,6 @@ namespace BasicBuilder.Tests
             // the tool's own ways in (shortcut, palette) stop there too
             var tool = ToolManager.activeToolType;
             PlaceColumnsTool.Activate();
-            DrawTool.Activate(DrawTool.Mode.Walls);
             PlaceOpeningsTool.Activate();
             Assert.AreEqual(tool, ToolManager.activeToolType, "no 2.x tool starts on a 3.0 building");
             Assert.AreEqual(columns, Object.FindObjectsByType<BuilderColumn>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "no 2.x column under a 3.0 building");
