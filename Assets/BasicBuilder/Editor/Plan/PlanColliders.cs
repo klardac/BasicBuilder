@@ -58,9 +58,14 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             Leave(settings);
-            Clear(holder);
-            if (p.colliders == PartCollider.Mesh) Add<MeshCollider>(holder, "Mesh").sharedMesh = render;
-            else Simple(p, holder, want, settings);
+            if (p.colliders == PartCollider.Mesh) { Clear(holder); Add<MeshCollider>(holder, "Mesh").sharedMesh = render; }
+            else
+            {
+                // M5.7a: the colliders there are set again rather than destroyed and made again (a MouseUp's largest cost)
+                Reuse(holder);
+                try { Simple(p, holder, want, settings); }
+                finally { Unused(); }
+            }
             foreach (var c in holder.GetComponentsInChildren<Collider>(true))
             {
                 c.isTrigger = settings.isTrigger;
@@ -97,8 +102,49 @@ namespace BasicBuilder.EditorTools
             settings.key = "";
         }
 
+        // what a holder had, to be used again: its groups' boxes, and its other colliders' objects by name
+        static readonly Dictionary<Transform, (List<BoxCollider> boxes, int next)> boxesOf = new Dictionary<Transform, (List<BoxCollider>, int)>();
+        static readonly Dictionary<string, List<GameObject>> objectsOf = new Dictionary<string, List<GameObject>>();
+        static readonly List<Transform> groupsOf = new List<Transform>();
+
+        static void Reuse(Transform holder)
+        {
+            boxesOf.Clear(); objectsOf.Clear(); groupsOf.Clear();
+            for (int i = 0; i < holder.childCount; i++)
+            {
+                var c = holder.GetChild(i);
+                if (c.name.StartsWith("Boxes")) { boxesOf[c] = (new List<BoxCollider>(c.GetComponents<BoxCollider>()), 0); groupsOf.Add(c); }
+                else
+                {
+                    if (!objectsOf.TryGetValue(c.name, out var l)) objectsOf[c.name] = l = new List<GameObject>();
+                    l.Add(c.gameObject);
+                }
+            }
+        }
+
+        // what was not used again goes
+        static void Unused()
+        {
+            foreach (var g in groupsOf)
+            {
+                if (g == null) continue;
+                var (boxes, next) = boxesOf[g];
+                if (next == 0) { Object.DestroyImmediate(g.gameObject); continue; }
+                for (int i = next; i < boxes.Count; i++) Object.DestroyImmediate(boxes[i]);
+            }
+            foreach (var l in objectsOf.Values) foreach (var go in l) if (go != null) Object.DestroyImmediate(go);
+            boxesOf.Clear(); objectsOf.Clear(); groupsOf.Clear();
+        }
+
         static T Add<T>(Transform holder, string name) where T : Collider
         {
+            if (objectsOf.TryGetValue(name, out var had))
+                for (int i = 0; i < had.Count; i++)
+                    if (had[i] != null && had[i].TryGetComponent(out T same))
+                    {
+                        had.RemoveAt(i);
+                        return same;
+                    }
             var go = new GameObject(name) { layer = holder.gameObject.layer };
             go.transform.SetParent(holder, false);
             return go.AddComponent<T>();
@@ -124,7 +170,18 @@ namespace BasicBuilder.EditorTools
                 group.SetParent(holder, false);
                 group.localRotation = rotation;
             }
-            var b = group.gameObject.AddComponent<BoxCollider>();
+            BoxCollider b;
+            if (boxesOf.TryGetValue(group, out var pool) && pool.next < pool.boxes.Count)
+            {
+                b = pool.boxes[pool.next];
+                boxesOf[group] = (pool.boxes, pool.next + 1);
+            }
+            else
+            {
+                b = group.gameObject.AddComponent<BoxCollider>();
+                if (boxesOf.TryGetValue(group, out pool)) { pool.boxes.Add(b); boxesOf[group] = (pool.boxes, pool.next + 1); }
+                else { boxesOf[group] = (new List<BoxCollider> { b }, 1); groupsOf.Add(group); }
+            }
             b.center = Quaternion.Inverse(rotation) * centre;
             b.size = size;
         }

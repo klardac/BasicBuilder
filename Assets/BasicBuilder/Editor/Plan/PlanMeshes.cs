@@ -221,21 +221,28 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             bool lightmap = Lightmapped(d);
-            string key = Pieces(d.Plan, l, lightmap);
-            if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh) { Show(mf, mr, same.mesh, l.materials); PlanColliders.Sync(d, key, same.mesh); PlanDoors.Sync(d); return; }
+            string key;
+            using (PlanTiming.Time("build: pieces")) key = Pieces(d.Plan, l, lightmap);
+            if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh)
+            {
+                Show(mf, mr, same.mesh, l.materials);
+                using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key, same.mesh);
+                using (PlanTiming.Time("build: doors")) PlanDoors.Sync(d);
+                return;
+            }
             if (!shared.TryGetValue(key, out var s))
             {
                 var mesh = new Mesh { name = "Basic Builder 3 • " + d.name, hideFlags = HideFlags.HideAndDontSave };
                 s = shared[key] = new Shared { mesh = mesh };
-                Combine(l.order, mesh, lightmap: lightmap);
-                s.picking = PickingOf(l.order, mesh);
+                using (PlanTiming.Time("build: combine")) Combine(l.order, mesh, lightmap: lightmap);
+                using (PlanTiming.Time("build: picking")) s.picking = PickingOf(l.order, mesh);
             }
             s.users++; // before the old one is let go, so a mesh kept is never made again
             Release(l);
             l.key = key;
             Show(mf, mr, s.mesh, l.materials);
-            PlanColliders.Sync(d, key, s.mesh);
-            PlanDoors.Sync(d);
+            using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key, s.mesh);
+            using (PlanTiming.Time("build: doors")) PlanDoors.Sync(d);
         }
 
         /// <summary>The picking data of the building's shared mesh; none while it is dragged or not built.</summary>
@@ -365,7 +372,7 @@ namespace BasicBuilder.EditorTools
             uvOf.Clear();
             l.revision = int.MinValue;
             Build(d);
-            Anchors.EndPreview(d);
+            using (PlanTiming.Time("end preview: anchors")) Anchors.EndPreview(d);
         }
 
         // Whether wall i may join wall `changed`, where that one is now or where it was: an open wall (a closed one takes no

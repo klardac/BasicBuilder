@@ -20,16 +20,20 @@ namespace BasicBuilder.EditorTools
                 return false;
             }
             BuildingIds.Claim(data);
-            string before = JsonUtility.ToJson(data.Plan);
-            Anchors.BeforeEdit(data);
-            Undo.RecordObject(data, label);
-            bool ok = change(data.Plan) && BuildingPlanOps.Validate(data.Plan);
+            string before;
+            using (PlanTiming.Time("edit: plan copied")) before = JsonUtility.ToJson(data.Plan);
+            using (PlanTiming.Time("edit: anchors before")) Anchors.BeforeEdit(data);
+            using (PlanTiming.Time("edit: Undo record")) Undo.RecordObject(data, label);
+            bool ok;
+            using (PlanTiming.Time("edit: change")) ok = change(data.Plan);
+            using (PlanTiming.Time("edit: validate")) ok = ok && BuildingPlanOps.Validate(data.Plan);
             if (!ok) JsonUtility.FromJsonOverwrite(before, data.Plan);
             data.Changed();
             if (ok)
             {
                 EditorUtility.SetDirty(data);
-                int lost = Anchors.Follow(data, data.Plan, true);
+                int lost;
+                using (PlanTiming.Time("edit: anchors follow")) lost = Anchors.Follow(data, data.Plan, true);
                 if (lost > 0) Debug.LogWarning($"{data.name}: {lost} anchored object(s) lost their part and stay where they are.", data);
             }
             return ok;
