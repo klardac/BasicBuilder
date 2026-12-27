@@ -852,6 +852,61 @@ namespace BasicBuilder.EditorTools
             return id;
         }
 
+        /// <summary>
+        /// A roof window, chimney, solar panels or water heater in the middle of the roof's largest slope (2.43's Add buttons),
+        /// one Undo step, selected; move it where you want it.
+        /// </summary>
+        internal static PartId AddRoofPartOnSlope(BuildingData d, PartId roof, RoofPartKind kind, SolarKind solar = SolarKind.Panels)
+        {
+            var p = d.Plan;
+            int i = p.roofs.FindIndex(r => r.id == roof);
+            if (i < 0) return PartId.None;
+            var at = new RoofMesher.Surface(PlanGeometry.Roof(p, i, out _)).Middle();
+            var id = PartId.None;
+            PlanEdits.Edit(d, "Add " + (kind == RoofPartKind.Solar && solar == SolarKind.WaterHeater ? "Water Heater" : kind.ToString()), q =>
+            {
+                id = BuildingPlanOps.AddRoofPart(q, roof, kind, at);
+                if (id.IsNone) return false;
+                var rp = q.roofs[i].parts.Find(x => x.id == id);
+                if (kind == RoofPartKind.Solar) rp.solar = solar;
+                return true;
+            });
+            PlanMeshes.Build(d);
+            if (!id.IsNone) SelectId(d, id);
+            return id;
+        }
+
+        /// <summary>An independent roof made to follow the closed wall it sits on (its outline's middle within 1 m), one Undo step. Null when done, else why not.</summary>
+        internal static string FollowWallUnder(BuildingData d, PartId roof)
+        {
+            var p = d.Plan;
+            var r = BuildingPlanOps.Roof(p, roof);
+            if (r == null || r.source != OutlineSource.Independent) return "That roof already follows a wall or room.";
+            Vector2 Middle(IEnumerable<Vector2> pts) { Vector2 s = Vector2.zero; int n = 0; foreach (var q in pts) { s += q; n++; } return n > 0 ? s / n : s; }
+            var m = Middle(r.corners.ConvertAll(c => c.position));
+            PlanWall best = null;
+            float nearest = 1f;
+            foreach (var w in p.walls)
+            {
+                if (!w.closed || w.corners.Count < 3 || w.level != r.level) continue;
+                float far = Vector2.Distance(Middle(w.corners.ConvertAll(c => c.position)), m);
+                if (far < nearest) { nearest = far; best = w; }
+            }
+            if (best == null) return "There is no closed wall under this roof on its level.";
+            var wall = best.id;
+            bool ok = PlanEdits.Edit(d, "Follow Wall", q => BuildingPlanOps.FollowWall(q, roof, wall));
+            PlanMeshes.Build(d);
+            return ok ? null : "That would break the building's plan.";
+        }
+
+        /// <summary>An independent roof's outline made a rectangle (sloped roofs need square corners), one Undo step.</summary>
+        internal static bool RectangleRoof(BuildingData d, PartId roof)
+        {
+            bool ok = PlanEdits.Edit(d, "Roof Rectangle", q => BuildingPlanOps.RectangleRoof(q, roof));
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
         /// <summary>Stairs at a plan point of a level, with a railing on their right, one Undo step.</summary>
         internal static PartId AddStairs(BuildingData d, PartId level, Vector2 at)
         {

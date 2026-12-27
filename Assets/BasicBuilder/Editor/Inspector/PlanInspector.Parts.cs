@@ -114,6 +114,16 @@ namespace BasicBuilder.EditorTools
                         if (GUILayout.Button("Select", GUILayout.Width(60f))) Select(d, pid);
                     }
                 }
+            Buttons(("Add Roof Window", true, () => DirectEdit.AddRoofPartOnSlope(d, id, RoofPartKind.Window)),
+                ("Add Solar Panels", true, () => DirectEdit.AddRoofPartOnSlope(d, id, RoofPartKind.Solar)),
+                ("Add Water Heater", true, () => DirectEdit.AddRoofPartOnSlope(d, id, RoofPartKind.Solar, SolarKind.WaterHeater)));
+            Buttons(("Add Chimney", true, () => DirectEdit.AddRoofPartOnSlope(d, id, RoofPartKind.Chimney)));
+            bool independent = r.source == OutlineSource.Independent;
+            if (independent && GUILayout.Button(new GUIContent("Follow The Wall Under It", "Ties the roof to the closed wall it sits on: move, reshape or thicken the wall and the roof goes along.")))
+                if (DirectEdit.FollowWallUnder(d, id) is string why) PlanFields.Refused = why;
+            if (independent && r.type != RoofType.Flat && !RoofMesher.CanSlope(PlanOps.ToNodes(PlanGeometry.RoofOutline(f.plan, r), true), r.type)
+                && GUILayout.Button(new GUIContent("Make The Outline A Rectangle", "Sloped roofs need square corners: moves the corners onto the outline's bounding rectangle.")))
+                DirectEdit.RectangleRoof(d, id);
             Buttons(("Unlink Outline", r.source != OutlineSource.Independent, () => DirectEdit.UnlinkRoof(d, id)), ("Select Building", true, () => SelectBuilding(d)));
         }
 

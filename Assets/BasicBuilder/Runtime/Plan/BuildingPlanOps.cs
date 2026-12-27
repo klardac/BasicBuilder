@@ -608,6 +608,38 @@ namespace BasicBuilder
         public static bool RemoveRailing(BuildingPlan p, PartId id) => p.railings.RemoveAll(r => r.id == id) > 0;
 
         /// <summary>A roof that follows something gets its outline now as corners of its own (and its walls' thickness for its gables).</summary>
+        /// <summary>An independent roof made to follow a closed wall (2.43's Follow The Wall Under It): its outline, level and top the wall's.</summary>
+        public static bool FollowWall(BuildingPlan p, PartId roof, PartId wall)
+        {
+            var r = Roof(p, roof);
+            var w = Wall(p, wall);
+            if (r == null || r.source != OutlineSource.Independent || w == null || !w.closed || w.corners.Count < 3) return false;
+            r.source = OutlineSource.FollowWall;
+            r.follow = wall;
+            r.level = w.level;
+            r.corners = new List<PlanCorner>();
+            r.raise = 0f;
+            return true;
+        }
+
+        /// <summary>An independent roof's outline made its bounding rectangle, square to its first side (2.43's Make The Outline A Rectangle).</summary>
+        public static bool RectangleRoof(BuildingPlan p, PartId roof)
+        {
+            var r = Roof(p, roof);
+            if (r == null || r.source != OutlineSource.Independent || r.corners.Count < 3) return false;
+            Vector2 u = (r.corners[1].position - r.corners[0].position).normalized;
+            if (u.sqrMagnitude < 1e-8f) u = Vector2.right;
+            var v = new Vector2(-u.y, u.x);
+            float u0 = float.MaxValue, u1 = float.MinValue, v0 = float.MaxValue, v1 = float.MinValue;
+            foreach (var c in r.corners)
+            {
+                float a = Vector2.Dot(c.position, u), b = Vector2.Dot(c.position, v);
+                u0 = Mathf.Min(u0, a); u1 = Mathf.Max(u1, a); v0 = Mathf.Min(v0, b); v1 = Mathf.Max(v1, b);
+            }
+            r.corners = Corners(new[] { u * u0 + v * v0, u * u1 + v * v0, u * u1 + v * v1, u * u0 + v * v1 });
+            return true;
+        }
+
         public static bool UnlinkRoof(BuildingPlan p, PartId roof, IList<Vector2> outline, float gableThickness)
         {
             var r = Roof(p, roof);

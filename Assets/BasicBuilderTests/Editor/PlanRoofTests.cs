@@ -55,6 +55,60 @@ namespace BasicBuilder.Tests
             return set;
         }
 
+        [Test]
+        public void TheRoofsAddButtons_PutEachPartOnItsLargestSlope_OneUndoStepEach_Selected()
+        {
+            var d = House();
+            var roof = d.Plan.roofs[0].id;
+            foreach (var (kind, solar) in new[] { (RoofPartKind.Window, SolarKind.Panels), (RoofPartKind.Solar, SolarKind.Panels), (RoofPartKind.Solar, SolarKind.WaterHeater), (RoofPartKind.Chimney, SolarKind.Panels) })
+            {
+                Undo.IncrementCurrentGroup();
+                int before = d.Plan.roofs[0].parts.Count;
+                var id = DirectEdit.AddRoofPartOnSlope(d, roof, kind, solar);
+                Assert.IsFalse(id.IsNone, kind.ToString());
+                var rp = d.Plan.roofs[0].parts.Find(x => x.id == id);
+                Assert.AreEqual(kind, rp.kind);
+                if (kind == RoofPartKind.Solar) Assert.AreEqual(solar, rp.solar);
+                // on a slope of the 6 x 4 gable: inside the outline, off the ridge (y = 2)
+                Assert.IsTrue(rp.at.x > 0f && rp.at.x < 6f && rp.at.y > 0f && rp.at.y < 4f, $"{kind} at {rp.at}");
+                Assert.Greater(Mathf.Abs(rp.at.y - 2f), 0.5f, "on a slope, not the ridge");
+                Assert.IsTrue(DirectEdit.SelectedPart(out var sd, out var selected) && sd == d && selected == id, "selected");
+                Undo.IncrementCurrentGroup();
+                Undo.PerformUndo();
+                Assert.AreEqual(before, d.Plan.roofs[0].parts.Count, "one Undo step");
+                Undo.PerformRedo();
+            }
+            DirectEdit.ClearSelection();
+        }
+
+        [Test]
+        public void ARoofOfItsOwn_FollowsTheWallUnderIt_AndASkewedOneIsMadeARectangle()
+        {
+            var d = House();
+            var roof = d.Plan.roofs[0].id;
+            var outline = Outline(d);
+            Assert.IsTrue(DirectEdit.UnlinkRoof(d, roof));
+            Assert.AreEqual(OutlineSource.Independent, d.Plan.roofs[0].source);
+            Assert.IsNull(DirectEdit.FollowWallUnder(d, roof));
+            Assert.AreEqual((OutlineSource.FollowWall, d.Plan.walls[0].id), (d.Plan.roofs[0].source, d.Plan.roofs[0].follow));
+            var back = Outline(d);
+            Assert.AreEqual(outline.Count, back.Count);
+            for (int i = 0; i < back.Count; i++) Assert.Less(Vector2.Distance(outline[i], back[i]), 1e-4f, "its wall's outline again");
+            Assert.IsNotNull(DirectEdit.FollowWallUnder(d, roof), "already follows it");
+
+            // a skewed outline of its own: no gable on it, until made a rectangle
+            PartId own = default;
+            Assert.IsTrue(PlanEdits.Edit(d, "Skewed", p => !(own = BuildingPlanOps.AddRoof(p, p.levels[0].id, new[] { new Vector2(10, 0), new Vector2(16, 0), new Vector2(17, 4), new Vector2(10, 4) }, RoofType.Gable)).IsNone));
+            var r = BuildingPlanOps.Roof(d.Plan, own);
+            Assert.IsFalse(RoofMesher.CanSlope(PlanOps.ToNodes(PlanGeometry.RoofOutline(d.Plan, r), true), RoofType.Gable));
+            Assert.IsTrue(DirectEdit.RectangleRoof(d, own));
+            r = BuildingPlanOps.Roof(d.Plan, own);
+            Assert.AreEqual(4, r.corners.Count);
+            Assert.IsTrue(RoofMesher.CanSlope(PlanOps.ToNodes(PlanGeometry.RoofOutline(d.Plan, r), true), RoofType.Gable));
+            Assert.AreEqual(new Vector2(17, 4), r.corners[2].position, "its bounding rectangle");
+            Assert.IsNotNull(DirectEdit.FollowWallUnder(d, own), "no wall under it");
+        }
+
         [TestCase(RoofType.Flat)]
         [TestCase(RoofType.Shed)]
         [TestCase(RoofType.Gable)]
