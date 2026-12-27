@@ -158,7 +158,8 @@ namespace BasicBuilder.Tests
             Selection.activeGameObject = d.gameObject;
             BuilderContext.Refresh();
             Assert.IsTrue(BuilderToolRouter.CanRun(Capability.DrawWall));
-            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.DrawRailing, "Railings"));
+            Assert.IsTrue(BuilderToolRouter.Confirm(d, Capability.DrawRailing, "Railings"), "railings since M4.3");
+            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.PlaceColumns, "Columns"));
             Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.CreateHouse, "Houses"));
         }
 
