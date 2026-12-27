@@ -17,6 +17,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Every button, in its first order: its id, its name in the settings and its icon.</summary>
         internal static readonly (string id, string name, string icon)[] All =
         {
+            (SystemIndicator.Id, "System (Legacy 2.x / Plan 3.0)", null),
             (LevelDropdown.Id, "Level", null),
             (DrawHouse.Id, "House", "house"),
             (DrawRoom.Id, "Room", "room"),
