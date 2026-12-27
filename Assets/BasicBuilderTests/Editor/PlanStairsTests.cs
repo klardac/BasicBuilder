@@ -418,6 +418,32 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void DeletingTheMiddleLevel_LeavesTheOnesAboveAndBelowAsTheyWere()
+        {
+            var d = House(made, 800f, 8f, 7f, 3);
+            var l = d.Plan.levels.Select(x => x.id).ToList();
+            var topWall = d.Plan.walls.First(w => w.level == l[2]).id;
+            Assert.IsTrue(PlanEdits.Edit(d, "Roof", q => !BuildingPlanOps.AddRoofOn(q, topWall).IsNone));
+            var topStairs = Stairs(d, 2, new Vector2(0.8f, 0.9f), 90f);
+            var groundStairs = Stairs(d, 0, new Vector2(7.2f, 3.1f), 270f);
+            string Of(BuildingPlan p, PartId level) => string.Join("|",
+                p.walls.Where(w => w.level == level).Select(w => JsonUtility.ToJson(w)).Concat(
+                p.floors.Where(f => f.level == level).Select(f => JsonUtility.ToJson(f))).Concat(
+                p.roofs.Where(r => r.level == level).Select(r => JsonUtility.ToJson(r))).Concat(
+                p.stairs.Where(st => st.level == level && st.id != groundStairs).Select(st => JsonUtility.ToJson(st))).Concat(
+                p.railings.Where(r => r.level == level).Select(r => JsonUtility.ToJson(r))).Concat(
+                p.levels.Where(x => x.id == level).Select(x => x.elevation.ToString("R") + "/" + x.height.ToString("R"))));
+            string below = Of(d.Plan, l[0]), above = Of(d.Plan, l[2]);
+            int roofs = d.Plan.roofs.Count;
+            Assert.IsNull(DirectEdit.DeleteLevel(d, l[1], relink: true));
+            Assert.AreEqual(below, Of(d.Plan, l[0]), "the ground floor as it was");
+            Assert.AreEqual(above, Of(d.Plan, l[2]), "the top floor as it was: its walls, floor, roof, stairs and railing");
+            Assert.AreEqual(roofs, d.Plan.roofs.Count);
+            Assert.IsNotNull(BuildingPlanOps.Stairs(d.Plan, topStairs));
+            Assert.AreEqual(l[2], BuildingPlanOps.Stairs(d.Plan, groundStairs).toLevel);
+        }
+
+        [Test]
         public void ALevelsHeight_MovesEverythingAbove_InOneUndoStep()
         {
             var d = House(made, 720f, 8f, 7f, 2);

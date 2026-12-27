@@ -188,6 +188,47 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void SharedWalls_SurviveARealSceneSavedClosedAndOpened()
+        {
+            const string path = "Assets/BasicBuilderTests/SharedWallsScene.unity";
+            // the Test Runner's own scene is an untitled one: this test works in a scene of its own, and leaves an empty one
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            try
+            {
+                var go = new GameObject("Shared Walls House");
+                UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, scene);
+                var d = go.AddComponent<BuildingData>();
+                Selection.activeGameObject = go;
+                BuilderContext.Refresh();
+                Room(d, 0f, 0f, 12f, 4f);
+                Room(d, 0f, -3f, 4f, 0f);
+                Room(d, 4f, -3f, 8f, 0f);
+                var h = new PlanHover { valid = true, data = d, wall = 0, edge = 1, along = 2f, up = 1f };
+                Assert.IsFalse(PlanOpeningPlace.Place(h, OpeningKind.Door, 2f, 0.9f, 2.1f, 0f).IsNone);
+                PlanMeshes.Build(d);
+                var outlines = d.Plan.rooms.ToDictionary(r => r.id, r => PlanGeometry.RoomOutline(d.Plan, r).Select(x => x.position).ToList());
+                string plan = JsonUtility.ToJson(d.Plan);
+                Assert.IsTrue(UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene, path));
+                Selection.objects = new Object[0];
+                DirectEdit.ClearSelection();
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single); // closed
+                Assert.IsNull(Object.FindAnyObjectByType<BuildingData>(), "closed");
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path, UnityEditor.SceneManagement.OpenSceneMode.Single);
+                var back = scene.GetRootGameObjects().Select(g => g.GetComponent<BuildingData>()).Single(x => x != null);
+                Assert.AreEqual(plan, JsonUtility.ToJson(back.Plan), "the plan as saved: ids, splits, rooms, the door");
+                foreach (var r in back.Plan.rooms)
+                    CollectionAssert.AreEqual(outlines[r.id], PlanGeometry.RoomOutline(back.Plan, r).Select(x => x.position).ToList());
+                PlanMeshes.Build(back);
+                Assert.Greater(back.GetComponent<MeshFilter>().sharedMesh.vertexCount, 0, "built again after opening");
+            }
+            finally
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        [Test]
         public void ADoorOnAPartlySharedWall_IsAWayThrough_AndACornerThroughADoorIsRefused()
         {
             var d = Empty(100f);
