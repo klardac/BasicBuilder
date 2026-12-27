@@ -39,12 +39,13 @@ namespace BasicBuilder.EditorTools
             [PartKind.Roof] = new[] { "id", "level", "source", "follow", "corners", "parts" },
             [PartKind.Stairs] = new[] { "id", "level", "toLevel", "position", "rotation" },
             [PartKind.Railing] = new[] { "id", "level", "points", "closed", "stairs", "heights", "going", "side" },
+            [PartKind.Column] = new[] { "id", "level", "position", "rotation" },
         };
 
         static Type TypeOf(PartKind kind) => kind switch
         {
             PartKind.Wall => typeof(PlanWall), PartKind.Opening => typeof(PlanOpening), PartKind.Floor => typeof(PlanFloor),
-            PartKind.Roof => typeof(PlanRoof), PartKind.Stairs => typeof(PlanStairs), PartKind.Railing => typeof(PlanRailing), _ => null,
+            PartKind.Roof => typeof(PlanRoof), PartKind.Stairs => typeof(PlanStairs), PartKind.Railing => typeof(PlanRailing), PartKind.Column => typeof(PlanColumn), _ => null,
         };
 
         public static bool Kinds(PartKind kind) => Kept.ContainsKey(kind);
@@ -52,7 +53,7 @@ namespace BasicBuilder.EditorTools
         static object Part(BuildingPlan p, PartKind kind, int index) => kind switch
         {
             PartKind.Wall => p.walls[index], PartKind.Opening => p.openings[index], PartKind.Floor => p.floors[index],
-            PartKind.Roof => p.roofs[index], PartKind.Stairs => p.stairs[index], PartKind.Railing => p.railings[index], _ => null,
+            PartKind.Roof => p.roofs[index], PartKind.Stairs => p.stairs[index], PartKind.Railing => p.railings[index], PartKind.Column => p.columns[index], _ => null,
         };
 
         static object Clone(object part) => part == null ? null : JsonUtility.FromJson(JsonUtility.ToJson(part), part.GetType());
@@ -179,6 +180,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Roof: preset.roof = (PlanRoof)copy; preset.roof.corners.Clear(); preset.roof.parts.Clear(); break;
                 case PartKind.Stairs: preset.stairs = (PlanStairs)copy; preset.stairs.position = Vector2.zero; break;
                 case PartKind.Railing: preset.railing = (PlanRailing)copy; preset.railing.points.Clear(); preset.railing.heights.Clear(); break;
+                case PartKind.Column: preset.column = (PlanColumn)copy; preset.column.position = Vector2.zero; break;
             }
         }
 
@@ -210,7 +212,7 @@ namespace BasicBuilder.EditorTools
             return legacy.GetTargetTypeName() switch
             {
                 nameof(BuilderWall) => PartKind.Wall, nameof(BuilderOpening) => PartKind.Opening, nameof(BuilderFloor) => PartKind.Floor,
-                nameof(BuilderRoof) => PartKind.Roof, nameof(BuilderStairs) => PartKind.Stairs, nameof(BuilderRailing) => PartKind.Railing,
+                nameof(BuilderRoof) => PartKind.Roof, nameof(BuilderStairs) => PartKind.Stairs, nameof(BuilderRailing) => PartKind.Railing, nameof(BuilderColumn) => PartKind.Column,
                 _ => PartKind.None,
             };
         }

@@ -13,7 +13,7 @@ namespace BasicBuilder.EditorTools
         public string building;
         public readonly List<string> blockers = new List<string>();
         public readonly List<string> notes = new List<string>();
-        public int levels, walls, openings, floors, holes, roofs, roofParts, stairs, railings, anchored, kept;
+        public int levels, walls, openings, floors, holes, roofs, roofParts, stairs, railings, columns, anchored, kept;
         public string backup;
         public bool converted;
 
@@ -23,7 +23,7 @@ namespace BasicBuilder.EditorTools
         {
             var sb = new StringBuilder();
             sb.Append("## ").Append(building).Append(converted ? ": converted" : Supported ? ": can be converted" : ": not converted").Append('\n');
-            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
+            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s), {columns} column(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
             if (backup != null) sb.Append("Backup: ").Append(backup).Append('\n');
             foreach (var b in blockers) sb.Append("- blocks: ").Append(b).Append('\n');
             foreach (var n in notes) sb.Append("- note: ").Append(n).Append('\n');
@@ -36,7 +36,7 @@ namespace BasicBuilder.EditorTools
     /// <see cref="Convert"/> of a building with nothing blocking it: a backup prefab, checked; the same root GameObject (its
     /// name, place, tag, layer and what refers to it stay) gets the plan; window and door models and the user's objects stay,
     /// those in an opening anchored to it; the 2.x parts go. One Undo step; anything failing puts the scene back as it was.
-    /// What 3.0 cannot hold yet blocks (columns, mouldings, cutters, arrays, rugs, spiral stairs, foundations, a reference
+    /// What 3.0 cannot hold yet blocks (mouldings, cutters, arrays, rugs, spiral stairs, foundations, a reference
     /// from outside to a part), so an unsupported building is left as it is.
     /// </summary>
     internal static class PlanConvert
@@ -45,12 +45,13 @@ namespace BasicBuilder.EditorTools
         {
             typeof(Building), typeof(BuildingLevel), typeof(BuilderWall), typeof(BuilderOpening), typeof(BuilderFloor), typeof(BuilderFloorHole),
             typeof(BuilderRoof), typeof(BuilderRoofWindow), typeof(BuilderChimney), typeof(BuilderSolar), typeof(BuilderStairs), typeof(BuilderRailing),
+            typeof(BuilderColumn), // M7.1
         };
         // generators and bake hints: their parts are converted, their settings go (said in the report)
         static readonly HashSet<Type> Dropped = new HashSet<Type> { typeof(BuilderHouse), typeof(BuilderRoom), typeof(BuilderBakeScope) };
         static readonly HashSet<Type> Blocking = new HashSet<Type>
         {
-            typeof(BuilderColumn), typeof(BuilderMoulding), typeof(BuilderArray), typeof(BuilderArrayCopy), typeof(BuilderBooleanCutter),
+            typeof(BuilderMoulding), typeof(BuilderArray), typeof(BuilderArrayCopy), typeof(BuilderBooleanCutter),
             typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderSpiralStairs), typeof(BuilderUv), typeof(BuilderPlanImage),
         };
 
@@ -300,6 +301,23 @@ namespace BasicBuilder.EditorTools
                 if (st.colliderMode != StairCollider.Ramp) r.notes.Add($"{Name(st)}: its collider becomes 3.0's ramp");
                 stairIds[st] = id;
                 r.stairs++;
+            }
+            foreach (var c in b.GetComponentsInChildren<BuilderColumn>(true))
+            {
+                var level = LevelOf(c, out bool lok);
+                var m = Space(c, out bool sok);
+                if (!lok || !sok) continue;
+                var o = m.MultiplyPoint3x4(Vector3.zero);
+                var pc = new PlanColumn
+                {
+                    baseOffset = o.y - level.elevation, rotation = Yaw(m, Vector3.forward),
+                    section = c.section, width = c.width, depth = c.depth, cornerRadius = c.cornerRadius, cornerSegments = c.cornerSegments, sides = c.sides,
+                    autoHeight = c.autoHeight, height = c.height, taper = c.taper, entasis = c.entasis, shaftSegments = c.shaftSegments,
+                    rings = new List<ColumnRing>(c.rings), capBottom = c.capBottom,
+                    material = c.material, trimMaterial = c.trimMaterial, capMaterial = c.capMaterial,
+                };
+                if (!BuildingPlanOps.AddColumn(p, level.id, new Vector2(o.x, o.z), pc).IsNone) r.columns++;
+                if (c.colliderType == PartCollider.Mesh) r.notes.Add($"{Name(c)}: its Mesh collider becomes the building's colliders");
             }
             foreach (var rl in b.GetComponentsInChildren<BuilderRailing>(true))
             {

@@ -266,6 +266,7 @@ namespace BasicBuilder.EditorTools
                 for (int i = 0; i < p.walls.Count; i++) Walls(holder, PlanGeometry.Spec(p, i));
                 for (int i = 0; i < p.floors.Count; i++) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
                 foreach (var rl in p.railings) Railing(holder, PlanGeometry.Railing(p, rl, out var turn, out var at), turn, at);
+                if (p.columns != null) foreach (var c in p.columns) Column(holder, p, c);
             }
             finally
             {
@@ -406,6 +407,21 @@ namespace BasicBuilder.EditorTools
                 int j = (i + 1) % n;
                 mb.AddTriangle(i, j, n + j, 0); mb.AddTriangle(i, n + j, n + i, 0);
             }
+        }
+
+        // M7.1, 2.43's: a box round a square column's shaft, a capsule round a round or polygon one (wider rings left out)
+        static void Column(Transform holder, BuildingPlan p, PlanColumn c)
+        {
+            var s = PlanGeometry.Column(p, c);
+            var at = PlanGeometry.ColumnOrigin(p, c);
+            var turn = PlanGeometry.ColumnTurn(c);
+            float h = Mathf.Max(0.05f, s.height);
+            if (s.section == ColumnSection.Rectangle) { Box(holder, at + turn * new Vector3(0f, h * 0.5f, 0f), turn, new Vector3(s.width, h, s.depth)); return; }
+            var cap = Add<CapsuleCollider>(holder, "Column");
+            cap.direction = 1;
+            cap.radius = s.width * 0.5f;
+            cap.height = Mathf.Max(h, s.width);
+            cap.center = at + new Vector3(0f, h * 0.5f, 0f);
         }
 
         // 2.43's railing boxes: one along each straight piece, as high as the rail, tilted with a flight

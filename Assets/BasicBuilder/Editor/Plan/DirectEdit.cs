@@ -335,6 +335,7 @@ namespace BasicBuilder.EditorTools
                 PartKind.RoofPart => p => BuildingPlanOps.RemoveRoofPart(p, id),
                 PartKind.Stairs => p => BuildingPlanOps.RemoveStairs(p, id),
                 PartKind.Railing => p => BuildingPlanOps.RemoveRailing(p, id),
+                PartKind.Column => p => BuildingPlanOps.RemoveColumn(p, id),
                 PartKind.Room => p =>
                 {
                     // its floor and roof go with it, as in 2.x; its walls stay (another room may use them)
@@ -382,6 +383,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Roof: t.kind = DragKind.Roof; t.wall = -1; t.roof = part.index; return true;
                 case PartKind.RoofPart: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; t.roof = part.wall; return true;
                 case PartKind.Stairs:
+                case PartKind.Column:
                 case PartKind.Railing: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; return true;
                 case PartKind.RoofCorner: t.kind = DragKind.RoofCorner; t.wall = -1; t.roof = part.wall; t.corner = part.index; return true;
                 case PartKind.RoofEdge: t.kind = DragKind.RoofEdge; t.wall = -1; t.roof = part.wall; t.edge = part.index; return true;
@@ -930,7 +932,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>
         internal static bool RemovePart(BuildingData d, PartId id)
         {
-            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id));
+            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id));
             PlanMeshes.Build(d);
             return ok;
         }

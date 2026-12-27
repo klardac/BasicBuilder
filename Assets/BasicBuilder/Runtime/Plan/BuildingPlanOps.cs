@@ -29,6 +29,8 @@ namespace BasicBuilder
             foreach (var w in p.walls) if (w != null) w.zones ??= new List<MaterialZone>(); // A3.2: not in older schema 2 plans
             p.stairs ??= new List<PlanStairs>(); // A4.2
             p.railings ??= new List<PlanRailing>();
+            p.columns ??= new List<PlanColumn>(); // M7.1
+            foreach (var w in p.walls) if (w != null) w.faces ??= new List<PlanFace>(); // M6.5a
             foreach (var r in p.roofs) if (r != null) r.parts ??= new List<PlanRoofPart>();
             return true;
         }
@@ -169,6 +171,15 @@ namespace BasicBuilder
                 foreach (var q in rl.points) if (!Finite(q.x) || !Finite(q.y)) Bad("a corner of railing " + rl.id + " is not a number");
                 if (!(rl.height > 0f) || !(rl.postSpacing > 0f) || !(rl.balusterGap > 0f) || rl.barCount < 1 || !Finite(rl.baseOffset)) Bad("railing " + rl.id + " has a bad size");
             }
+            if (p.columns != null)
+                foreach (var c in p.columns)
+                {
+                    if (c == null || c.rings == null) { Bad("a column is missing"); continue; }
+                    Id(c.id, "column");
+                    if (!levels.Contains(c.level)) Bad("column " + c.id + " is on no level");
+                    if (!Finite(c.position.x) || !Finite(c.position.y) || !Finite(c.rotation) || !Finite(c.baseOffset) || !(c.width > 0f) || !(c.depth > 0f) || !(c.height > 0f)
+                        || !Finite(c.taper) || !Finite(c.entasis) || c.sides < 3 || c.cornerSegments < 1 || c.shaftSegments < 1 || (int)c.section < 0 || (int)c.section > 2) Bad("column " + c.id + " has a bad size");
+                }
             return ok && (problems == null || problems.Count == before);
         }
 
@@ -476,6 +487,24 @@ namespace BasicBuilder
 
         public static PlanRailing Railing(BuildingPlan p, PartId id) => p.railings.Find(r => r.id == id);
 
+        /// <summary>A column on a level at a plan point (M7.1); its settings as given, else 2.43's defaults.</summary>
+        public static PartId AddColumn(BuildingPlan p, PartId level, Vector2 at, PlanColumn settings = null)
+        {
+            if (!p.levels.Exists(l => l.id == level)) return PartId.None;
+            var c = settings ?? new PlanColumn();
+            c.id = PartId.New();
+            c.level = level;
+            c.position = at;
+            c.rings ??= new List<ColumnRing>();
+            p.columns ??= new List<PlanColumn>();
+            p.columns.Add(c);
+            return c.id;
+        }
+
+        public static PlanColumn Column(BuildingPlan p, PartId id) => p.columns?.Find(c => c.id == id);
+
+        public static bool RemoveColumn(BuildingPlan p, PartId id) => p.columns != null && p.columns.RemoveAll(c => c.id == id) > 0;
+
         public static bool RemoveRailing(BuildingPlan p, PartId id) => p.railings.RemoveAll(r => r.id == id) > 0;
 
         /// <summary>A roof that follows something gets its outline now as corners of its own (and its walls' thickness for its gables).</summary>
@@ -519,6 +548,7 @@ namespace BasicBuilder
             p.floors.RemoveAll(f => f.source == OutlineSource.FollowWall && Wall(p, f.follow) == null || f.source == OutlineSource.FollowRoom && !p.rooms.Exists(x => x.id == f.follow));
             foreach (var st in p.stairs.FindAll(s => s.level == level)) RemoveStairs(p, st.id);
             p.railings.RemoveAll(r => r.level == level);
+            p.columns?.RemoveAll(c => c.level == level);
             p.levels.RemoveAll(l => l.id == level);
             foreach (var st in arriving)
             {

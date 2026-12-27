@@ -346,6 +346,16 @@ namespace BasicBuilder.EditorTools
                 piece.kind = PartKind.Railing; piece.index = i;
                 l.order.Add(piece);
             }
+            if (preview.columns != null)
+                for (int i = 0; i < preview.columns.Count; i++)
+                {
+                    var c = preview.columns[i];
+                    var piece = Dragged(l, c.id, kind == PartKind.None || kind == PartKind.Column && c.id == dragged, out bool fresh);
+                    if (piece.mats == null) piece.mats = PlanGeometry.ColumnMaterials(preview, c);
+                    if (fresh) PlanGeometry.MeshColumn(piece.mb, preview, c);
+                    piece.kind = PartKind.Column; piece.index = i;
+                    l.order.Add(piece);
+                }
             if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
             var mats = Combine(l.order, l.own, dragging: true);
             Release(l, keepOwn: true);
@@ -484,6 +494,13 @@ namespace BasicBuilder.EditorTools
                 var mats = PlanGeometry.RailingMaterials(p, p.railings[i]);
                 Extra(l, kept, sb, p.railings[i].id, PartKind.Railing, i, PlanGeometry.RailingSignature(spec, turn, at, mats), mats, mb => PlanGeometry.MeshRailing(mb, spec, turn, at));
             }
+            if (p.columns != null)
+                for (int i = 0; i < p.columns.Count; i++)
+                {
+                    var c = p.columns[i];
+                    var mats = PlanGeometry.ColumnMaterials(p, c);
+                    Extra(l, kept, sb, c.id, PartKind.Column, i, PlanGeometry.ColumnSignature(p, c, mats), mats, mb => PlanGeometry.MeshColumn(mb, p, c));
+                }
             l.parts = kept;
             // which of the parts' slots share a material: the submesh layout, the only thing of the materials in the key
             LayOut(l.order, l.materials);

@@ -159,7 +159,8 @@ namespace BasicBuilder.Tests
             BuilderContext.Refresh();
             Assert.IsTrue(BuilderToolRouter.CanRun(Capability.DrawWall));
             Assert.IsTrue(BuilderToolRouter.Confirm(d, Capability.DrawRailing, "Railings"), "railings since M4.3");
-            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.PlaceColumns, "Columns"));
+            Assert.IsTrue(BuilderToolRouter.Confirm(d, Capability.PlaceColumns, "Columns"), "columns since M7.1");
+            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.MirrorArray, "Mirror / Array tools"));
             Assert.IsTrue(BuilderToolRouter.Confirm(d, Capability.CreateHouse, "Houses"), "houses since M5.5");
         }
 

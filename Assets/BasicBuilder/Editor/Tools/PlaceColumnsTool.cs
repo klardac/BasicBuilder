@@ -15,6 +15,7 @@ namespace BasicBuilder.EditorTools
         const string P = "BasicBuilder.Columns.";
         static GUIContent icon;
         static BuilderColumn template;
+        static PlanColumn planTemplate; // M7.1: a 3.0 column selected when the tool starts
         Rect panel;
         bool hasPoint;
         Vector3 point;
@@ -30,6 +31,8 @@ namespace BasicBuilder.EditorTools
         {
             if (!BuilderToolRouter.Allow(Capability.PlaceColumns, "Columns")) return;
             template = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponent<BuilderColumn>() : null;
+            var sel = BuilderSelection.Current;
+            planTemplate = sel.PartKind == PartKind.Column && sel.Building is BuildingData d ? BuildingPlanOps.Column(d.Plan, sel.PartId) : null;
             ToolManager.SetActiveTool<PlaceColumnsTool>();
             SceneView.lastActiveSceneView?.Focus();
         }
@@ -55,7 +58,7 @@ namespace BasicBuilder.EditorTools
 
             if (e.type == EventType.Repaint)
             {
-                float r = template != null ? Mathf.Max(template.width, template.depth) * 0.5f : 0.2f;
+                float r = template != null ? Mathf.Max(template.width, template.depth) * 0.5f : planTemplate != null ? Mathf.Max(planTemplate.width, planTemplate.depth) * 0.5f : 0.2f;
                 Quaternion rot = parent != null ? parent.rotation : Quaternion.identity;
                 Handles.color = new Color(0.3f, 1f, 0.45f, 1f);
                 Handles.DrawWireDisc(point, rot * Vector3.up, r, 2f);
@@ -76,7 +79,8 @@ namespace BasicBuilder.EditorTools
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Place Columns", EditorStyles.boldLabel);
             template = (BuilderColumn)EditorGUILayout.ObjectField(new GUIContent("Template (optional)", "A column to copy: new columns take its section, size, profile and materials."), template, typeof(BuilderColumn), true);
-            using (new EditorGUI.DisabledScope(template != null))
+            if (planTemplate != null) GUILayout.Label("Copies the selected column.", EditorStyles.miniLabel);
+            using (new EditorGUI.DisabledScope(template != null || planTemplate != null))
             {
                 Section = (ColumnSection)EditorGUILayout.EnumPopup(new GUIContent("Section", "Cross-section of new columns."), Section);
                 Preset = (ColumnPreset)EditorGUILayout.EnumPopup(new GUIContent("Profile", "Base and capital of new columns."), Preset);
@@ -90,6 +94,20 @@ namespace BasicBuilder.EditorTools
         static bool Pick(Ray ray, bool snap, out Vector3 p, out Transform parent)
         {
             p = default;
+            var t = DrawTarget.Current();
+            if (t.IsPlan)
+            {
+                // M7.1: a 3.0 building's level, snapped in its plan
+                parent = t.frame;
+                var floor = new Plane(t.frame != null ? t.frame.up : Vector3.up, new Vector3(0f, t.floorY, 0f));
+                if (!floor.Raycast(ray, out float hit) || hit > 5000f) return false;
+                p = ray.GetPoint(hit);
+                if (!snap) return true;
+                float step = BuilderSettings.instance.SafeGrid;
+                var l = t.ToLocal(p);
+                p = t.ToWorld(new Vector3(Mathf.Round(l.x / step) * step, l.y, Mathf.Round(l.z / step) * step));
+                return true;
+            }
             var b = LevelOps.FindBuilding();
             var level = b != null ? b.ActiveLevel : null;
             parent = level != null ? level.transform : null;
@@ -108,6 +126,17 @@ namespace BasicBuilder.EditorTools
 
         static void Place(Vector3 world, Transform parent)
         {
+            var t = DrawTarget.Current();
+            if (t.IsPlan)
+            {
+                var copy = planTemplate != null ? JsonUtility.FromJson<PlanColumn>(JsonUtility.ToJson(planTemplate)) : ColumnOps.Settings(Section, Preset);
+                PlanDraw.Write(t, "Place Column", world, (q, d, level) =>
+                {
+                    var l = d.transform.InverseTransformPoint(world);
+                    return BuildingPlanOps.AddColumn(q, level, new Vector2(l.x, l.z), JsonUtility.FromJson<PlanColumn>(JsonUtility.ToJson(copy)));
+                });
+                return;
+            }
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             BuilderColumn c;

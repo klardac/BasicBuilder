@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using BasicBuilder.EditorTools;
 using NUnit.Framework;
 using UnityEditor;
@@ -144,15 +145,46 @@ namespace BasicBuilder.Tests
         public void WhatIt_CannotHold_Blocks_AndTheBuildingIsLeftAsItIs()
         {
             var o = OldHouse();
-            ColumnOps.Create(ColumnSection.Rectangle, ColumnPreset.Plain, o.b.GetLevels()[0].transform, new Vector3(5f, 0f, 3f));
+            var mo = new GameObject("Moulding");
+            mo.transform.SetParent(o.b.GetLevels()[0].transform, false);
+            mo.AddComponent<BuilderMoulding>(); // M7.1: columns convert now
             int before = o.b.GetComponentsInChildren<Component>(true).Length;
             var report = PlanConvert.Analyze(o.b);
             Assert.IsFalse(report.Supported);
-            StringAssert.Contains("column", string.Join("\n", report.blockers));
+            StringAssert.Contains("moulding", string.Join("\n", report.blockers));
             Assert.IsNull(PlanConvert.Convert(o.b, out var r));
             Assert.IsNull(r.backup, "nothing written either");
             Assert.AreEqual(before, o.b.GetComponentsInChildren<Component>(true).Length, "nothing changed");
             Assert.IsNull(o.b.GetComponent<BuildingData>());
+        }
+
+        [Test]
+        public void A243Column_IsConverted_WithItsSettingsPlaceAndHeightFromItsLevel()
+        {
+            var o = OldHouse();
+            var level = o.b.GetLevels()[0];
+            var c = ColumnOps.Create(ColumnSection.Round, ColumnPreset.Classical, level.transform, new Vector3(5f, 0f, 3f));
+            c.transform.localRotation = Quaternion.Euler(0f, 30f, 0f);
+            c.trimMaterial = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(AssetDatabase.FindAssets("t:Material", new[] { "Assets/BasicBuilder" })[0]));
+            BuilderSystem.Refresh(c, true);
+            var oldMesh = c.GetComponent<MeshFilter>().sharedMesh;
+            var bounds = oldMesh.bounds;
+            int rings = c.rings.Count;
+            var d = Convert(o.b);
+            var pc = d.Plan.columns.Single();
+            Assert.AreEqual(5f, pc.position.x, 1e-4f);
+            Assert.AreEqual(3f, pc.position.y, 1e-4f);
+            Assert.AreEqual(30f, pc.rotation, 1e-3f);
+            Assert.AreEqual(ColumnSection.Round, pc.section);
+            Assert.AreEqual(rings, pc.rings.Count);
+            Assert.IsNotNull(pc.trimMaterial);
+            Assert.IsTrue(pc.autoHeight);
+            Assert.AreEqual(bounds.size.y, PlanGeometry.Column(d.Plan, pc).height, 0.01f, "as high as it was: up to the next slab");
+            var mb = new MeshBuilder();
+            PlanGeometry.MeshColumn(mb, d.Plan, pc);
+            var mesh = mb.ToMesh("c", null, false);
+            Assert.AreEqual(bounds.size.x, mesh.bounds.size.x, 0.01f, "its base and capital as they were");
+            Object.DestroyImmediate(mesh);
         }
 
         [Test]

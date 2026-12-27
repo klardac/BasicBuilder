@@ -41,6 +41,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.RoofPart: RoofPart(d, sel.PartId); break;
                 case PartKind.Stairs: Stairs(d, sel.PartId); break;
                 case PartKind.Railing: Railing(d, sel.PartId); break;
+                case PartKind.Column: Column(d, sel.PartId); break;
                 case PartKind.Level: Level(d, sel.PartId); break;
                 default: Building(d); break;
             }

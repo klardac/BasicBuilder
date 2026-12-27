@@ -15,11 +15,12 @@ namespace BasicBuilder.EditorTools
         public PlanRoof roof;
         public PlanStairs stairs;
         public PlanRailing railing;
+        public PlanColumn column;
 
         public object Part => kind switch
         {
             PartKind.Wall => wall, PartKind.Opening => opening, PartKind.Floor => floor, PartKind.Roof => roof,
-            PartKind.Stairs => stairs, PartKind.Railing => railing, _ => null,
+            PartKind.Stairs => stairs, PartKind.Railing => railing, PartKind.Column => column, _ => null,
         };
     }
 }

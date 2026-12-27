@@ -84,6 +84,57 @@ namespace BasicBuilder.EditorTools
             return sb.ToString();
         }
 
+        // ------------------------------------------------------------------ columns (M7.1)
+
+        /// <summary>The column as 2.43's mesher takes it: its height up to the next level's slab when it follows its level.</summary>
+        public static ColumnSpec Column(BuildingPlan p, PlanColumn c) => new ColumnSpec
+        {
+            section = c.section,
+            width = Mathf.Max(0.02f, c.width),
+            depth = Mathf.Max(0.02f, c.depth),
+            cornerRadius = Mathf.Max(0f, c.cornerRadius),
+            cornerSegments = Mathf.Max(1, c.cornerSegments),
+            sides = Mathf.Max(3, c.sides),
+            height = c.autoHeight ? Mathf.Max(0.05f, ClearHeight(p, LevelOf(p, c.level)) - c.baseOffset) : Mathf.Max(0.05f, c.height),
+            taper = c.taper,
+            entasis = c.entasis,
+            shaftSegments = Mathf.Max(1, c.shaftSegments),
+            rings = new List<ColumnRing>(c.rings ?? new List<ColumnRing>()),
+            capBottom = c.capBottom,
+        };
+
+        public static Vector3 ColumnOrigin(BuildingPlan p, PlanColumn c) => new Vector3(c.position.x, LevelOf(p, c.level).elevation + c.baseOffset, c.position.y);
+
+        public static Quaternion ColumnTurn(PlanColumn c) => Quaternion.Euler(0f, c.rotation, 0f);
+
+        /// <summary>Shaft, rings, top and bottom: the column's own, else the theme's column material, else the wall default (as 2.43's).</summary>
+        public static Material[] ColumnMaterials(BuildingPlan p, PlanColumn c)
+        {
+            var shaft = Own(c.material, p.theme != null ? p.theme.column : null, BuilderSystem.DefaultMaterial(BuilderSettings.instance.wallMaterial));
+            var trim = Own(c.trimMaterial, null, shaft);
+            return new[] { shaft, trim, Own(c.capMaterial, null, trim) };
+        }
+
+        public static string ColumnSignature(BuildingPlan p, PlanColumn c, Material[] mats)
+        {
+            var sb = new StringBuilder(160);
+            void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
+            var s = Column(p, c);
+            sb.Append('K').Append((int)s.section).Append(',').Append(s.cornerSegments).Append(',').Append(s.sides).Append(',').Append(s.shaftSegments).Append(s.capBottom ? 'b' : '-');
+            F(s.width); F(s.depth); F(s.cornerRadius); F(s.height); F(s.taper); F(s.entasis);
+            foreach (var r in s.rings) { sb.Append((int)r.anchor).Append(','); F(r.height); F(r.offset); F(r.radius); sb.Append(r.segments).Append(';'); }
+            var o = ColumnOrigin(p, c); F(o.x); F(o.y); F(o.z); F(c.rotation);
+            Materials(sb, mats);
+            sb.Append(BuilderSystem.GeometryVersionId).Append(Version);
+            return sb.ToString();
+        }
+
+        public static void MeshColumn(MeshBuilder mb, BuildingPlan p, PlanColumn c)
+        {
+            ColumnMesher.Build(mb, Column(p, c));
+            mb.Move(0, Vector3.zero, ColumnTurn(c), ColumnOrigin(p, c));
+        }
+
         // ------------------------------------------------------------------ railings
 
         /// <summary>

@@ -43,6 +43,15 @@ namespace BasicBuilder.EditorTools
             return c;
         }
 
+        /// <summary>A new 3.0 column's settings (M7.1), as <see cref="Create"/> makes a 2.43 one.</summary>
+        public static PlanColumn Settings(ColumnSection section, ColumnPreset preset)
+        {
+            var c = new PlanColumn { section = section };
+            c.rings = Rings(preset, Mathf.Max(0.05f, section == ColumnSection.Rectangle ? Mathf.Min(c.width, c.depth) : c.width) / 0.4f);
+            if (preset == ColumnPreset.Classical && section == ColumnSection.Round) { c.taper = 0.025f; c.entasis = 0.006f; c.shaftSegments = 6; }
+            return c;
+        }
+
         static float Scale(BuilderColumn c) =>
             Mathf.Max(0.05f, c.section == ColumnSection.Rectangle ? Mathf.Min(c.width, c.depth) : c.width) / 0.4f;
 

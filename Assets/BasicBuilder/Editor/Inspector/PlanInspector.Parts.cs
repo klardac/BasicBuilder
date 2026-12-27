@@ -207,6 +207,68 @@ namespace BasicBuilder.EditorTools
             Buttons(("Select Railing", railing != null, () => Select(d, railing.id)), ("Select Building", true, () => SelectBuilding(d)));
         }
 
+        static ColumnPreset columnPreset = ColumnPreset.Classical;
+
+        // M7.1: as 2.43's column inspector
+        static void Column(BuildingData d, PartId id)
+        {
+            if (!d.TryFind(id, out var part)) return;
+            int i = part.index;
+            var f = new PlanFields(d, PartKind.Column, i, id);
+            var c = f.plan.columns[i];
+            Title("Column");
+            if (Fold("Shape"))
+            {
+                f.Enum("Section", c.section, (q, v) => q.columns[i].section = v, "Square or rectangular, round, or a polygon.");
+                f.Length(c.section == ColumnSection.Rectangle ? "Width" : "Diameter", c.width, (q, v) => q.columns[i].width = v, 0.02f, 4f);
+                if (c.section == ColumnSection.Rectangle)
+                {
+                    f.Length("Depth", c.depth, (q, v) => q.columns[i].depth = v, 0.02f, 4f);
+                    f.Length("Corner Radius", c.cornerRadius, (q, v) => q.columns[i].cornerRadius = v, 0f, 2f, "Half the width makes round ends.");
+                    if (c.cornerRadius > 0f) f.Int("Corner Segments", c.cornerSegments, (q, v) => q.columns[i].cornerSegments = v, 1, 16);
+                }
+                else f.Int(c.section == ColumnSection.Round ? "Segments" : "Sides", c.sides, (q, v) => q.columns[i].sides = v, 3, 64);
+                f.Toggle("Height From Level", c.autoHeight, (q, v) => q.columns[i].autoHeight = v, "Up to the underside of the next level's slab.");
+                if (c.autoHeight) PlanFields.ReadOnly("Height", Units.Length(PlanGeometry.Column(f.plan, c).height), "Follows its level. Turn off Height From Level to set it.");
+                else f.Length("Height", c.height, (q, v) => q.columns[i].height = v, 0.05f, 30f);
+                f.Length("Base Offset", c.baseOffset, (q, v) => q.columns[i].baseOffset = v, -5f, 5f, "Up from its level's floor.");
+                f.Angle("Rotation", c.rotation, (q, v) => q.columns[i].rotation = v, -180f, 180f);
+            }
+            if (Fold("Profile", false))
+            {
+                f.Length("Taper", c.taper, (q, v) => q.columns[i].taper = v, -0.5f, 0.5f, "How much thinner the shaft gets towards the top, on each side.");
+                f.Length("Entasis", c.entasis, (q, v) => q.columns[i].entasis = v, -0.2f, 0.2f, "The shaft's gentle swelling. Needs more than one shaft segment.");
+                f.Int("Shaft Segments", c.shaftSegments, (q, v) => q.columns[i].shaftSegments = v, 1, 32);
+                f.Toggle("Cap Bottom", c.capBottom, (q, v) => q.columns[i].capBottom = v, "Close the bottom face (hidden when it stands on a floor).");
+                PlanFields.Info("Rings", c.rings.Count.ToString());
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    columnPreset = (ColumnPreset)EditorGUILayout.EnumPopup(new GUIContent("Base and Capital", "A profile preset: its rings, scaled to the column."), columnPreset);
+                    if (GUILayout.Button("Apply", EditorStyles.miniButton, GUILayout.Width(50f)))
+                    {
+                        var preset = columnPreset;
+                        PlanFields.Commit(d, "Column Profile", q =>
+                        {
+                            var x = q.columns[i];
+                            var s = ColumnOps.Settings(x.section, preset);
+                            float k = Mathf.Max(0.05f, x.section == ColumnSection.Rectangle ? Mathf.Min(x.width, x.depth) : x.width) / 0.4f;
+                            x.rings = ColumnOps.Rings(preset, k);
+                            x.taper = s.taper; x.entasis = s.entasis; x.shaftSegments = Mathf.Max(x.shaftSegments, s.shaftSegments);
+                        });
+                    }
+                }
+            }
+            if (Fold("Surfaces"))
+            {
+                f.Material("Shaft", c.material, (q, v) => q.columns[i].material = v);
+                f.Material("Base and Capital", c.trimMaterial, (q, v) => q.columns[i].trimMaterial = v, "Empty: the shaft's.");
+                f.Material("Top and Bottom", c.capMaterial, (q, v) => q.columns[i].capMaterial = v, "Empty: the base and capital's.");
+                f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Column, i), q => PlanPaint.ResetOverrides(q, PartKind.Column, i));
+            }
+            if (Fold("Presets", false)) Presets(d, PartKind.Column, i);
+            Buttons(("Place More Like This", true, () => { Select(d, id); PlaceColumnsTool.Activate(); }), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
         static void Railing(BuildingData d, PartId id)
         {
             if (!d.TryFind(id, out var part)) return;

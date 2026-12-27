@@ -73,7 +73,7 @@ namespace BasicBuilder.EditorTools
         public BackendKind Kind => BackendKind.Plan;
         public string Name => "Plan 3.0 Alpha";
         /// <summary>The tools that write a BuildingPlan (M2 adds them one by one).</summary>
-        public Capability Capabilities => Capability.DrawWall | Capability.CreateRoom | Capability.DrawFloor | Capability.EditRoof | Capability.PlaceOpening | Capability.AddStairs | Capability.DrawRailing | Capability.CreateHouse | Capability.Paint;
+        public Capability Capabilities => Capability.DrawWall | Capability.CreateRoom | Capability.DrawFloor | Capability.EditRoof | Capability.PlaceOpening | Capability.AddStairs | Capability.DrawRailing | Capability.CreateHouse | Capability.Paint | Capability.PlaceColumns;
 
         public bool Owns(GameObject go, out Object building)
         {
@@ -203,6 +203,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.RoofCorner: case PartKind.RoofEdge: case PartKind.RoofPart: return p.roofs[part.wall].level;
                 case PartKind.Stairs: return p.stairs[part.index].level;
                 case PartKind.Railing: return p.railings[part.index].level;
+                case PartKind.Column: return p.columns[part.index].level;
                 default: return PartId.None;
             }
         }

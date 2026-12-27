@@ -30,6 +30,8 @@ namespace BasicBuilder
         /// <summary>Stairs and railings (A4.2).</summary>
         public List<PlanStairs> stairs = new List<PlanStairs>();
         public List<PlanRailing> railings = new List<PlanRailing>();
+        /// <summary>Columns (M7.1).</summary>
+        public List<PlanColumn> columns = new List<PlanColumn>();
         /// <summary>The building's colliders (A4.3): boxes and few convex pieces (Simple), its exact mesh (Mesh), or none.</summary>
         public PartCollider colliders = PartCollider.Simple;
         /// <summary>
@@ -257,6 +259,34 @@ namespace BasicBuilder
         public Vector2 position;
         [Min(0f)] public float radius;
         public PartId edge;
+    }
+
+    /// <summary>
+    /// A column (M7.1), as 2.43's: its shaft's section (rectangle with rounded corners, round, polygon), its height (up to the
+    /// next level's slab, or its own), taper, entasis, and base and capital rings. It stands at <see cref="position"/> on its
+    /// level, turned <see cref="rotation"/> degrees about up.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanColumn
+    {
+        public PartId id;
+        public PartId level;
+        public Vector2 position;
+        public float rotation;
+        public float baseOffset;
+        public ColumnSection section;
+        [Min(0.02f)] public float width = 0.4f, depth = 0.4f;
+        [Min(0f)] public float cornerRadius;
+        [Min(1)] public int cornerSegments = 4;
+        [Min(3)] public int sides = 24;
+        public bool autoHeight = true;
+        [Min(0.05f)] public float height = 2.8f;
+        public float taper, entasis;
+        [Min(1)] public int shaftSegments = 1;
+        public List<ColumnRing> rings = new List<ColumnRing>();
+        public bool capBottom = true;
+        /// <summary>The shaft's; the rings' (empty: the shaft's); the top and bottom (empty: the rings').</summary>
+        public Material material, trimMaterial, capMaterial;
     }
 
     /// <summary>A material on one side of one wall edge (M6.5a).</summary>
