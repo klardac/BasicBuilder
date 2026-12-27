@@ -208,6 +208,12 @@ namespace BasicBuilder.EditorTools
             });
         }
 
+        /// <summary>A railing along the clicked points on the level's floor (M4.3), one Undo step.</summary>
+        public static PartId Railing(DrawTarget t, IList<Vector3> world, bool closed)
+        {
+            return Write(t, "Draw Railing", world[0], (q, b, level) => BuildingPlanOps.AddRailing(q, level, Plan(b, world), closed && world.Count >= 3));
+        }
+
         public static PartId Roof(DrawTarget t, Vector3 centre)
         {
             var d = t.data;

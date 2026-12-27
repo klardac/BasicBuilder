@@ -508,6 +508,7 @@ namespace BasicBuilder.EditorTools
                 Mode.Room => PlanDraw.Room(target, pts[0], pts[1], Thickness, Style, SurfaceMaterial, RoofOnRoom),
                 Mode.Floor => PlanDraw.Floor(target, pts, SurfaceMaterial),
                 Mode.Stairs => PlanDraw.Stairs(target, pts[0], pts[1], StairsKind),
+                Mode.Railing => PlanDraw.Railing(target, pts, closed),
                 _ => PartId.None,
             };
             if (made.IsNone) BuilderToolRouter.Refuse(PlanDraw.Refusal ?? "That would break the building's plan, so nothing was made.");

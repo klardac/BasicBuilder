@@ -140,6 +140,12 @@ namespace BasicBuilder
         /// <summary>Its foot over the level (m), when it does not follow stairs.</summary>
         public float baseOffset;
         public PartId stairs;
+        /// <summary>
+        /// A railing taken off its stairs (M4.3): each corner's height over its foot, as it was on them (empty: flat), and the
+        /// going of the treads under its sloping parts.
+        /// </summary>
+        public List<float> heights = new List<float>();
+        public float going;
         public RailingSide side;
         [Min(0f)] public float inset = 0.05f;
         [Min(0.3f)] public float height = 1f;

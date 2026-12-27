@@ -124,9 +124,22 @@ namespace BasicBuilder.EditorTools
                 spec.path.AddRange(RailingMesher.FromStairs(ss, rl.side, rl.inset));
                 return spec;
             }
+            at = new Vector3(0f, LevelOf(p, rl.level).elevation + rl.baseOffset, 0f);
+            if (rl.heights != null && rl.heights.Count == rl.points.Count && rl.points.Count >= 2)
+            {
+                // taken off its stairs: it keeps their slope (a sloping part steps with treads of its going)
+                spec.going = Mathf.Max(0.05f, rl.going);
+                for (int i = 0; i < rl.points.Count; i++)
+                    spec.path.Add(new RailNode
+                    {
+                        p = new Vector3(rl.points[i].x, rl.heights[i], rl.points[i].y), hard = true,
+                        pitch = i + 1 < rl.points.Count && Mathf.Abs(rl.heights[i + 1] - rl.heights[i]) > 1e-4f,
+                    });
+                spec.closed = false;
+                return spec;
+            }
             var points = new List<PlanPoint>(rl.points.Count);
             foreach (var q in rl.points) points.Add(new PlanPoint(q.x, q.y));
-            at = new Vector3(0f, LevelOf(p, rl.level).elevation + rl.baseOffset, 0f);
             spec.path.AddRange(RailingMesher.FromPlan(points, spec.closed));
             return spec;
         }

@@ -602,6 +602,10 @@ namespace BasicBuilder.EditorTools
                 if (t.kind == DragKind.Part)
                 {
                     var pid = t.part;
+                    if (BuildingPlanOps.Stairs(p, pid) != null)
+                        foreach (var (name, sides) in new[] { ("Railing Left", new[] { RailingSide.Left }), ("Railing Right", new[] { RailingSide.Right }), ("Railing Both", new[] { RailingSide.Left, RailingSide.Right }) })
+                            menu.AddItem(new GUIContent(name), false, () => StairsRailings(d, pid, sides));
+                    if (p.railings.Find(r => r.id == pid) is PlanRailing rl && !rl.stairs.IsNone) menu.AddItem(new GUIContent("Detach from Stairs"), false, () => { if (DetachRailing(d, pid) is string why) BuilderToolRouter.Refuse(why); });
                     menu.AddItem(new GUIContent("Delete"), false, () => { if (RemovePart(d, pid)) ClearSelection(); });
                 }
                 else if (t.IsRoof)
@@ -841,6 +845,51 @@ namespace BasicBuilder.EditorTools
             });
             PlanMeshes.Build(d);
             return id;
+        }
+
+        /// <summary>Railings on the given sides of stairs, that follow them (a side that has one keeps it), one Undo step.</summary>
+        internal static bool StairsRailings(BuildingData d, PartId stairs, RailingSide[] sides)
+        {
+            bool ok = PlanEdits.Edit(d, "Stairs Railing", p =>
+            {
+                var st = BuildingPlanOps.Stairs(p, stairs);
+                if (st == null) return false;
+                foreach (var side in sides)
+                    if (!p.railings.Exists(r => r.stairs == stairs && r.side == side) && BuildingPlanOps.AddRailing(p, st.level, null, false, stairs, side).IsNone) return false;
+                return true;
+            });
+            PlanMeshes.Build(d);
+            return ok;
+        }
+
+        /// <summary>
+        /// A railing on stairs made a railing of its own where it is now (its corners and heights as they were on them): it
+        /// no longer follows them. One Undo step. Null when done, else why not.
+        /// </summary>
+        internal static string DetachRailing(BuildingData d, PartId railing)
+        {
+            var p = d.Plan;
+            var rl = p.railings.Find(r => r.id == railing);
+            if (rl == null || rl.stairs.IsNone) return "That railing does not follow stairs.";
+            var spec = PlanGeometry.Railing(p, rl, out var turn, out var at);
+            // shortcut: a railing in pieces (round a U turn's inner side) stays on its stairs, until detached railings keep their breaks
+            if (spec.path.Exists(n => n.breakAfter)) return "This railing is in pieces round the turn, so it stays on its stairs.";
+            var st = BuildingPlanOps.Stairs(p, rl.stairs);
+            float foot = PlanGeometry.StairsOrigin(p, st).y;
+            var points = new List<Vector2>();
+            var heights = new List<float>();
+            foreach (var n in spec.path) { var w = at + turn * n.p; points.Add(new Vector2(w.x, w.z)); heights.Add(w.y - foot); }
+            float going = spec.going, baseOffset = st.baseOffset;
+            bool ok = PlanEdits.Edit(d, "Detach Railing", q =>
+            {
+                var r = q.railings.Find(x => x.id == railing);
+                if (r == null) return false;
+                r.stairs = PartId.None; r.closed = false; r.baseOffset = baseOffset;
+                r.points = points; r.heights = heights; r.going = going;
+                return true;
+            });
+            PlanMeshes.Build(d);
+            return ok ? null : "That would break the building's plan.";
         }
 
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>

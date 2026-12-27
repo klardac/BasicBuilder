@@ -242,6 +242,60 @@ namespace BasicBuilder.Tests
             Walk(d, d.Plan.stairs[0].id, "two floors");
         }
 
+        // a railing's path in the building's space (its corners, as made)
+        static List<Vector3> Path(BuildingPlan p, PlanRailing rl)
+        {
+            var spec = PlanGeometry.Railing(p, rl, out var turn, out var at);
+            return spec.path.ConvertAll(n => at + turn * n.p);
+        }
+
+        [Test]
+        public void ARailingDrawn_OnA3Building_IsOneUndoStep()
+        {
+            var d = House(made, 480f, 6f, 6f, 1);
+            var t = On(d);
+            var pts = new[] { new Vector3(1f, 0f, 1f), new Vector3(4f, 0f, 1f), new Vector3(4f, 0f, 4f) }.Select(v => d.transform.TransformPoint(v)).ToList();
+            var id = PlanDraw.Railing(t, pts, false);
+            Assert.IsFalse(id.IsNone, PlanDraw.Refusal);
+            var rl = d.Plan.railings.Single();
+            Assert.AreEqual(3, rl.points.Count);
+            Assert.AreEqual(new Vector2(4f, 1f), rl.points[1]);
+            Assert.IsTrue(rl.stairs.IsNone);
+            Assert.AreEqual(id, BuilderContext.ActivePlanPart.id);
+            Undo.PerformUndo();
+            Assert.AreEqual(0, d.Plan.railings.Count);
+        }
+
+        [Test]
+        public void RailingsOnStairs_FollowThem_AndCanBeTakenOff()
+        {
+            var d = House(made, 520f, 8f, 7f, 2);
+            var id = Stairs(d, 0, new Vector2(0.8f, 2f), 90f, StairPreset.LShape);
+            Assert.IsTrue(DirectEdit.StairsRailings(d, id, new[] { RailingSide.Left, RailingSide.Right }));
+            Assert.AreEqual(2, d.Plan.railings.Count(r => r.stairs == id), "one each side (the right one was there)");
+            var right = d.Plan.railings.First(r => r.stairs == id && r.side == RailingSide.Right).id;
+            var left = d.Plan.railings.First(r => r.stairs == id && r.side == RailingSide.Left).id;
+            var before = Path(d.Plan, d.Plan.railings.Find(r => r.id == left));
+            // the stairs move: the railings with them
+            Assert.IsTrue(PlanFields.Commit(d, "Position", q => BuildingPlanOps.Stairs(q, id).position += new Vector2(0.5f, 0f)));
+            var moved = Path(d.Plan, d.Plan.railings.Find(r => r.id == left));
+            for (int i = 0; i < before.Count; i++) Assert.AreEqual(0.5f, moved[i].x - before[i].x, 1e-4f, "it follows them");
+            // taken off: where it was, sloping as it was (within 0.1 mm), no longer following
+            Undo.IncrementCurrentGroup();
+            Assert.IsNull(DirectEdit.DetachRailing(d, left));
+            var rl = d.Plan.railings.Find(r => r.id == left);
+            Assert.IsTrue(rl.stairs.IsNone);
+            var off = Path(d.Plan, rl);
+            Assert.AreEqual(moved.Count, off.Count);
+            for (int i = 0; i < off.Count; i++) Assert.LessOrEqual(Vector3.Distance(moved[i], off[i]), 1e-4f, $"corner {i}");
+            Assert.IsTrue(PlanFields.Commit(d, "Position", q => BuildingPlanOps.Stairs(q, id).position += new Vector2(1f, 0f)));
+            Assert.AreEqual(off[0], Path(d.Plan, d.Plan.railings.Find(r => r.id == left))[0], "it stays where it is");
+            Assert.IsTrue(DirectEdit.RemovePart(d, id));
+            Assert.IsNotNull(d.Plan.railings.Find(r => r.id == left), "and stays when the stairs go");
+            Assert.IsNull(d.Plan.railings.Find(r => r.id == right), "the one on them goes with them");
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+        }
+
         [Test]
         public void OldFloors_CutStairwells()
         {
