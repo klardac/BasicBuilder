@@ -666,24 +666,27 @@ namespace BasicBuilder.EditorTools
             }
             float w = o.trim ? Mathf.Max(0.005f, o.trimWidth) : 0f;
             float depth = o.trim ? Mathf.Max(0.002f, o.trimDepth) : 0f;
-            bool sill = o.sill && o.kind == OpeningKind.Window;
+            // a sill only on the side the window faces (a niche's only if it opens there), whichever sides have trim
+            bool sill = o.sill && o.kind == OpeningKind.Window && (!h.niche || h.nicheSide == facing);
             float sillT = Mathf.Max(0.005f, o.sillThickness);
-            float reach = w + (sill ? Mathf.Max(0f, o.sillOverhang) : 0f);
-            float lo = sill ? h.v0 - sillT : h.door ? c.bottom : h.v0 - w;
             float hi = h.v1 + w;
-            if (h.s0 - reach < 0f && !c.path.closed || h.s1 + reach > c.path.Length && !c.path.closed ||
-                c.path.HasHardNodeInside(h.s0 - reach, h.s1 + reach) || hi > c.top + 1e-4f || lo < c.bottom - 1e-4f)
+            bool Fits(float reach, float lo) =>
+                !(h.s0 - reach < 0f && !c.path.closed || h.s1 + reach > c.path.Length && !c.path.closed ||
+                  c.path.HasHardNodeInside(h.s0 - reach, h.s1 + reach) || hi > c.top + 1e-4f || lo < c.bottom - 1e-4f);
+            // trim and sill are checked apart: a sill that does not fit leaves the trim
+            if (o.trim && !Fits(w, h.door ? c.bottom : h.v0 - w))
             {
-                Refuse(res, o.source, name, "no room for its trim or sill (it would pass the wall's end, top, bottom or a sharp corner).");
+                Refuse(res, o.source, name, "no room for its trim (it would pass the wall's end, top, bottom or a sharp corner).");
                 return;
             }
-            foreach (int side in sides)
+            float reach = w + (sill ? Mathf.Max(0f, o.sillOverhang) : 0f);
+            if (sill && !Fits(reach, h.v0 - sillT))
             {
-                // a sill only on the side the window faces
-                bool sillHere = sill && side == facing;
-                if (o.trim) Frame(c, h, side, w, depth, sillHere, slot);
-                if (sillHere) Sill(c, h, side, h.s0 - reach, h.s1 + reach, depth + Mathf.Max(0f, o.sillDepth), sillT, slot);
+                Refuse(res, o.source, name, "no room for its sill (it would pass the wall's end, bottom or a sharp corner); the trim is kept.");
+                sill = false;
             }
+            if (o.trim) foreach (int side in sides) Frame(c, h, side, w, depth, sill && side == facing, slot);
+            if (sill) Sill(c, h, facing, h.s0 - reach, h.s1 + reach, (o.trim && sides.Contains(facing) ? depth : 0f) + Mathf.Max(0f, o.sillDepth), sillT, slot);
         }
 
         /// <summary>The trim's centre line around the hole (in station / height), outside the hole by half its width.</summary>
