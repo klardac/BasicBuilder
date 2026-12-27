@@ -135,6 +135,10 @@ namespace BasicBuilder.EditorTools
             if (Fold("Building"))
             {
                 f.Enum("Colliders", f.plan.colliders, (q, v) => q.colliders = v, "Simple boxes, the exact meshes, or none.");
+                if (f.plan.colliders == PartCollider.Simple)
+                    using (new EditorGUI.IndentLevelScope())
+                        f.Toggle("Merge Boxes", f.plan.mergeColliders, (q, v) => q.mergeColliders = v,
+                            "Boxes that together make exactly one box become that box: the same shape, fewer colliders. Openings stay open.");
                 var theme = (BuildingTheme)EditorGUILayout.ObjectField(new GUIContent("Theme", "The materials the building's parts take where they have none of their own."), f.plan.theme, typeof(BuildingTheme), false);
                 if (theme != f.plan.theme) PlanFields.Commit(d, "Theme", q => q.theme = theme);
             }

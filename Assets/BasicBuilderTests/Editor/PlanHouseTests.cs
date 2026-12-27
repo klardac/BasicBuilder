@@ -630,11 +630,70 @@ namespace BasicBuilder.Tests
             Assert.Greater(crossed, 0, "stacked: a flight up across a well side");
         }
 
+        static string Describe(Collider c) => c == null ? "none" : c is BoxCollider bx ? $"{c.transform.parent?.name}/{c.name} box {bx.center} {bx.size} rot {c.transform.localEulerAngles}" : $"{c.transform.parent?.name}/{c.name} {c.GetType().Name}";
+
         static float DistanceTo(Vector2 q, Vector2 a, Vector2 b)
         {
             var ab = b - a;
             float t = ab.sqrMagnitude < 1e-8f ? 0f : Mathf.Clamp01(Vector2.Dot(q - a, ab) / ab.sqrMagnitude);
             return (a + ab * t - q).magnitude;
+        }
+    
+        [Test]
+        public void MergedColliders_AreTheSameShape_WithFewerBoxes_DoorsAndSettingsAsTheyWere()
+        {
+            var two = new[] { (1f, 2f), (2f, 3f) };
+            Assert.AreEqual(1, PlanColliders.Merge(two.Select(x => new Bounds(new Vector3((x.Item1 + x.Item2) * 0.5f, 0.5f, 0f), new Vector3(1f, 1f, 0.2f))).ToList()).Count, "side by side, one section: one box");
+            Assert.AreEqual(2, PlanColliders.Merge(new List<Bounds> { new Bounds(Vector3.zero, Vector3.one), new Bounds(new Vector3(1f, 0f, 0f), new Vector3(1f, 0.5f, 1f)) }).Count, "another section: two");
+            Assert.AreEqual(2, PlanColliders.Merge(new List<Bounds> { new Bounds(Vector3.zero, Vector3.one), new Bounds(new Vector3(1.5f, 0f, 0f), Vector3.one) }).Count, "apart: two");
+
+            var o = HouseOptions.Box(14f, 10f, 2);
+            o.doors = HouseDoors.Interactive;
+            var a = Built(made, new Vector3(2200f, 0f, 0f), o);
+            var b = Built(made, new Vector3(2300f, 0f, 0f), o);
+            b.transform.Find(PlanColliders.HolderName).gameObject.layer = 2;
+            var settings = b.transform.Find(PlanColliders.HolderName).GetComponent<BuildingColliders>();
+            settings.material = new PhysicsMaterial("Merge Test");
+            Assert.IsTrue(PlanFields.Commit(b, "Merge Boxes", q => q.mergeColliders = true));
+            PlanMeshes.Build(b);
+            Physics.SyncTransforms();
+            int na = a.GetComponentsInChildren<BoxCollider>(true).Length, nb = b.GetComponentsInChildren<BoxCollider>(true).Length;
+            Assert.Less(nb, na, "fewer boxes");
+            foreach (var c in b.GetComponentsInChildren<Collider>(true).Where(c => c.GetComponentInParent<BuilderDoor>() == null))
+            {
+                Assert.AreEqual(2, c.gameObject.layer, "its layer kept");
+                Assert.AreSame(settings.material, c.sharedMaterial, "its physics material kept");
+            }
+            // the same shape: every point of a 10 cm grid at five heights is inside a collider of both or of neither, and rays
+            // from above stop at the same place
+            int rays = 0;
+            for (float x = -8f; x <= 8f; x += 0.1f)
+                for (float z = -6f; z <= 6f; z += 0.1f)
+                    foreach (float y in new[] { 0.1f, 0.5f, 1.2f, 2.2f, 3.1f, 4.1f })
+                    {
+                        var local = new Vector3(x, y, z);
+                        bool ia = Physics.CheckSphere(a.transform.TransformPoint(local), 1e-3f, ~0, QueryTriggerInteraction.Ignore);
+                        bool ib = Physics.CheckSphere(b.transform.TransformPoint(local), 1e-3f, ~0, QueryTriggerInteraction.Ignore);
+                        Assert.AreEqual(ia, ib, $"inside at {local}");
+                        rays++;
+                    }
+            for (float x = -8f; x <= 8f; x += 0.5f)
+                for (float z = -6f; z <= 6f; z += 0.5f)
+                {
+                    var local = new Vector3(x, 14f, z);
+                    bool ha = Physics.Raycast(a.transform.TransformPoint(local), Vector3.down, out var hitA, 20f, ~0, QueryTriggerInteraction.Ignore);
+                    bool hb = Physics.Raycast(b.transform.TransformPoint(local), Vector3.down, out var hitB, 20f, ~0, QueryTriggerInteraction.Ignore);
+                    Assert.AreEqual(ha, hb, $"down from {local}");
+                    if (ha) Assert.AreEqual(hitA.distance, hitB.distance, 2e-3f, $"down from {local}: {Describe(hitA.collider)} / {Describe(hitB.collider)}");
+                }
+            Assert.Greater(rays, 100000);
+            // its doors still open the way, and shut it
+            var door = b.transform.Find(PlanDoors.Holder).GetComponentsInChildren<BuilderDoor>().First();
+            door.SetOpen(true, true);
+            Physics.SyncTransforms();
+            Assert.IsTrue(door.GetComponent<Collider>().enabled);
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+            Object.DestroyImmediate(settings.material);
         }
     }
 }

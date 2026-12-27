@@ -32,6 +32,11 @@ namespace BasicBuilder
         public List<PlanRailing> railings = new List<PlanRailing>();
         /// <summary>The building's colliders (A4.3): boxes and few convex pieces (Simple), its exact mesh (Mesh), or none.</summary>
         public PartCollider colliders = PartCollider.Simple;
+        /// <summary>
+        /// Simple colliders only (M5.7c): boxes that together make exactly one box (side by side, the same section) become
+        /// that one box. The same shape for physics, fewer colliders. Off: a box for each piece, as before.
+        /// </summary>
+        public bool mergeColliders;
     }
 
     /// <summary>

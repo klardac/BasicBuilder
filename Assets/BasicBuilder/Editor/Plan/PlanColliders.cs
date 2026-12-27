@@ -27,7 +27,7 @@ namespace BasicBuilder.EditorTools
         internal static int Made { get; private set; }
 
         static bool Blocks(PlanOpening o) =>
-            o.fill == OpeningFill.Generated && o.kind == OpeningKind.Door && o.model.style == OpeningModelStyle.Door && o.model.doorMode == DoorMode.Static && o.model.blockPassage;
+            o.fill == OpeningFill.Generated && o.kind == OpeningKind.Door && PlanGeometry.CanOpen(o.model) && o.model.doorMode == DoorMode.Static && o.model.blockPassage;
 
         /// <summary>Brings the building's colliders up to its plan (<paramref name="key"/>: its mesh key; <paramref name="render"/>: its mesh).</summary>
         public static void Sync(BuildingData d, string key, Mesh render)
@@ -40,7 +40,7 @@ namespace BasicBuilder.EditorTools
                 if (holder != null && holder.TryGetComponent(out BuildingColliders off)) Leave(off);
                 return;
             }
-            string want = p.colliders + "|" + key;
+            string want = p.colliders + (p.colliders == PartCollider.Simple && p.mergeColliders ? "m|" : "|") + key;
             // which Static doors block the way (not in the mesh: the mesh is the same either way)
             foreach (var o in p.openings) if (Blocks(o)) want += "|b" + o.id;
             BuildingColliders settings;
@@ -163,6 +163,61 @@ namespace BasicBuilder.EditorTools
                 rotation = Quaternion.identity;
             }
             string name = rotation == Quaternion.identity ? "Boxes" : "Boxes " + rotation.ToString("F5");
+            var local = Quaternion.Inverse(rotation) * centre;
+            if (pending != null)
+            {
+                if (!pending.TryGetValue(name, out var l)) pending[name] = l = (rotation, new List<Bounds>());
+                l.boxes.Add(new Bounds(local, size));
+                return;
+            }
+            Emit(holder, name, rotation, local, size);
+        }
+
+        // M5.7c: the boxes to merge, by group, while the walls, floors and railings are made
+        static Dictionary<string, (Quaternion rotation, List<Bounds> boxes)> pending;
+
+        /// <summary>
+        /// Boxes that together are exactly one box (the same extent on two axes, touching or overlapping on the third) made
+        /// that box, until none are left. Nothing is made bigger than what was there: the shape stays as it was.
+        /// </summary>
+        internal static List<Bounds> Merge(List<Bounds> boxes)
+        {
+            const float eps = 1e-4f;
+            var l = new List<Bounds>(boxes);
+            // along each axis in turn: boxes of one section (the other two extents, to 0.1 mm) sorted and swept, each joined
+            // to the one before when they touch; again until a round joins none (n log n a round, few rounds)
+            static long Q(float v) => (long)Mathf.Round(v / eps);
+            for (int round = 0, still = 0; still < 3 && round < 12; round++)
+            {
+                int axis = round % 3, u = (axis + 1) % 3, v = (axis + 2) % 3, before = l.Count;
+                var groups = new Dictionary<(long, long, long, long), List<Bounds>>();
+                foreach (var b in l)
+                {
+                    var k = (Q(b.min[u]), Q(b.max[u]), Q(b.min[v]), Q(b.max[v]));
+                    if (!groups.TryGetValue(k, out var g)) groups[k] = g = new List<Bounds>();
+                    g.Add(b);
+                }
+                var next = new List<Bounds>(l.Count);
+                foreach (var g in groups.Values)
+                {
+                    g.Sort((x, y) => x.min[axis].CompareTo(y.min[axis]));
+                    var run = g[0];
+                    for (int i = 1; i < g.Count; i++)
+                    {
+                        if (g[i].min[axis] <= run.max[axis] + eps) { run.Encapsulate(g[i]); continue; }
+                        next.Add(run);
+                        run = g[i];
+                    }
+                    next.Add(run);
+                }
+                l = next;
+                still = l.Count == before ? still + 1 : 0;
+            }
+            return l;
+        }
+
+        static void Emit(Transform holder, string name, Quaternion rotation, Vector3 local, Vector3 size)
+        {
             var group = holder.Find(name);
             if (group == null)
             {
@@ -182,7 +237,7 @@ namespace BasicBuilder.EditorTools
                 if (boxesOf.TryGetValue(group, out pool)) { pool.boxes.Add(b); boxesOf[group] = (pool.boxes, pool.next + 1); }
                 else { boxesOf[group] = (new List<BoxCollider> { b }, 1); groupsOf.Add(group); }
             }
-            b.center = Quaternion.Inverse(rotation) * centre;
+            b.center = local;
             b.size = size;
         }
 
@@ -205,9 +260,21 @@ namespace BasicBuilder.EditorTools
                 return m;
             }
 
-            for (int i = 0; i < p.walls.Count; i++) Walls(holder, PlanGeometry.Spec(p, i));
-            for (int i = 0; i < p.floors.Count; i++) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
-            foreach (var rl in p.railings) Railing(holder, PlanGeometry.Railing(p, rl, out var turn, out var at), turn, at);
+            if (p.mergeColliders) pending = new Dictionary<string, (Quaternion, List<Bounds>)>();
+            try
+            {
+                for (int i = 0; i < p.walls.Count; i++) Walls(holder, PlanGeometry.Spec(p, i));
+                for (int i = 0; i < p.floors.Count; i++) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
+                foreach (var rl in p.railings) Railing(holder, PlanGeometry.Railing(p, rl, out var turn, out var at), turn, at);
+            }
+            finally
+            {
+                var merge = pending;
+                pending = null;
+                if (merge != null)
+                    foreach (var kv in merge)
+                        foreach (var b in Merge(kv.Value.boxes)) Emit(holder, kv.Key, kv.Value.rotation, b.center, b.size);
+            }
             // a Static door with Block Passage: a box over its shut leaf (M4.5; off by default, as before)
             foreach (var o in p.openings)
             {
