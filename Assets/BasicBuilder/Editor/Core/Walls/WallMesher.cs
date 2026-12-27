@@ -24,6 +24,8 @@ namespace BasicBuilder.EditorTools
         public float trimWidth, trimDepth;
         /// <summary>Submesh of the trim and sill; null = the reveal's slot.</summary>
         public int? trimSlot;
+        /// <summary>The sill's slot (3.0, M6.5b); none: the trim's.</summary>
+        public int? sillSlot;
         public bool sill;
         public float sillDepth, sillOverhang, sillThickness;
         /// <summary>A free outline (wall space, counter-clockwise, star-shaped around its centroid) instead of the shape: a boolean cutter woven in.</summary>
@@ -686,7 +688,7 @@ namespace BasicBuilder.EditorTools
                 sill = false;
             }
             if (o.trim) foreach (int side in sides) Frame(c, h, side, w, depth, sill && side == facing, slot);
-            if (sill) Sill(c, h, facing, h.s0 - reach, h.s1 + reach, (o.trim && sides.Contains(facing) ? depth : 0f) + Mathf.Max(0f, o.sillDepth), sillT, slot);
+            if (sill) Sill(c, h, facing, h.s0 - reach, h.s1 + reach, (o.trim && sides.Contains(facing) ? depth : 0f) + Mathf.Max(0f, o.sillDepth), sillT, o.sillSlot ?? slot);
         }
 
         /// <summary>The trim's centre line around the hole (in station / height), outside the hole by half its width.</summary>

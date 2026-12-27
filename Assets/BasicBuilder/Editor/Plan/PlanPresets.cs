@@ -22,7 +22,7 @@ namespace BasicBuilder.EditorTools
         // what a preset never carries: where the part is and what it hangs on
         static readonly Dictionary<PartKind, string[]> Kept = new Dictionary<PartKind, string[]>
         {
-            [PartKind.Wall] = new[] { "id", "level", "corners", "closed", "zones" },
+            [PartKind.Wall] = new[] { "id", "level", "corners", "closed", "zones", "faces" },
             [PartKind.Opening] = new[] { "id", "wall", "edge", "along", "kind" },
             [PartKind.Floor] = new[] { "id", "level", "source", "follow", "corners", "holes" },
             [PartKind.Roof] = new[] { "id", "level", "source", "follow", "corners", "parts" },
@@ -99,7 +99,7 @@ namespace BasicBuilder.EditorTools
                 if (Kept[kind].Contains(f.Name) && f.FieldType == typeof(PartId)) f.SetValue(copy, PartId.None);
             switch (kind)
             {
-                case PartKind.Wall: preset.wall = (PlanWall)copy; preset.wall.corners.Clear(); preset.wall.zones.Clear(); break;
+                case PartKind.Wall: preset.wall = (PlanWall)copy; preset.wall.corners.Clear(); preset.wall.zones.Clear(); preset.wall.faces.Clear(); break;
                 case PartKind.Opening: preset.opening = (PlanOpening)copy; preset.opening.along = 0f; break;
                 case PartKind.Floor: preset.floor = (PlanFloor)copy; preset.floor.corners.Clear(); preset.floor.holes.Clear(); break;
                 case PartKind.Roof: preset.roof = (PlanRoof)copy; preset.roof.corners.Clear(); preset.roof.parts.Clear(); break;

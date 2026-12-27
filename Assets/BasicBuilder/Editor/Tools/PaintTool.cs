@@ -89,6 +89,8 @@ namespace BasicBuilder.EditorTools
         {
             hit = default;
             var ray = HandleUtility.GUIPointToWorldRay(mouse);
+            // an opening door's leaf is an object of its own
+            if (PlanPaint.HitLeaf(HandleUtility.PickGameObject(mouse, false), ray, out hit)) return true;
             var cam = SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
             return PlanPicking.Pick(ray, cam, out var d, out _, out _) && PlanPaint.Hit(d, ray, out hit);
         }

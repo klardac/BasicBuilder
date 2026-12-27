@@ -259,6 +259,16 @@ namespace BasicBuilder
         public PartId edge;
     }
 
+    /// <summary>A material on one side of one wall edge (M6.5a).</summary>
+    [Serializable]
+    public struct PlanFace
+    {
+        public PartId edge;
+        /// <summary>The edge's back (left of its direction), else its front.</summary>
+        public bool back;
+        public Material material;
+    }
+
     /// <summary>A wall along a line of corners on a level, open or closed.</summary>
     [Serializable]
     public sealed class PlanWall
@@ -279,6 +289,11 @@ namespace BasicBuilder
         public MouldingSides wainscotSides = MouldingSides.Both;
         /// <summary>Other materials on parts of a face, in metres along the wall from its start (later ones win).</summary>
         public List<MaterialZone> zones = new List<MaterialZone>();
+        /// <summary>
+        /// Faces painted one by one (M6.5a): a side of an edge, by the edge's id, the whole of it however long it gets. Split,
+        /// both parts keep it; the wall turned round, it stays on the same side. Under the zones.
+        /// </summary>
+        public List<PlanFace> faces = new List<PlanFace>();
 
         public int EdgeCount => closed ? corners.Count : Mathf.Max(0, corners.Count - 1);
     }
@@ -309,6 +324,8 @@ namespace BasicBuilder
         public float trimWidth, trimDepth, sillDepth, sillOverhang, sillThickness;
         /// <summary>The trim's and sill's material; empty: the reveal's.</summary>
         public Material trimMaterial;
+        /// <summary>The sill's own material (M6.5b); empty: the trim's.</summary>
+        public Material sillMaterial;
         /// <summary>Segments per quarter circle of a round top (arch, circle); 0: 2.43's 4.</summary>
         [Range(0, 16)] public int smoothness;
         /// <summary>What fills the hole (M3.3): nothing (a door without one is a passage), a generated window or door, or your own prefab.</summary>

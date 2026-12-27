@@ -216,5 +216,104 @@ namespace BasicBuilder.Tests
                 AssetDatabase.DeleteAsset(folder);
             }
         }
+    
+        [Test]
+        public void APaintedFace_FollowsItsEdge_LongerShorterSplitAndTurned()
+        {
+            var a = Theme("A");
+            var d = Room(2000f, a);
+            var red = Mat("Red");
+            var h = Out1(d);
+            int wi = h.index;
+            Assert.IsTrue(PlanPaint.Paint(h, red, PaintScope.Face));
+            var w = d.Plan.walls[wi];
+            Assert.AreEqual(1, w.faces.Count, "a face of its own, on the edge's id");
+            Assert.AreEqual(0, w.zones.Count, "not a zone in metres");
+            var edge = w.corners[h.edge].edge;
+            // longer: the first side (z = 0) pushed out to z = -1, its neighbours longer; the paint covers the side still
+            Assert.IsTrue(PlanFields.Commit(d, "Longer", q =>
+            {
+                var qw = q.walls[wi];
+                int e = qw.corners.FindIndex(c => c.edge == edge);
+                for (int k = 0; k < 2; k++) { int ci = (e + k) % qw.corners.Count; var c = qw.corners[ci]; c.position += new Vector2(0f, -1f); qw.corners[ci] = c; }
+            }));
+            PlanMeshes.Build(d);
+            Assert.AreSame(red, PlanPaint.Shown(d.Plan, At(d, new Vector3(0.6f, 1f, -4f), Vector3.forward)), "near its start");
+            Assert.AreSame(red, PlanPaint.Shown(d.Plan, At(d, new Vector3(7.4f, 1f, -4f), Vector3.forward)), "near its end");
+            Assert.AreSame(a.wallOutside, PlanPaint.Shown(d.Plan, Out2(d)), "the next side not painted");
+            // split: both parts keep it
+            Assert.IsTrue(PlanEdits.Edit(d, "Split", q => !BuildingPlanOps.InsertCorner(q, q.walls[wi].id, edge, 3f).IsNone));
+            PlanMeshes.Build(d);
+            Assert.AreEqual(2, d.Plan.walls[wi].faces.Count);
+            Assert.AreSame(red, PlanPaint.Shown(d.Plan, At(d, new Vector3(1.5f, 1f, -4f), Vector3.forward)));
+            Assert.AreSame(red, PlanPaint.Shown(d.Plan, At(d, new Vector3(6f, 1f, -4f), Vector3.forward)));
+            // turned round: on the same physical side
+            Assert.IsTrue(PlanEdits.Edit(d, "Reverse", q => BuildingPlanOps.Reverse(q, q.walls[wi].id)));
+            PlanMeshes.Build(d);
+            Assert.AreSame(red, PlanPaint.Shown(d.Plan, At(d, new Vector3(6f, 1f, -4f), Vector3.forward)), "outside still");
+            Assert.AreNotSame(red, PlanPaint.Shown(d.Plan, At(d, new Vector3(6f, 1f, 2f), Vector3.back)), "not inside");
+            // shorter (its corner back): no paint past it
+            Assert.IsTrue(PlanFields.Commit(d, "Shorter", q =>
+            {
+                var qw = q.walls[wi];
+                for (int k = 0; k < qw.corners.Count; k++) { var c = qw.corners[k]; if (c.position.y < -0.5f) { c.position = new Vector2(c.position.x, 0f); qw.corners[k] = c; } }
+            }));
+            PlanMeshes.Build(d);
+            Assert.AreSame(red, PlanPaint.Shown(d.Plan, Out1(d)));
+            Assert.AreSame(a.wallOutside, PlanPaint.Shown(d.Plan, Out2(d)), "no paint over the corner");
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void TrimSillRevealsAndTheWall_ArePaintedApart_EvenOfOneMaterial()
+        {
+            var a = Theme("A");
+            var d = Room(2100f, a);
+            var h0 = new PlanHover { valid = true, data = d, wall = Out1(d).index, edge = Out1(d).edge, along = 4f, up = 1f };
+            var win = PlanOpeningPlace.Place(h0, OpeningKind.Window, 4f, 1.4f, 1.2f, 0.9f, o => { o.trim = true; o.sill = true; o.trimMaterial = a.wallOutside; return o; });
+            Assert.IsFalse(win.IsNone);
+            PlanMeshes.Build(d);
+            // the trim, of the wall's own material, painted alone: from in front, on the trim beside the hole
+            PaintHit Find(PlanGeometry.SlotKind kind, System.Func<float, Vector3> from, Vector3 dir)
+            {
+                for (float t = 0f; t <= 1f; t += 0.005f)
+                    if (PlanPaint.Hit(d, new Ray(d.transform.TransformPoint(from(t)), dir), out var hh) && PlanPaint.Role(d.Plan, hh.index, hh.slot).kind == kind) return hh;
+                Assert.Fail($"no {kind} found; trim width {d.Plan.openings.Single(o => o.id == win).trimWidth}");
+                return default;
+            }
+            // across the hole's left side, in front, at mid height
+            var trimHit = Find(PlanGeometry.SlotKind.Trim, t => new Vector3(3.0f + t * 0.4f, 1.5f, -3f), Vector3.forward);
+            var red = Mat("Red");
+            Assert.IsTrue(PlanPaint.Paint(trimHit, red, PaintScope.Face));
+            Assert.AreSame(red, d.Plan.openings.Single(o => o.id == win).trimMaterial);
+            Assert.AreSame(a.wallOutside, PlanPaint.Shown(d.Plan, Out1(d)), "the wall as it was");
+            // the sill alone
+            // down the middle under the hole, from in front and above
+            // down the middle under the hole, from either side, a little from above
+            PaintHit sillHit = default;
+            bool found = false;
+            var seen = new System.Text.StringBuilder();
+            foreach (float z in new[] { -3f, 3f })
+                for (float t = 0f; t <= 1f && !found; t += 0.005f)
+                    if (PlanPaint.Hit(d, new Ray(d.transform.TransformPoint(new Vector3(4f, 1.3f - t * 0.8f, z)), (new Vector3(0f, -0.15f, -z)).normalized), out var hh))
+                    {
+                        var k = PlanPaint.Role(d.Plan, hh.index, hh.slot).kind;
+                        seen.Append(k).Append(' ');
+                        if (k == PlanGeometry.SlotKind.Sill) { sillHit = hh; found = true; }
+                    }
+            Assert.IsTrue(found, "the sill told from the trim; seen: " + seen);
+            var blue = Mat("Blue");
+            Assert.IsTrue(PlanPaint.Paint(sillHit, blue, PaintScope.Face));
+            var o1 = d.Plan.openings.Single(o => o.id == win);
+            Assert.AreSame(blue, o1.sillMaterial);
+            Assert.AreSame(red, o1.trimMaterial, "the trim as it was");
+            // the reveals of this opening alone, from inside the hole
+            // into the hole, slanting to its right side
+            var jambHit = Find(PlanGeometry.SlotKind.Jamb, t => new Vector3(4f + t * 0.6f, 1.5f, -0.6f), (Vector3.right + Vector3.forward).normalized);
+            var green = Mat("Green");
+            Assert.IsTrue(PlanPaint.Paint(jambHit, green, PaintScope.Face));
+            Assert.AreSame(green, d.Plan.openings.Single(o => o.id == win).jambMaterial, "its own reveals, not the wall's");
+            Assert.IsNull(d.Plan.walls[jambHit.index].jambMaterial);
+        }
     }
 }

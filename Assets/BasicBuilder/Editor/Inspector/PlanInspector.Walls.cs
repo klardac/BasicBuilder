@@ -195,6 +195,7 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Opening, i), q => PlanPaint.ResetOverrides(q, PartKind.Opening, i));
                 f.Material("Reveals", o.jambMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.jambMaterial = v), "The hole's inner faces (empty: the wall's).");
                 if (o.trim || o.sill) f.Material("Trim / Sill", o.trimMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.trimMaterial = v), "Empty: the theme's trim, else the reveals'.");
+                if (o.sill && window) f.Material("Sill", o.sillMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.sillMaterial = v), "The sill's own (empty: the trim's).");
                 if (generated)
                 {
                     f.Material("Frame", m.frameMaterial, (q, v) => Set(q, i, (ref PlanOpening x) => x.model.frameMaterial = v), "The frame and bars (empty: the theme's).");

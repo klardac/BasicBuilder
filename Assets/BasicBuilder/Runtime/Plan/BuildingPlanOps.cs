@@ -639,6 +639,10 @@ namespace BasicBuilder
             if (!(at > 1e-4f && at < len - 1e-4f)) return PartId.None;
             var c = new PlanCorner { id = PartId.New(), position = a + (b - a) * (at / len), edge = PartId.New() };
             w.corners.Insert(i + 1, c);
+            // a painted face: both parts keep it (M6.5a)
+            if (w.faces != null)
+                for (int f = w.faces.Count - 1; f >= 0; f--)
+                    if (w.faces[f].edge == edge) { var copy = w.faces[f]; copy.edge = c.edge; w.faces.Add(copy); }
             for (int k = 0; k < p.openings.Count; k++)
             {
                 var o = p.openings[k];
@@ -671,6 +675,7 @@ namespace BasicBuilder
             {
                 var gone = k == 0 ? w.corners[0].edge : w.corners[n - 2].edge;
                 if (p.openings.Exists(o => o.edge == gone) || p.rooms.Exists(r => r.sides.Exists(s => s.edge == gone))) return false;
+                w.faces?.RemoveAll(f => f.edge == gone);
                 w.corners.RemoveAt(k);
                 if (k == n - 1) { var last = w.corners[n - 2]; last.edge = PartId.None; w.corners[n - 2] = last; }
                 return true;
@@ -690,6 +695,16 @@ namespace BasicBuilder
                 o.edge = keep; o.along = Mathf.Clamp(Vector2.Dot(at - a, dir), 0f, len);
                 p.openings[q] = o;
             }
+            // a painted face of the dropped edge goes onto the merged one where that side is not painted already
+            if (w.faces != null)
+                for (int f = w.faces.Count - 1; f >= 0; f--)
+                {
+                    if (w.faces[f].edge != drop) continue;
+                    var face = w.faces[f];
+                    if (w.faces.Exists(x => x.edge == keep && x.back == face.back)) { w.faces.RemoveAt(f); continue; }
+                    face.edge = keep;
+                    w.faces[f] = face;
+                }
             foreach (var r in p.rooms)
             {
                 // a room on both edges keeps one side on the merged edge; on the dropped one only, it moves to the merged one
@@ -741,6 +756,9 @@ namespace BasicBuilder
             foreach (var r in p.rooms)
                 for (int s = 0; s < r.sides.Count; s++)
                     if (r.sides[s].wall == wall) { var side = r.sides[s]; side.left = !side.left; r.sides[s] = side; }
+            // a painted face stays on the side it was: the edge's other side now
+            if (w.faces != null)
+                for (int f = 0; f < w.faces.Count; f++) { var face = w.faces[f]; face.back = !face.back; w.faces[f] = face; }
             return true;
         }
     }

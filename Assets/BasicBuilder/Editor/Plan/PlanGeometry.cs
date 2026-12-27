@@ -47,7 +47,24 @@ namespace BasicBuilder.EditorTools
         /// them out: front, back, edges, reveals, then one per other material of its zones and lower part, then the openings'
         /// reveals, and a slot of its own for each opening's trim and sill.
         /// </summary>
-        public static WallSpec Spec(BuildingPlan p, int index, List<Material> mats)
+        /// <summary>What a wall's material slot is (M6.5b): one of its four, a painted face, a zone, its lower part, or an opening's reveals, trim or sill.</summary>
+        public enum SlotKind { Front, Back, Edge, Jamb, Face, Zone, Wainscot, OpeningJamb, Trim, Sill }
+
+        /// <summary>A wall slot's kind, and which face, zone or opening (its place in its list) it is.</summary>
+        public struct SlotRole
+        {
+            public SlotKind kind;
+            public int index;
+            public SlotRole(SlotKind kind, int index = -1) { this.kind = kind; this.index = index; }
+        }
+
+        public static WallSpec Spec(BuildingPlan p, int index, List<Material> mats) => Spec(p, index, mats, null);
+
+        /// <summary>
+        /// As above, and in <paramref name="roles"/> what each slot is. Every face, zone, reveal, trim and sill has a slot of its
+        /// own (M6.5b), so each can be told apart and painted alone; slots of one material still share a submesh in the mesh.
+        /// </summary>
+        public static WallSpec Spec(BuildingPlan p, int index, List<Material> mats, List<SlotRole> roles)
         {
             var w = p.walls[index];
             var level = default(PlanLevel);
@@ -82,26 +99,46 @@ namespace BasicBuilder.EditorTools
             mats ??= new List<Material>(8);
             mats.Clear();
             mats.AddRange(Materials(p, w));
-            int? SlotOf(Material m)
+            roles?.Clear();
+            roles?.AddRange(new[] { new SlotRole(SlotKind.Front), new SlotRole(SlotKind.Back), new SlotRole(SlotKind.Edge), new SlotRole(SlotKind.Jamb) });
+            int? SlotOf(Material m, SlotRole role)
             {
                 if (m == null) return null;
-                int i = mats.IndexOf(m);
-                if (i < 0) { mats.Add(m); i = mats.Count - 1; }
-                return i;
+                mats.Add(m);
+                roles?.Add(role);
+                return mats.Count - 1;
+            }
+            // painted faces (M6.5a): the whole of their edge, wherever it is now, under the zones
+            if (w.faces != null && w.faces.Count > 0)
+            {
+                float from = 0f;
+                for (int e = 0; e < w.EdgeCount; e++)
+                {
+                    float to = from + BuildingPlanOps.EdgeLength(w, e);
+                    var edge = w.corners[e].edge;
+                    for (int k = 0; k < w.faces.Count; k++)
+                        if (w.faces[k].edge == edge && SlotOf(w.faces[k].material, new SlotRole(SlotKind.Face, k)) is int fs && to > from)
+                            spec.zones.Add((w.faces[k].back ? -1 : 1, from, to, float.MaxValue, fs));
+                    from = to;
+                }
             }
             if (w.zones != null)
-                foreach (var z in w.zones)
-                    if (SlotOf(z.material) is int zs && z.to > z.from)
+                for (int k = 0; k < w.zones.Count; k++)
+                {
+                    var z = w.zones[k];
+                    if (z.to > z.from && SlotOf(z.material, new SlotRole(SlotKind.Zone, k)) is int zs)
                         spec.zones.Add((z.back ? -1 : 1, z.from, z.to, z.height > 0f ? spec.bottom + z.height : float.MaxValue, zs));
-            if (SlotOf(w.wainscotMaterial) is int low)
+                }
+            if (SlotOf(w.wainscotMaterial, new SlotRole(SlotKind.Wainscot)) is int low)
                 foreach (int side in new[] { 1, -1 })
                     if (w.wainscotSides == MouldingSides.Both || w.wainscotSides == MouldingSides.Front == side > 0)
                         spec.zones.Add((side, 0f, float.MaxValue, spec.bottom + w.wainscotHeight, low));
 
             var theme = p.theme;
             var path = new WallPath(spec.path, spec.closed, spec.startCap, spec.endCap);
-            foreach (var o in p.openings)
+            for (int oi = 0; oi < p.openings.Count; oi++)
             {
+                var o = p.openings[oi];
                 if (o.wall != w.id) continue;
                 var at = BuildingPlanOps.OpeningPoint(w, o);
                 float s = path.Project(new Vector3(at.x, 0f, at.y), spec.offset, out _);
@@ -127,12 +164,13 @@ namespace BasicBuilder.EditorTools
                     sillOverhang = o.sillOverhang,
                     sillThickness = o.sillThickness,
                 };
-                os.jambSlot = SlotOf(o.jambMaterial);
+                os.jambSlot = SlotOf(o.jambMaterial, new SlotRole(SlotKind.OpeningJamb, oi));
                 if (o.trim || o.sill)
                 {
-                    // a trim always has a slot of its own, as in 2.43
-                    mats.Add(Own(o.trimMaterial, theme != null ? theme.trim : null, mats[os.jambSlot ?? WallMesher.SlotJamb]));
-                    os.trimSlot = mats.Count - 1;
+                    // a trim always has a slot of its own, as in 2.43; a sill too (M6.5b), of the trim's material unless its own
+                    var trim = Own(o.trimMaterial, theme != null ? theme.trim : null, mats[os.jambSlot ?? WallMesher.SlotJamb]);
+                    os.trimSlot = SlotOf(trim, new SlotRole(SlotKind.Trim, oi));
+                    if (o.sill) os.sillSlot = SlotOf(Own(o.sillMaterial, null, trim), new SlotRole(SlotKind.Sill, oi));
                 }
                 spec.openings.Add(os);
             }
@@ -177,7 +215,7 @@ namespace BasicBuilder.EditorTools
             {
                 sb.Append('O'); F(o.s0); F(o.s1); F(o.v0); F(o.v1); F(o.rise); F(o.nicheDepth);
                 sb.Append((int)o.kind).Append((int)o.shape).Append(o.quarterSegments).Append(o.back ? 'b' : 'f');
-                sb.Append(o.jambSlot ?? -1).Append(',').Append(o.trimSlot ?? -1).Append(',');
+                sb.Append(o.jambSlot ?? -1).Append(',').Append(o.trimSlot ?? -1).Append(',').Append(o.sillSlot ?? -1).Append(',');
                 if (o.trim) { sb.Append('T').Append((int)o.trimSides); F(o.trimWidth); F(o.trimDepth); }
                 if (o.sill) { sb.Append('S'); F(o.sillDepth); F(o.sillOverhang); F(o.sillThickness); }
             }

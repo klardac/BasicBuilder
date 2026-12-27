@@ -38,6 +38,7 @@ namespace BasicBuilder.EditorTools
     internal static class PlanPaint
     {
         static readonly List<Material> wallSlots = new List<Material>(8);
+        static readonly List<PlanGeometry.SlotRole> wallRoles = new List<PlanGeometry.SlotRole>(8);
 
         public static bool Hit(BuildingData d, Ray ray, out PaintHit h)
         {
@@ -58,8 +59,28 @@ namespace BasicBuilder.EditorTools
             h.edge = e;
             h.along = Mathf.Clamp(Vector2.Dot(at - a, u), 0f, len);
             h.back = Vector2.Dot(at - a, n) - PlanOps.CenterOffset(w.alignment, w.thickness) < 0f;
-            if (h.slot <= 1) h.slot = h.back ? 1 : 0; // a face's side, as the mesher puts it
             return true;
+        }
+
+        /// <summary>
+        /// The leaf of an Interactive door under the ray (an object of its own, not in the building's mesh): its opening, and
+        /// the model slot of the material hit (leaf, glass, handle or frame).
+        /// </summary>
+        public static bool HitLeaf(GameObject go, Ray ray, out PaintHit h)
+        {
+            h = default;
+            var part = go != null ? go.GetComponentInParent<BuildingDoorPart>() : null;
+            var d = part != null ? part.GetComponentInParent<BuildingData>() : null;
+            if (d == null || !d.Usable || !go.TryGetComponent(out MeshFilter mf) || !go.TryGetComponent(out MeshRenderer mr)) return false;
+            if (!MaterialDrop.Raycast(mf, ray, out int submesh, out _, out _)) return false;
+            var shown = mr.sharedMaterials;
+            if (submesh < 0 || submesh >= shown.Length) return false;
+            int index = d.Plan.openings.FindIndex(o => o.id == part.opening);
+            if (index < 0) return false;
+            var mats = PlanGeometry.OpeningModelMaterials(d.Plan, d.Plan.openings[index]);
+            foreach (int slot in new[] { OpeningModelMesher.LeafSlot, OpeningModelMesher.GlassSlot, OpeningModelMesher.HandleSlot, OpeningModelMesher.FrameSlot })
+                if (mats[slot] == shown[submesh]) { h = new PaintHit { data = d, kind = PartKind.Opening, index = index, slot = slot, edge = -1 }; return true; }
+            return false;
         }
 
         /// <summary>The material a face shows (the eyedropper).</summary>
@@ -109,7 +130,7 @@ namespace BasicBuilder.EditorTools
             {
                 case PartKind.Wall:
                     if (index < 0 || index >= p.walls.Count) return null;
-                    PlanGeometry.Spec(p, index, wallSlots);
+                    PlanGeometry.Spec(p, index, wallSlots, wallRoles);
                     return wallSlots;
                 case PartKind.Floor: return index >= 0 && index < p.floors.Count ? PlanGeometry.FloorMaterials(p, p.floors[index]) : null;
                 case PartKind.Roof: return index >= 0 && index < p.roofs.Count ? PlanGeometry.RoofMaterials(p, p.roofs[index]) : null;
@@ -231,44 +252,90 @@ namespace BasicBuilder.EditorTools
 
         static bool Face(BuildingPlan p, PaintHit h, Material m)
         {
-            if (h.kind == PartKind.Wall && h.edge >= 0)
-            {
-                // one side of one edge: a zone over it, the whole height (one there already over just that is changed)
-                var w = p.walls[h.index];
-                float from = 0f;
-                for (int e = 0; e < h.edge; e++) from += BuildingPlanOps.EdgeLength(w, e);
-                float to = from + BuildingPlanOps.EdgeLength(w, h.edge);
-                w.zones ??= new List<MaterialZone>();
-                int i = w.zones.FindIndex(z => z.back == h.back && Mathf.Abs(z.from - from) < 1e-3f && Mathf.Abs(z.to - to) < 1e-3f && z.height <= 0f);
-                if (h.slot == 2 || h.slot == 3 || h.slot > 3 && i < 0) goto Other; // its top, ends and reveals are the wall's own
-                if (m == null) { if (i < 0) return false; w.zones.RemoveAt(i); return true; }
-                var zone = new MaterialZone { back = h.back, from = from, to = to, height = 0f, material = m };
-                if (i >= 0) { if (w.zones[i].material == m) return false; w.zones[i] = zone; }
-                else w.zones.Add(zone);
-                return true;
-            }
-            Other:
-            if (h.kind == PartKind.Wall && h.slot >= 4) return WallExtra(p, h.index, Shown(p, h), m);
+            if (h.kind == PartKind.Wall) return WallFace(p, h, m);
             var field = Field(p, h.kind, h.index, h.slot);
             if (field == null || field.Value.get() == m) return false;
             field.Value.set(m);
             return true;
         }
 
-        // a wall's slot past its four: a zone's, its wainscot's, or a trim's material
-        static bool WallExtra(BuildingPlan p, int index, Material shown, Material m)
+        /// <summary>What a wall's slot is (M6.5b): a face side, a painted face, a zone, its lower part, an opening's reveals, trim or sill.</summary>
+        public static PlanGeometry.SlotRole Role(BuildingPlan p, int wall, int slot)
         {
-            if (shown == null) return false;
-            var w = p.walls[index];
-            bool done = false;
-            if (w.zones != null)
-                for (int i = 0; i < w.zones.Count; i++)
-                    if (w.zones[i].material == shown) { var z = w.zones[i]; z.material = m; w.zones[i] = z; done = true; }
-            if (done) { w.zones.RemoveAll(z => z.material == null); return true; }
-            if (w.wainscotMaterial == shown && m != null) { w.wainscotMaterial = m; return true; }
-            for (int i = 0; i < p.openings.Count; i++)
-                if (p.openings[i].wall == w.id && p.openings[i].trimMaterial == shown) { var o = p.openings[i]; o.trimMaterial = m; p.openings[i] = o; done = true; }
-            return done;
+            PlanGeometry.Spec(p, wall, wallSlots, wallRoles);
+            return slot >= 0 && slot < wallRoles.Count ? wallRoles[slot] : new PlanGeometry.SlotRole(PlanGeometry.SlotKind.Front);
+        }
+
+        static bool WallFace(BuildingPlan p, PaintHit h, Material m)
+        {
+            var w = p.walls[h.index];
+            var role = Role(p, h.index, h.slot);
+            switch (role.kind)
+            {
+                case PlanGeometry.SlotKind.Front:
+                case PlanGeometry.SlotKind.Back:
+                case PlanGeometry.SlotKind.Face:
+                    if (h.edge < 0 || h.edge >= w.EdgeCount) return false;
+                    if (role.kind == PlanGeometry.SlotKind.Face) return SetFace(w, w.faces[role.index].edge, w.faces[role.index].back, m);
+                    return SetFace(w, w.corners[h.edge].edge, role.kind == PlanGeometry.SlotKind.Back, m);
+                case PlanGeometry.SlotKind.Jamb:
+                    // the reveals of the opening clicked, not the whole wall's
+                    var edgeId = h.edge >= 0 && h.edge < w.EdgeCount ? w.corners[h.edge].edge : PartId.None;
+                    int near = p.openings.FindIndex(o => o.wall == w.id && o.edge == edgeId && Mathf.Abs(o.along - h.along) <= o.width * 0.5f + w.thickness);
+                    if (near >= 0) return SetRole(p, h.index, new PlanGeometry.SlotRole(PlanGeometry.SlotKind.OpeningJamb, near), m);
+                    break;
+            }
+            return SetRole(p, h.index, role, m);
+        }
+
+        // one side of one edge painted, by its id (null: back to the wall's)
+        static bool SetFace(PlanWall w, PartId edge, bool back, Material m)
+        {
+            w.faces ??= new List<PlanFace>();
+            int i = w.faces.FindIndex(f => f.edge == edge && f.back == back);
+            if (m == null) { if (i < 0) return false; w.faces.RemoveAt(i); return true; }
+            if (i >= 0) { if (w.faces[i].material == m) return false; var f = w.faces[i]; f.material = m; w.faces[i] = f; return true; }
+            w.faces.Add(new PlanFace { edge = edge, back = back, material = m });
+            return true;
+        }
+
+        // the own material behind a wall slot set (null: back to what it falls back to)
+        static bool SetRole(BuildingPlan p, int wall, PlanGeometry.SlotRole role, Material m)
+        {
+            var w = p.walls[wall];
+            switch (role.kind)
+            {
+                case PlanGeometry.SlotKind.Front: if (w.frontMaterial == m) return false; w.frontMaterial = m; return true;
+                case PlanGeometry.SlotKind.Back: if (w.backMaterial == m) return false; w.backMaterial = m; return true;
+                case PlanGeometry.SlotKind.Edge: if (w.edgeMaterial == m) return false; w.edgeMaterial = m; return true;
+                case PlanGeometry.SlotKind.Jamb: if (w.jambMaterial == m) return false; w.jambMaterial = m; return true;
+                case PlanGeometry.SlotKind.Face:
+                {
+                    var f = w.faces[role.index];
+                    if (f.material == m) return false;
+                    f.material = m;
+                    w.faces[role.index] = f;
+                    return true;
+                }
+                case PlanGeometry.SlotKind.Zone:
+                {
+                    var z = w.zones[role.index];
+                    if (z.material == m) return false;
+                    z.material = m;
+                    w.zones[role.index] = z;
+                    return true;
+                }
+                case PlanGeometry.SlotKind.Wainscot: if (m == null || w.wainscotMaterial == m) return false; w.wainscotMaterial = m; return true;
+                default:
+                {
+                    var o = p.openings[role.index];
+                    if (role.kind == PlanGeometry.SlotKind.OpeningJamb) { if (o.jambMaterial == m) return false; o.jambMaterial = m; }
+                    else if (role.kind == PlanGeometry.SlotKind.Trim) { if (o.trimMaterial == m) return false; o.trimMaterial = m; }
+                    else { if (o.sillMaterial == m) return false; o.sillMaterial = m; }
+                    p.openings[role.index] = o;
+                    return true;
+                }
+            }
         }
 
         static bool WholePart(BuildingPlan p, PartKind kind, int index, Material m)
@@ -280,16 +347,25 @@ namespace BasicBuilder.EditorTools
             {
                 var w = p.walls[index];
                 w.zones?.Clear();
+                w.faces?.Clear();
                 if (w.wainscotMaterial != null && m != null) w.wainscotMaterial = m;
             }
             return true;
         }
 
-        /// <summary>Every face showing <paramref name="was"/> shows <paramref name="m"/> instead (its own field, or zone, set).</summary>
+        /// <summary>Every face showing <paramref name="was"/> shows <paramref name="m"/> instead (its own field, face, zone, set).</summary>
         static bool Replace(BuildingPlan p, Material was, Material m)
         {
             if (was == m) return false;
             bool done = false;
+            for (int i = 0; i < p.walls.Count; i++)
+            {
+                PlanGeometry.Spec(p, i, wallSlots, wallRoles);
+                var roles = new List<PlanGeometry.SlotRole>();
+                for (int s = 0; s < wallSlots.Count; s++) if (wallSlots[s] == was) roles.Add(wallRoles[s]);
+                foreach (var role in roles) done |= SetRole(p, i, role, m);
+                if (m == null) { p.walls[i].faces?.RemoveAll(f => f.material == null); p.walls[i].zones?.RemoveAll(z => z.material == null); }
+            }
             void Each(PartKind kind, int count)
             {
                 for (int i = 0; i < count; i++)
@@ -300,10 +376,8 @@ namespace BasicBuilder.EditorTools
                     var hit = new List<int>();
                     for (int s = 0; s < n; s++) if (shown[s] == was) hit.Add(s);
                     foreach (int s in hit) if (Field(p, kind, i, s) is { } f) { f.set(m); done = true; }
-                    if (kind == PartKind.Wall) done |= WallExtra(p, i, was, m);
                 }
             }
-            Each(PartKind.Wall, p.walls.Count);
             Each(PartKind.Floor, p.floors.Count);
             Each(PartKind.Roof, p.roofs.Count);
             Each(PartKind.Opening, p.openings.Count);
@@ -346,12 +420,13 @@ namespace BasicBuilder.EditorTools
         public static void ResetOverrides(BuildingPlan p, PartKind kind, int index)
         {
             for (int s = 0; s < SlotCount(kind); s++) Field(p, kind, index, s)?.set(null);
-            if (kind == PartKind.Wall) p.walls[index].zones?.Clear();
+            if (kind == PartKind.Wall) { p.walls[index].zones?.Clear(); p.walls[index].faces?.Clear(); }
             if (kind == PartKind.Opening)
             {
                 var o = p.openings[index];
                 o.jambMaterial = null;
                 o.trimMaterial = null;
+                o.sillMaterial = null;
                 p.openings[index] = o;
             }
         }
@@ -360,8 +435,8 @@ namespace BasicBuilder.EditorTools
         public static bool Overridden(BuildingPlan p, PartKind kind, int index)
         {
             for (int s = 0; s < SlotCount(kind); s++) if (Field(p, kind, index, s) is { } f && f.get() != null) return true;
-            if (kind == PartKind.Wall && p.walls[index].zones is { Count: > 0 }) return true;
-            if (kind == PartKind.Opening && (p.openings[index].jambMaterial != null || p.openings[index].trimMaterial != null)) return true;
+            if (kind == PartKind.Wall && (p.walls[index].zones is { Count: > 0 } || p.walls[index].faces is { Count: > 0 })) return true;
+            if (kind == PartKind.Opening && (p.openings[index].jambMaterial != null || p.openings[index].trimMaterial != null || p.openings[index].sillMaterial != null)) return true;
             return false;
         }
     }
