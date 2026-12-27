@@ -4,12 +4,12 @@ using UnityEngine;
 
 namespace BasicBuilder.EditorTools
 {
-    /// <summary>One copy an array makes: its array, its source and where in the array it is.</summary>
+    /// <summary>One copy an array makes: its array, its source, where in the array it is and its place in its kind's list of the resolved plan.</summary>
     internal readonly struct ArrayCopy
     {
         public readonly PartId array, source;
-        public readonly int x, y;
-        public ArrayCopy(PartId array, PartId source, int x, int y) { this.array = array; this.source = source; this.x = x; this.y = y; }
+        public readonly int x, y, index;
+        public ArrayCopy(PartId array, PartId source, int x, int y, int index) { this.array = array; this.source = source; this.x = x; this.y = y; this.index = index; }
     }
 
     /// <summary>
@@ -25,6 +25,19 @@ namespace BasicBuilder.EditorTools
             public int revision;
             public BuildingPlan plan;
             public readonly Dictionary<PartId, ArrayCopy> copies = new Dictionary<PartId, ArrayCopy>();
+            public Dictionary<PartId, Made> made = new Dictionary<PartId, Made>();
+        }
+
+        // M7.3a: an array's copies as made last, kept while the array and its sources are the same (an edit elsewhere copies nothing)
+        internal sealed class Made
+        {
+            public string key;
+            public readonly List<PlanWall> walls = new List<PlanWall>();
+            public readonly List<PlanOpening> openings = new List<PlanOpening>();
+            public readonly List<PlanStairs> stairs = new List<PlanStairs>();
+            public readonly List<PlanRailing> railings = new List<PlanRailing>();
+            public readonly List<PlanColumn> columns = new List<PlanColumn>();
+            public readonly List<(PartId id, PartId source, int x, int y, PartKind kind, int at)> notes = new List<(PartId, PartId, int, int, PartKind, int)>();
         }
 
         static readonly ConditionalWeakTable<BuildingData, Resolution> resolved = new ConditionalWeakTable<BuildingData, Resolution>();
@@ -44,7 +57,9 @@ namespace BasicBuilder.EditorTools
             r.revision = d.Revision;
             r.copies.Clear();
             r.plan = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(p));
-            Expand(r.plan, r.copies);
+            var was = r.made;
+            r.made = new Dictionary<PartId, Made>();
+            Expand(r.plan, r.copies, was, r.made);
             return r;
         }
 
@@ -92,7 +107,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Adds every array's copies to <paramref name="p"/> (a copy of a plan: its lists grow).</summary>
-        public static void Expand(BuildingPlan p, Dictionary<PartId, ArrayCopy> copies)
+        public static void Expand(BuildingPlan p, Dictionary<PartId, ArrayCopy> copies, Dictionary<PartId, Made> was = null, Dictionary<PartId, Made> made = null)
         {
             if (!Has(p)) return;
             // the sources as they are, before any copy is added
@@ -107,10 +122,36 @@ namespace BasicBuilder.EditorTools
 
             foreach (var a in p.arrays)
             {
+                // the copies made last when the array and its sources are as they were: the parts are only read, so shared
+                string key = made != null ? Key(a, walls, openings, stairs, railings, columns) : null;
+                if (key != null && was != null && was.TryGetValue(a.id, out var m0) && m0.key == key)
+                {
+                    int w = p.walls.Count, o = p.openings.Count, st = p.stairs.Count, rl = p.railings.Count, co = p.columns.Count;
+                    p.walls.AddRange(m0.walls); p.openings.AddRange(m0.openings); p.stairs.AddRange(m0.stairs); p.railings.AddRange(m0.railings); p.columns.AddRange(m0.columns);
+                    foreach (var n in m0.notes)
+                    {
+                        int at = n.kind switch { PartKind.Wall => w, PartKind.Opening => o, PartKind.Stairs => st, PartKind.Railing => rl, _ => co } + n.at;
+                        copies[n.id] = new ArrayCopy(a.id, n.source, n.x, n.y, at);
+                    }
+                    made[a.id] = m0;
+                    continue;
+                }
+                int w1 = p.walls.Count, o1 = p.openings.Count, s1 = p.stairs.Count, r1 = p.railings.Count, c1 = p.columns.Count;
+                var m1 = made != null ? new Made { key = key } : null;
                 foreach (var (x, y, move, up, mirror) in Slots(a))
                 {
                     PartId D(PartId id) => id.IsNone ? id : PartId.Derive(a.id, id, x, y);
-                    void Note(PartId id, PartId source) => copies[id] = new ArrayCopy(a.id, source, x, y);
+                    void Note(PartId id, PartId source)
+                    {
+                        // just added to its kind's list
+                        var (kind, at) = p.columns.Count > 0 && p.columns[p.columns.Count - 1].id == id ? (PartKind.Column, p.columns.Count - 1)
+                            : p.stairs.Count > 0 && p.stairs[p.stairs.Count - 1].id == id ? (PartKind.Stairs, p.stairs.Count - 1)
+                            : p.railings.Count > 0 && p.railings[p.railings.Count - 1].id == id ? (PartKind.Railing, p.railings.Count - 1)
+                            : p.walls.Count > 0 && p.walls[p.walls.Count - 1].id == id ? (PartKind.Wall, p.walls.Count - 1)
+                            : (PartKind.Opening, p.openings.Count - 1);
+                        copies[id] = new ArrayCopy(a.id, source, x, y, at);
+                        m1?.notes.Add((id, source, x, y, kind, at - kind switch { PartKind.Wall => w1, PartKind.Opening => o1, PartKind.Stairs => s1, PartKind.Railing => r1, _ => c1 }));
+                    }
                     float Yaw(float degrees)
                     {
                         if (!mirror) return degrees;
@@ -200,11 +241,34 @@ namespace BasicBuilder.EditorTools
                         }
                     }
                 }
+                if (m1 == null) continue;
+                m1.walls.AddRange(p.walls.GetRange(w1, p.walls.Count - w1)); m1.openings.AddRange(p.openings.GetRange(o1, p.openings.Count - o1));
+                m1.stairs.AddRange(p.stairs.GetRange(s1, p.stairs.Count - s1)); m1.railings.AddRange(p.railings.GetRange(r1, p.railings.Count - r1));
+                m1.columns.AddRange(p.columns.GetRange(c1, p.columns.Count - c1));
+                made[a.id] = m1;
             }
         }
 
+        // all an array's copies are made from: the array, its sources, a wall's openings, stairs' railings
+        static string Key(PlanArray a, Dictionary<PartId, PlanWall> walls, List<PlanOpening> openings, Dictionary<PartId, PlanStairs> stairs, List<PlanRailing> railings, Dictionary<PartId, PlanColumn> columns)
+        {
+            var sb = new System.Text.StringBuilder(JsonUtility.ToJson(a));
+            foreach (var s in a.sources)
+            {
+                if (columns.TryGetValue(s, out var c)) sb.Append(JsonUtility.ToJson(c));
+                else if (stairs.TryGetValue(s, out var st)) { sb.Append(JsonUtility.ToJson(st)); foreach (var r in railings) if (r.stairs == s) sb.Append(JsonUtility.ToJson(r)); }
+                else if (walls.TryGetValue(s, out var w)) { sb.Append(JsonUtility.ToJson(w)); foreach (var o in openings) if (o.wall == s) sb.Append(JsonUtility.ToJson(o)); }
+                else foreach (var r in railings) if (r.id == s) sb.Append(JsonUtility.ToJson(r));
+                sb.Append('|');
+            }
+            return sb.ToString();
+        }
+
+        /// <summary>How far a copy at (x, y) of a Linear or Grid array is from its source, in the building's space.</summary>
+        internal static Vector3 Offset(PlanArray a, int x, int y) => a.step * x + (a.type == ArrayType.Grid ? a.secondStep * y : Vector3.zero);
+
         /// <summary>Where an array's copies are: (x, y), how a plan point moves, how far up, whether mirrored.</summary>
-        static IEnumerable<(int x, int y, System.Func<Vector2, Vector2> move, float up, bool mirror)> Slots(PlanArray a)
+        internal static IEnumerable<(int x, int y, System.Func<Vector2, Vector2> move, float up, bool mirror)> Slots(PlanArray a)
         {
             if (a.type == ArrayType.Mirror)
             {
@@ -223,7 +287,7 @@ namespace BasicBuilder.EditorTools
                 for (int x = 0; x < Mathf.Max(1, a.countX); x++)
                 {
                     if (x == 0 && y == 0 || skip.Contains((x, y))) continue;
-                    var off = a.step * x + (a.type == ArrayType.Grid ? a.secondStep * y : Vector3.zero);
+                    var off = Offset(a, x, y);
                     var flat = new Vector2(off.x, off.z);
                     yield return (x, y, q => q + flat, off.y, false);
                 }

@@ -43,14 +43,20 @@ namespace BasicBuilder.EditorTools
         public static bool Raycast(BuildingData d, Ray ray, out float t, out PartKind kind, out int index, out Vector3 local, out int slot)
         {
             t = float.PositiveInfinity; kind = PartKind.None; index = -1; local = default; slot = -1;
-            if (!PlanMeshes.TryPicking(d, out var pk)) return false;
+            bool main = PlanMeshes.TryPicking(d, out var pk);
+            if (!main && PlanMeshes.CellsOf(d).Count == 0) return false;
             var m = d.transform.worldToLocalMatrix;
             Vector3 o = m.MultiplyPoint3x4(ray.origin), dir = m.MultiplyVector(ray.direction); // not normalised: t stays the world distance
-            var v = pk.vertices;
-            var tri = pk.triangles;
             int piece = -1;
-            for (int i = 0; i < tri.Length; i += 3)
-                if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; piece = pk.partOf[i / 3]; slot = pk.slotIn != null ? pk.slotIn[i / 3] : -1; }
+            if (main)
+            {
+                var v = pk.vertices;
+                var tri = pk.triangles;
+                for (int i = 0; i < tri.Length; i += 3)
+                    if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; piece = pk.partOf[i / 3]; slot = pk.slotIn != null ? pk.slotIn[i / 3] : -1; }
+            }
+            // M7.3a: a big array's copies, in their cells
+            if (PlanMeshes.RaycastCells(d, o, dir, ref t, out var ck, out int ci, out int cs)) { kind = ck; index = ci; slot = cs; local = o + dir * t; return true; }
             if (piece < 0) return false;
             kind = pk.kindOf[piece];
             index = pk.indexOf[piece];
@@ -59,7 +65,7 @@ namespace BasicBuilder.EditorTools
         }
 
         // Möller-Trumbore, both sides; a ray down a triangle's edge counts for it (else it can slip between two)
-        static bool Hit(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c, out float t)
+        internal static bool Hit(Vector3 o, Vector3 d, Vector3 a, Vector3 b, Vector3 c, out float t)
         {
             t = 0f;
             Vector3 e1 = b - a, e2 = c - a, p = Vector3.Cross(d, e2);
@@ -86,7 +92,7 @@ namespace BasicBuilder.EditorTools
             foreach (var d in PlanMeshes.Buildings)
             {
                 // the ray against its box first: in a town of thousands, most are passed over here (A6)
-                if (d == null || !d.TryGetComponent(out MeshRenderer r) || !r.bounds.IntersectRay(ray)) continue;
+                if (d == null || !d.TryGetComponent(out MeshRenderer r) || !r.bounds.IntersectRay(ray) && !PlanMeshes.CellsMeet(d, ray)) continue;
                 if (!d.isActiveAndEnabled || !d.Usable || !r.enabled || r.forceRenderingOff || !stage.Contains(d.gameObject)) continue;
                 if (camera != null && (camera.cullingMask & (1 << d.gameObject.layer)) == 0) continue;
                 if (vis.IsHidden(d.gameObject, false) || vis.IsPickingDisabled(d.gameObject, false)) continue;

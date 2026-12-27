@@ -61,7 +61,7 @@ namespace BasicBuilder.Tests
             int columns = PlanArrays.Resolved(a).columns.Count;
             sb.Append($"Array made ({columns} columns): {sw.Elapsed.TotalMilliseconds:0.0} ms; GameObjects added for the whole building: {Objects() - objects0}; vertices {a.GetComponent<MeshFilter>().sharedMesh.vertexCount}.\n\n");
             float w = 0.4f;
-            Row("1000 columns: the source's width (all 1000 made again)", Time(5, () => { w = w == 0.4f ? 0.42f : 0.4f; float v = w; PlanFields.Commit(a, "Width", q => BuildingPlanOps.Column(q, col).width = v); }));
+            Row("1000 columns: the source's width (all 1000 made again)", Time(6, () => { w = w == 0.4f ? 0.42f : 0.4f; float v = w; PlanFields.Commit(a, "Width", q => BuildingPlanOps.Column(q, col).width = v); }));
             int wall = 0;
             float t = 0.2f;
             PlanTiming.Ms.Clear(); PlanTiming.On = true;
@@ -70,6 +70,17 @@ namespace BasicBuilder.Tests
             sb.Append("\nWhere a wall's edit goes (10 edits, ms in all): ").Append(string.Join(", ", PlanTiming.Ms.OrderByDescending(kv => kv.Value).Take(8).Select(kv => $"{kv.Key} {kv.Value:0}"))).Append("\n\n");
             int count = 25;
             Row("1000 columns: one more row (25 to 26)", Time(6, () => { count = count == 25 ? 26 : 25; int v = count; PlanFields.Commit(a, "Rows", q => BuildingPlanOps.Array(q, arr).countY = v); }));
+            // the source dragged: a preview a frame (the copies as they were), then let go (its edit and the building made)
+            var preview = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(a.Plan));
+            Row("1000 columns: the source dragged (a frame)", Time(20, () => { BuildingPlanOps.Column(preview, col).position.x += 0.01f; PlanMeshes.Preview(a, preview, PartKind.Column, -1, col); }));
+            float px = BuildingPlanOps.Column(a.Plan, col).position.x;
+            Row("1000 columns: the source let go (mouse up)", Time(5, () =>
+            {
+                px += 0.01f; float v = px;
+                PlanEdits.Edit(a, "Move", q => { BuildingPlanOps.Column(q, col).position.x = v; return true; });
+                PlanMeshes.EndPreview(a);
+            }));
+            sb.Append($"\nCells shown: {PlanMeshes.CellsOf(a).Count}, meshes: {PlanMeshes.CellsOf(a).Select(u => u.cell.mesh).Distinct().Count()}; the building's own mesh: {a.GetComponent<MeshFilter>().sharedMesh.vertexCount} vertices; GameObjects added: {Objects() - objects0}.\n\n");
 
             // ---- 100 cutters in the walls of a 100 x 10 room: a 1 m box every 2 m, each cutting its wall
             var b = PlanStairsTests.House(made, 0f, 100f, 10f, 1);

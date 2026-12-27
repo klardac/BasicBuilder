@@ -56,6 +56,11 @@ namespace BasicBuilder.EditorTools
             public readonly Dictionary<PartId, Piece> dragged = new Dictionary<PartId, Piece>(); // parts made again during a drag
             public readonly List<Piece> order = new List<Piece>();
             public readonly List<Material> materials = new List<Material>(); // this building's, submesh by submesh (the mesh may be shared by buildings with others)
+            // M7.3a: the arrays whose copies are in meshes of their own, the copies left in the building's mesh (cut), the cells shown
+            public readonly HashSet<PartId> big = new HashSet<PartId>();
+            public readonly HashSet<PartId> pulled = new HashSet<PartId>();
+            public List<CellUse> cells = new List<CellUse>();
+            public BuildingPlan resolved;
         }
 
         static readonly Dictionary<string, Shared> shared = new Dictionary<string, Shared>();
@@ -222,16 +227,19 @@ namespace BasicBuilder.EditorTools
             if (!d.Usable)
             {
                 Release(l);
+                Uncell(d, l);
                 mf.sharedMesh = null;
                 return;
             }
             bool lightmap = Lightmapped(d);
             string key;
-            using (PlanTiming.Time("build: pieces")) key = Pieces(PlanArrays.Resolved(d), l, lightmap); // M7.2: with the arrays' copies
+            using (PlanTiming.Time("build: pieces")) key = Pieces(l.resolved = PlanArrays.Resolved(d), l, PlanArrays.Copies(d), lightmap); // M7.2: with the arrays' copies
+            string arrays;
+            using (PlanTiming.Time("build: arrays")) arrays = Arrays(d, l, lightmap);
             if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh)
             {
                 Show(mf, mr, same.mesh, l.materials);
-                using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key, same.mesh);
+                using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key + arrays, same.mesh);
                 using (PlanTiming.Time("build: doors")) PlanDoors.Sync(d);
                 return;
             }
@@ -246,7 +254,7 @@ namespace BasicBuilder.EditorTools
             Release(l);
             l.key = key;
             Show(mf, mr, s.mesh, l.materials);
-            using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key, s.mesh);
+            using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key + arrays, s.mesh);
             using (PlanTiming.Time("build: doors")) PlanDoors.Sync(d);
         }
 
@@ -433,9 +441,10 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         internal static bool Lightmapped(BuildingData d) => (GameObjectUtility.GetStaticEditorFlags(d.gameObject) & StaticEditorFlags.ContributeGI) != 0;
 
-        static string Pieces(BuildingPlan p, Live l, bool lightmap = false)
+        static string Pieces(BuildingPlan p, Live l, IReadOnlyDictionary<PartId, ArrayCopy> copies, bool lightmap = false)
         {
             var kept = new Dictionary<PartId, Piece>(p.walls.Count + p.floors.Count + p.roofs.Count);
+            Big(p, l);
             int roofPart = 0;
             var sb = new StringBuilder(lightmap ? "U1#" : "U0#"); // a mesh with lightmap UVs has another key
             l.order.Clear();
@@ -491,11 +500,13 @@ namespace BasicBuilder.EditorTools
             for (int i = 0; i < p.stairs.Count; i++)
             {
                 var st = p.stairs[i];
+                if (Celled(p, l, copies, PartKind.Stairs, i, st.id, kept)) continue;
                 var mats = PlanGeometry.StairsMaterials(p, st);
                 Extra(l, kept, sb, st.id, PartKind.Stairs, i, PlanGeometry.StairsSignature(p, st, mats), mats, mb => PlanGeometry.MeshStairs(mb, p, st));
             }
             for (int i = 0; i < p.railings.Count; i++)
             {
+                if (Celled(p, l, copies, PartKind.Railing, i, p.railings[i].id, kept)) continue;
                 var spec = PlanGeometry.Railing(p, p.railings[i], out var turn, out var at);
                 if (spec.path.Count < 2) continue;
                 var mats = PlanGeometry.RailingMaterials(p, p.railings[i]);
@@ -505,6 +516,7 @@ namespace BasicBuilder.EditorTools
                 for (int i = 0; i < p.columns.Count; i++)
                 {
                     var c = p.columns[i];
+                    if (Celled(p, l, copies, PartKind.Column, i, c.id, kept)) continue;
                     var mats = PlanGeometry.ColumnMaterials(p, c);
                     Extra(l, kept, sb, c.id, PartKind.Column, i, PlanGeometry.ColumnSignature(p, c, mats), mats, mb => PlanGeometry.MeshColumn(mb, p, c));
                 }
@@ -543,6 +555,280 @@ namespace BasicBuilder.EditorTools
                 pruneAt = Mathf.Max(1024, geometry.Count * 2);
             }
             return mb;
+        }
+
+        // ------------------------------------------------------------------ M7.3a: big arrays in meshes of their own
+
+        /// <summary>
+        /// A big array's copies (64 or more, or over 100 000 vertices; small again under 48 and 75 000) are not in the
+        /// building's mesh: they are cells of 8 x 8 copies (64 in a line) of their sources' geometry moved, each a mesh of its own
+        /// shown by an object under "Array Meshes", shared by every cell (of any building) made of the same; so an edit elsewhere
+        /// makes no copy again, and one to the array only its cells. Not one object a copy.
+        /// shortcut: only arrays of columns, stairs and free railings stepped flat (a copy is then its source moved); walls
+        /// (joins), mirrors and steps up stay in the building's mesh, until such arrays are measured big.
+        /// </summary>
+        internal const string ArraysHolder = "Array Meshes";
+        const int Enter = 64, Leave = 48, EnterVertices = 100000, LeaveVertices = 75000;
+
+        internal sealed class Cell
+        {
+            public Mesh mesh;
+            public int users;
+            public Vector3[] vertices;
+            public int[] triangles, partOf, slotIn;
+            public (int x, int y, int source)[] entries;
+        }
+
+        internal sealed class CellUse
+        {
+            public string key;
+            public Cell cell;
+            public PartId array;
+            public int x, y;              // its first copy's place in the array
+            public Vector3 offset;        // from its sources, in the building's space
+            public PartId[] sources;      // by entry source
+            public PartKind[] kinds;
+            public MeshRenderer renderer;
+        }
+
+        static readonly Dictionary<string, Cell> cells = new Dictionary<string, Cell>();
+        /// <summary>Cell meshes made (benches and tests).</summary>
+        internal static int CellsMade;
+
+        // whether an array's copies are its sources moved: a Linear or Grid array stepped flat, of columns, stairs or free railings
+        static bool Movable(BuildingPlan p, PlanArray a)
+        {
+            if (a.type == ArrayType.Mirror || Mathf.Abs(a.step.y) > 1e-6f || a.type == ArrayType.Grid && Mathf.Abs(a.secondStep.y) > 1e-6f) return false;
+            foreach (var s in a.sources)
+                if (BuildingPlanOps.Column(p, s) == null && BuildingPlanOps.Stairs(p, s) == null && !(BuildingPlanOps.Railing(p, s) is PlanRailing r && r.stairs.IsNone)) return false;
+            return a.sources.Count > 0;
+        }
+
+        // which arrays are big now (with their sources' vertices as made last; hysteresis so one copy more or less does not move them)
+        static void Big(BuildingPlan p, Live l)
+        {
+            l.pulled.Clear();
+            if (p.arrays == null || p.arrays.Count == 0) { l.big.Clear(); return; }
+            var now = new HashSet<PartId>();
+            foreach (var a in p.arrays)
+            {
+                if (!Movable(p, a)) continue;
+                int rows = a.type == ArrayType.Grid ? Mathf.Max(1, a.countY) : 1, cols = Mathf.Max(1, a.countX);
+                int n = rows * cols - 1;
+                foreach (var e in a.excluded) if (e.x < cols && e.y < rows && (e.x != 0 || e.y != 0)) n--;
+                long v = 0;
+                foreach (var s in a.sources) if (l.parts.TryGetValue(s, out var piece)) v += piece.mb.VertexCount;
+                v *= n;
+                bool was = l.big.Contains(a.id);
+                if (was ? n >= Leave || v >= LeaveVertices : n >= Enter || v > EnterVertices) now.Add(a.id);
+            }
+            l.big.Clear();
+            l.big.UnionWith(now);
+        }
+
+        // a copy of a big array: not a piece (its cell shows it), unless a cutter reaches it (then a piece, cut as any part)
+        static bool Celled(BuildingPlan p, Live l, IReadOnlyDictionary<PartId, ArrayCopy> copies, PartKind kind, int i, PartId id, Dictionary<PartId, Piece> kept)
+        {
+            if (l.big.Count == 0 || !copies.TryGetValue(id, out var c) || !l.big.Contains(c.array)) return false;
+            if (p.cutters == null || p.cutters.Count == 0 || !PlanCutters.Cuts(kind) || !kept.TryGetValue(c.source, out var src)) return true;
+            var a = p.arrays.Find(x => x.id == c.array);
+            var box = Box(src);
+            box.center += PlanArrays.Offset(a, c.x, c.y);
+            if (PlanCutters.For(p, kind, i, box) == null) return true;
+            l.pulled.Add(id);
+            return false;
+        }
+
+        // the big arrays' cells made (or found) and shown; returns their key (for the colliders: they change with the copies)
+        static string Arrays(BuildingData d, Live l, bool lightmap)
+        {
+            var p = l.resolved;
+            var old = l.cells;
+            l.cells = new List<CellUse>();
+            var holder = d.transform.Find(ArraysHolder);
+            if (l.big.Count == 0)
+            {
+                foreach (var u in old) Let(u.key);
+                if (holder != null) Object.DestroyImmediate(holder.gameObject);
+                return "";
+            }
+            if (holder == null)
+            {
+                holder = new GameObject(ArraysHolder) { layer = d.gameObject.layer }.transform;
+                holder.SetParent(d.transform, false);
+            }
+            var keep = new HashSet<Transform>();
+            var all = new StringBuilder("A");
+            var mr0 = d.GetComponent<MeshRenderer>();
+            var flags = GameObjectUtility.GetStaticEditorFlags(d.gameObject);
+            for (int ai = 0; ai < p.arrays.Count; ai++)
+            {
+                var a = p.arrays[ai];
+                if (!l.big.Contains(a.id)) continue;
+                // its sources' pieces: a column, stairs and their railings, a railing
+                var ids = new List<PartId>(); var kinds = new List<PartKind>(); var pieces = new List<Piece>();
+                void Add(PartId id, PartKind k) { ids.Add(id); kinds.Add(k); pieces.Add(l.parts.TryGetValue(id, out var pc) ? pc : null); }
+                foreach (var s in a.sources)
+                {
+                    if (BuildingPlanOps.Column(p, s) != null) Add(s, PartKind.Column);
+                    else if (BuildingPlanOps.Stairs(p, s) != null) { Add(s, PartKind.Stairs); foreach (var rl in p.railings) if (rl.stairs == s) Add(rl.id, PartKind.Railing); }
+                    else Add(s, PartKind.Railing);
+                }
+                // its materials, one submesh each, and where each source's slots go
+                var mats = new List<Material>();
+                var map = new int[pieces.Count][];
+                var head = new StringBuilder(lightmap ? "U1|" : "U0|");
+                void F(float v) => head.Append(v.ToString("R", System.Globalization.CultureInfo.InvariantCulture)).Append(',');
+                F(a.step.x); F(a.step.z); F(a.secondStep.x); F(a.secondStep.z); head.Append((int)a.type).Append('|');
+                for (int k = 0; k < pieces.Count; k++)
+                {
+                    var g = pieces[k] == null ? null : pieces[k].uncut ?? pieces[k].mb; // a copy is its source uncut: the cutters cut parts, not copies
+                    map[k] = new int[g?.SubmeshCount ?? 0];
+                    head.Append(pieces[k]?.sig ?? "-").Append('|');
+                    for (int s = 0; s < map[k].Length; s++)
+                    {
+                        var m = pieces[k].mats[s < pieces[k].mats.Length ? s : 0];
+                        int at = mats.IndexOf(m);
+                        if (at < 0) { at = mats.Count; mats.Add(m); }
+                        map[k][s] = at;
+                        head.Append(at).Append(',');
+                    }
+                }
+                // the copies by cell
+                int nx = a.type == ArrayType.Grid ? 8 : 64, ny = a.type == ArrayType.Grid ? 8 : 1;
+                var by = new Dictionary<(int, int), List<(int, int, int)>>();
+                foreach (var (x, y, _, _, _) in PlanArrays.Slots(a))
+                {
+                    var at = (x / nx, y / ny);
+                    if (!by.TryGetValue(at, out var list)) by[at] = list = new List<(int, int, int)>();
+                    for (int k = 0; k < pieces.Count; k++)
+                        if (pieces[k] != null && (l.pulled.Count == 0 || !l.pulled.Contains(PartId.Derive(a.id, ids[k], x, y)))) list.Add((x - at.Item1 * nx, y - at.Item2 * ny, k));
+                }
+                var arrayObject = holder.Find("Array " + (ai + 1));
+                if (arrayObject == null) { arrayObject = new GameObject("Array " + (ai + 1)) { layer = d.gameObject.layer }.transform; arrayObject.SetParent(holder, false); }
+                keep.Add(arrayObject);
+                string prefix = head.ToString();
+                foreach (var kv in by)
+                {
+                    if (kv.Value.Count == 0) continue;
+                    var sb = new StringBuilder(prefix);
+                    foreach (var (x, y, k) in kv.Value) sb.Append(x).Append(',').Append(y).Append(',').Append(k).Append(';');
+                    string key = Hash128.Compute(sb.ToString()).ToString();
+                    if (!cells.TryGetValue(key, out var cell)) cells[key] = cell = MakeCell(a, kv.Value, pieces, map, mats, lightmap);
+                    cell.users++;
+                    all.Append(key).Append(kv.Key.Item1).Append(',').Append(kv.Key.Item2).Append(';');
+                    string name = $"Cell {kv.Key.Item1},{kv.Key.Item2}";
+                    var t = arrayObject.Find(name);
+                    if (t == null)
+                    {
+                        t = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer)) { layer = d.gameObject.layer }.transform;
+                        t.SetParent(arrayObject, false);
+                    }
+                    keep.Add(t);
+                    var offset = PlanArrays.Offset(a, kv.Key.Item1 * nx, kv.Key.Item2 * ny);
+                    if (t.localPosition != offset) t.localPosition = offset;
+                    var mr = t.GetComponent<MeshRenderer>();
+                    Show(t.GetComponent<MeshFilter>(), mr, cell.mesh, mats);
+                    if (mr.shadowCastingMode != mr0.shadowCastingMode) mr.shadowCastingMode = mr0.shadowCastingMode;
+                    if (mr.receiveShadows != mr0.receiveShadows) mr.receiveShadows = mr0.receiveShadows;
+                    if (GameObjectUtility.GetStaticEditorFlags(t.gameObject) != flags) GameObjectUtility.SetStaticEditorFlags(t.gameObject, flags);
+                    l.cells.Add(new CellUse { key = key, cell = cell, array = a.id, x = kv.Key.Item1 * nx, y = kv.Key.Item2 * ny, offset = offset, sources = ids.ToArray(), kinds = kinds.ToArray(), renderer = mr });
+                }
+            }
+            foreach (var u in old) Let(u.key); // after the new ones are counted, so a cell kept is never made again
+            // the objects of cells no more
+            for (int i = holder.childCount - 1; i >= 0; i--)
+            {
+                var ao = holder.GetChild(i);
+                if (!keep.Contains(ao)) { Object.DestroyImmediate(ao.gameObject); continue; }
+                for (int j = ao.childCount - 1; j >= 0; j--) if (!keep.Contains(ao.GetChild(j))) Object.DestroyImmediate(ao.GetChild(j).gameObject);
+            }
+            return Hash128.Compute(all.ToString()).ToString();
+        }
+
+        static Cell MakeCell(PlanArray a, List<(int x, int y, int k)> entries, List<Piece> pieces, int[][] map, List<Material> mats, bool lightmap)
+        {
+            var mb = new MeshBuilder { keepPrimitives = false };
+            foreach (var (x, y, k) in entries)
+            {
+                var g = pieces[k].uncut ?? pieces[k].mb;
+                int at = mb.VertexCount;
+                mb.Append(g, map[k]);
+                mb.Move(at, Vector3.zero, Quaternion.identity, PlanArrays.Offset(a, x, y));
+            }
+            mb.EnsureSubmeshes(mats.Count);
+            surfaces.Clear();
+            foreach (var m in mats) surfaces.Add(SurfaceUv.For(m));
+            var mesh = new Mesh { name = "Basic Builder 3 • array cell", hideFlags = HideFlags.HideAndDontSave };
+            mb.ToMesh(null, surfaces, lightmap, mesh);
+            CellsMade++;
+            // which entry each triangle is, submesh by submesh, as laid out
+            var partOf = new List<int>(); var slotIn = new List<int>(); var tris = new List<int>();
+            for (int sub = 0; sub < mesh.subMeshCount; sub++)
+            {
+                for (int e = 0; e < entries.Count; e++)
+                {
+                    var g = pieces[entries[e].k].uncut ?? pieces[entries[e].k].mb;
+                    for (int s = 0; s < g.SubmeshCount; s++)
+                        if (map[entries[e].k][s] == sub) for (int t = g.TrianglesIn(s); t > 0; t--) { partOf.Add(e); slotIn.Add(s); }
+                }
+                tris.AddRange(mesh.GetTriangles(sub));
+            }
+            return new Cell { mesh = mesh, vertices = mesh.vertices, triangles = tris.ToArray(), partOf = partOf.ToArray(), slotIn = slotIn.ToArray(), entries = entries.ToArray() };
+        }
+
+        static void Let(string key)
+        {
+            if (key == null || !cells.TryGetValue(key, out var c) || --c.users > 0) return;
+            Object.DestroyImmediate(c.mesh);
+            cells.Remove(key);
+        }
+
+        static void Uncell(BuildingData d, Live l)
+        {
+            foreach (var u in l.cells) Let(u.key);
+            l.cells.Clear();
+            var holder = d.transform.Find(ArraysHolder);
+            if (holder != null) Object.DestroyImmediate(holder.gameObject);
+        }
+
+        /// <summary>The big arrays' cells the building shows (tests and picking).</summary>
+        internal static IReadOnlyList<CellUse> CellsOf(BuildingData d) => live.TryGetValue(d, out var l) ? l.cells : (IReadOnlyList<CellUse>)System.Array.Empty<CellUse>();
+
+        /// <summary>
+        /// The nearest triangle of the building's array cells hit by a ray in its space nearer than <paramref name="t"/>: the
+        /// copy (its kind and place in the resolved plan) and its material slot.
+        /// </summary>
+        internal static bool RaycastCells(BuildingData d, Vector3 o, Vector3 dir, ref float t, out PartKind kind, out int index, out int slot)
+        {
+            kind = PartKind.None; index = -1; slot = -1;
+            if (!live.TryGetValue(d, out var l) || l.cells.Count == 0) return false;
+            CellUse hit = null; int entry = -1;
+            var ray = new Ray(Vector3.zero, dir);
+            foreach (var u in l.cells)
+            {
+                var c = u.cell;
+                var from = o - u.offset;
+                ray.origin = from;
+                if (c.mesh == null || !c.mesh.bounds.IntersectRay(ray)) continue;
+                for (int i = 0; i < c.triangles.Length; i += 3)
+                    if (PlanPicking.Hit(from, dir, c.vertices[c.triangles[i]], c.vertices[c.triangles[i + 1]], c.vertices[c.triangles[i + 2]], out float h) && h < t)
+                    { t = h; hit = u; entry = c.partOf[i / 3]; slot = c.slotIn[i / 3]; }
+            }
+            if (hit == null) return false;
+            var (x, y, k) = hit.cell.entries[entry];
+            kind = hit.kinds[k];
+            if (!PlanArrays.CopyOf(d, PartId.Derive(hit.array, hit.sources[k], hit.x + x, hit.y + y), out var copy)) return false;
+            index = copy.index;
+            return true;
+        }
+
+        /// <summary>Whether a world ray meets one of the building's array cells' boxes.</summary>
+        internal static bool CellsMeet(BuildingData d, Ray ray)
+        {
+            if (!live.TryGetValue(d, out var l)) return false;
+            foreach (var u in l.cells) if (u.renderer != null && u.renderer.bounds.IntersectRay(ray)) return true;
+            return false;
         }
 
         // ------------------------------------------------------------------ M7.3: cutters
@@ -713,6 +999,8 @@ namespace BasicBuilder.EditorTools
         {
             if (!live.TryGetValue(d, out var l)) return;
             Release(l);
+            foreach (var u in l.cells) Let(u.key);
+            l.cells.Clear();
             live.Remove(d);
         }
 
@@ -722,6 +1010,8 @@ namespace BasicBuilder.EditorTools
             live.Clear();
             foreach (var s in shared.Values) Object.DestroyImmediate(s.mesh);
             shared.Clear();
+            foreach (var c in cells.Values) Object.DestroyImmediate(c.mesh);
+            cells.Clear();
             geometry.Clear();
             foreach (var m in proxies.Values) Object.DestroyImmediate(m);
             proxies.Clear();
