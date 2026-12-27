@@ -56,6 +56,7 @@ namespace BasicBuilder.EditorTools
                 fl.stairs = made;
                 BuildingPlanOps.AddRailing(p, st.level, null, false, fl.id, fl.railing);
             }
+            foreach (var fl in L.flights) StairwellRailing(L, p, fl);
             var top = L.storeys[L.storeys.Count - 1];
             var roof = BuildingPlanOps.AddRoofOn(p, top.outer, o.roof);
             if (!roof.IsNone)
@@ -66,6 +67,60 @@ namespace BasicBuilder.EditorTools
                 r.gutters = r.ridgeTiles = true;
             }
             return p;
+        }
+
+        /// <summary>
+        /// A railing round the stairwell the stairs cut into the floor above (derived from them, M4.2), as 2.43's house has:
+        /// on its sides away from the walls and the one the stairs arrive at, with a way off at the top beside the stairs.
+        /// </summary>
+        static void StairwellRailing(HouseLayout L, BuildingPlan p, HouseFlight fl)
+        {
+            var f = L.frame;
+            var above = L.storeys[fl.level + 1].level;
+            var well = HouseLayoutSolver.Well(L, p, above);
+            if (well.width <= 0f) return;
+            Vector2 min = well.min - Vector2.one * 0.05f, max = well.max + Vector2.one * 0.05f;
+            var c = new[] { min, new Vector2(max.x, min.y), max, new Vector2(min.x, max.y) };
+            // sides: 0 front, 1 right, 2 back, 3 left; leave out the one on a wall and the one the stairs arrive at
+            var lay = StairMesher.Plan(PlanGeometry.Stairs(p, fl.stairs));
+            var origin = PlanGeometry.StairsOrigin(p, fl.stairs);
+            var turn = PlanGeometry.StairsTurn(fl.stairs);
+            Vector2 Front(Vector3 local) { var w = origin + turn * local; return f.Front(new Vector2(w.x, w.z)); }
+            Vector2 e = Front(lay.endDir) - Front(Vector3.zero);
+            int arrive = Mathf.Abs(e.x) > Mathf.Abs(e.y) ? e.x > 0f ? 1 : 3 : e.y > 0f ? 2 : 0;
+            var inside = HouseOps.Inside(L.areas[fl.area], L.options.thickness);
+            float reach = L.options.thickness + 0.1f;
+            bool OnWall(int i)
+            {
+                Vector2 a = c[i], b = c[(i + 1) % 4], mid = (a + b) * 0.5f;
+                bool alongU = Mathf.Abs(a.y - b.y) < 1e-4f;
+                return alongU ? Mathf.Abs(mid.y - inside.yMin) < reach || Mathf.Abs(mid.y - inside.yMax) < reach
+                              : Mathf.Abs(mid.x - inside.xMin) < reach || Mathf.Abs(mid.x - inside.xMax) < reach;
+            }
+            // a side the next stairs up climb across (stacked in the hall) is theirs to guard: no railing in their way
+            bool UnderStairs(int i)
+            {
+                Vector2 a = c[i], b = c[(i + 1) % 4];
+                var side = Rect.MinMaxRect(Mathf.Min(a.x, b.x) - 0.05f, Mathf.Min(a.y, b.y) - 0.05f, Mathf.Max(a.x, b.x) + 0.05f, Mathf.Max(a.y, b.y) + 0.05f);
+                return L.flights.Exists(o => o.level == fl.level + 1 && o.foot.Overlaps(side));
+            }
+            var runs = new List<List<Vector2>>();
+            for (int i = 0; i < 4; i++)
+            {
+                if (i == arrive || OnWall(i) || UnderStairs(i)) continue;
+                if (runs.Count > 0 && runs[runs.Count - 1][runs[runs.Count - 1].Count - 1] == c[i]) runs[runs.Count - 1].Add(c[(i + 1) % 4]);
+                else runs.Add(new List<Vector2> { c[i], c[(i + 1) % 4] });
+            }
+            if (runs.Count > 1 && runs[runs.Count - 1][runs[runs.Count - 1].Count - 1] == runs[0][0]) { runs[runs.Count - 1].AddRange(runs[0].GetRange(1, runs[0].Count - 1)); runs.RemoveAt(0); }
+            // the stairs arrive at a wall: leave a way off at the top, beside them
+            foreach (var run in runs)
+                foreach (int k in new[] { 0, run.Count - 1 })
+                    if (run[k] == c[arrive] || run[k] == c[(arrive + 1) % 4])
+                    {
+                        Vector2 next = run[k == 0 ? 1 : run.Count - 2];
+                        run[k] = Vector2.MoveTowards(run[k], next, Mathf.Min(1f, (next - run[k]).magnitude * 0.6f));
+                    }
+            foreach (var run in runs) BuildingPlanOps.AddRailing(p, above, run.ConvertAll(q => f.Plan(q.x, q.y)), false);
         }
 
         /// <summary>

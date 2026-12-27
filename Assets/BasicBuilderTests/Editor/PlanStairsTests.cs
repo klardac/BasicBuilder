@@ -133,7 +133,7 @@ namespace BasicBuilder.Tests
 
         // up every flight of the stairs: under each tread nothing within 2 m over it, and a 1.80 x 0.30 m person fits on
         // it (clear of walls and floors) until the last half metre, where they step onto the floor above
-        static void Walk(BuildingData d, PartId id, string house)
+        internal static void Walk(BuildingData d, PartId id, string house)
         {
             var p = d.Plan;
             var st = BuildingPlanOps.Stairs(p, id);

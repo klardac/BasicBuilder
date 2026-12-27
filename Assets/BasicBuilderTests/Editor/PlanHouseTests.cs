@@ -345,5 +345,110 @@ namespace BasicBuilder.Tests
             Physics.SyncTransforms();
             foreach (var door in all) Assert.IsTrue(Through(door), $"{door.name} open: through");
         }
+    
+        static BuildingData Built(List<Object> made, Vector3 at, HouseOptions o)
+        {
+            var d = PlanHouse.Create(at, o);
+            Assert.IsNotNull(d, PlanHouse.LastProblem);
+            made.Add(d.gameObject);
+            d.Plan.colliders = PartCollider.Simple;
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            return d;
+        }
+
+        [Test]
+        public void TwoAndThreeStoreyHouses_StairsWalkable_WellsOnlyOverThem_RailedRound()
+        {
+            var cases = new List<(string, HouseOptions)>
+            {
+                ("8x7 2", HouseOptions.Box(8f, 7f, 2)), ("11x9 2", HouseOptions.Box(11f, 9f, 2)), ("14x10 2", HouseOptions.Box(14f, 10f, 2)),
+                ("14x10 3", HouseOptions.Box(14f, 10f, 3)), ("16x12 3", HouseOptions.Box(16f, 12f, 3)),
+                ("L 2", new HouseOptions { outline = Shapes[0].outline, floors = 2 }), ("U 2", new HouseOptions { outline = Shapes[1].outline, floors = 2 }),
+            };
+            float x = 1000f;
+            foreach (var (label, o) in cases)
+            {
+                var d = Built(made, new Vector3(x += 40f, 0f, 0f), o);
+                var p = d.Plan;
+                Assert.AreEqual(o.floors - 1, p.stairs.Count, label);
+                foreach (var st in p.stairs)
+                {
+                    PlanStairsTests.Walk(d, st.id, label);
+                    Assert.AreEqual(PlanGeometry.StairsTarget(p, st), BuildingPlanOps.LevelAbove(p, st.level), label);
+                    Assert.AreEqual(o.levelHeight, PlanGeometry.StairsRise(p, st), 1e-3f, $"{label}: up to the next storey's floor");
+                    // the stairwell: only in the floors over the stairs, and a railing round it on that storey
+                    var above = BuildingPlanOps.LevelAbove(p, st.level);
+                    var cut = Enumerable.Range(0, p.floors.Count).Where(i => p.floors[i].level == above && PlanGeometry.Floor(p, i).wells.Count > 0).ToList();
+                    Assert.GreaterOrEqual(cut.Count, 1, $"{label}: a stairwell over the stairs");
+                    var (min, max) = HouseLayoutSolver.Footprint(p, HouseOps.Frame.For(HouseOps.Simplify(o.outline), o.front), st);
+                    foreach (int i in cut)
+                    {
+                        var room = BuildingPlanOps.Room(p, p.floors[i].follow);
+                        Assert.IsNotNull(room, label);
+                    }
+                    Assert.Greater(p.railings.Count(r => r.level == above && r.stairs.IsNone), 0, $"{label}: a railing round the stairwell");
+                    Assert.AreEqual(1, p.railings.Count(r => r.stairs == st.id), $"{label}: a railing on the stairs");
+                }
+                Assert.AreEqual(1, p.roofs.Count, label);
+                var roof = p.roofs[0];
+                Assert.AreEqual(OutlineSource.FollowWall, roof.source);
+                Assert.AreEqual(p.walls.First(w => w.closed && w.level == p.levels[p.levels.Count - 1].id).id, roof.follow, $"{label}: the roof on the top storey's outer walls");
+            }
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
+        }
+
+        [Test]
+        public void TheRoofOfAnLOrU_IsTheRoofOfItsOutline()
+        {
+            float x = 1500f;
+            foreach (var (name, outline) in Shapes)
+            {
+                var d = Built(made, new Vector3(x += 40f, 0f, 0f), new HouseOptions { outline = outline, floors = 1 });
+                var p = d.Plan;
+                var roof = p.roofs[0];
+                var from = PlanGeometry.RoofOutline(p, roof).Select(q => q.position).ToList();
+                // the same roof on the outline's own corners (no corner where rooms meet the wall)
+                var own = HouseOps.Simplify(from);
+                Assert.LessOrEqual(own.Count, from.Count, name);
+                var copy = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(p));
+                var r2 = copy.roofs[0];
+                r2.source = OutlineSource.Independent;
+                r2.corners = own.Select(q => new PlanCorner { id = PartId.New(), edge = PartId.New(), position = q }).ToList();
+                var a = new MeshBuilder(); var sa = PlanGeometry.Roof(p, 0, out float ba); PlanGeometry.MeshRoof(a, sa, ba);
+                var b = new MeshBuilder(); var sb = PlanGeometry.Roof(copy, 0, out float bb); PlanGeometry.MeshRoof(b, sb, bb);
+                var ma = a.ToMesh("a", null, false); var mb = b.ToMesh("b", null, false);
+                made.Add(ma); made.Add(mb);
+                Assert.AreEqual(mb.bounds.size.y, ma.bounds.size.y, 1e-3f, $"{name}: as high");
+                Assert.AreEqual(mb.bounds.size.x, ma.bounds.size.x, 1e-3f, name);
+                Assert.AreEqual(mb.bounds.size.z, ma.bounds.size.z, 1e-3f, name);
+                Assert.AreEqual(Area(mb), Area(ma), 0.01f * Area(mb), $"{name}: the same roof");
+            }
+        }
+
+        static float Area(Mesh m)
+        {
+            var v = m.vertices; var t = m.triangles; float a = 0f;
+            for (int i = 0; i < t.Length; i += 3) a += Vector3.Cross(v[t[i + 1]] - v[t[i]], v[t[i + 2]] - v[t[i]]).magnitude * 0.5f;
+            return a;
+        }
+
+        [Test]
+        public void AStoreysHeightChanged_EverythingAboveFollows_AndTheStairsStillClimbToIt()
+        {
+            var d = Built(made, new Vector3(1700f, 0f, 0f), HouseOptions.Box(11f, 9f, 2));
+            var lv = d.Plan.levels[0].id;
+            Assert.IsTrue(PlanEdits.Edit(d, "Height", q => BuildingPlanOps.SetLevelHeight(q, lv, 3.4f)));
+            PlanMeshes.Build(d);
+            Physics.SyncTransforms();
+            var p = d.Plan;
+            Assert.AreEqual(3.4f, p.levels[1].elevation, 1e-4f);
+            var st = p.stairs.Single();
+            Assert.AreEqual(3.4f, PlanGeometry.StairsRise(p, st), 1e-3f);
+            PlanStairsTests.Walk(d, st.id, "11x9 at 3.4 m");
+            Assert.IsTrue(BuildingPlanOps.Validate(p));
+            Undo.PerformUndo();
+            Assert.AreEqual(3f, d.Plan.levels[1].elevation, 1e-4f, "one Undo step");
+        }
     }
 }
