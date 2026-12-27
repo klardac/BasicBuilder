@@ -34,6 +34,7 @@ namespace BasicBuilder.EditorTools
             var plan = HouseOps.Plan(HouseOps.CentreLine(outline.ConvertAll(f.Front), t), t, o.floors > 1, vary);
             var L = new HouseLayout { options = o, frame = f, plan = plan, way = way };
             L.areas = plan.halls.Concat(plan.rooms).ToList();
+            Snap(L);
             for (int li = 0; li < o.floors; li++)
             {
                 var s = new HouseStorey();
@@ -55,6 +56,36 @@ namespace BasicBuilder.EditorTools
                 }
             }
             return L;
+        }
+
+        /// <summary>
+        /// Lines of areas closer than 12 cm made one (2.43's rooms were boxes of their own, so a few cm between two of them
+        /// made a little step; on 3.0's shared walls it would be a sliver of wall): onto the outer walls' line where there is
+        /// one, else the first.
+        /// </summary>
+        static void Snap(HouseLayout L)
+        {
+            const float near = 0.12f;
+            float[] Lines(IEnumerable<float> own, IEnumerable<float> outer)
+            {
+                var o = new HashSet<float>(outer);
+                var all = own.Concat(outer).Distinct().OrderBy(x => x).ToList();
+                var keep = new List<float>();
+                for (int i = 0; i < all.Count;)
+                {
+                    int j = i;
+                    while (j + 1 < all.Count && all[j + 1] - all[i] < near) j++;
+                    var group = all.GetRange(i, j - i + 1);
+                    keep.Add(group.Any(o.Contains) ? group.First(o.Contains) : group[0]);
+                    i = j + 1;
+                }
+                return keep.ToArray();
+            }
+            var poly = L.plan.poly;
+            var us = Lines(L.areas.SelectMany(a => new[] { a.u0, a.u1 }), poly.Select(q => q.x));
+            var vs = Lines(L.areas.SelectMany(a => new[] { a.v0, a.v1 }), poly.Select(q => q.y));
+            float To(float[] lines, float x) { foreach (var l in lines) if (Mathf.Abs(l - x) < near) return l; return x; }
+            foreach (var a in L.areas) { a.u0 = To(us, a.u0); a.u1 = To(us, a.u1); a.v0 = To(vs, a.v0); a.v1 = To(vs, a.v1); }
         }
 
         // the stairs go up from the hall, along its left wall, climbing away from the front door; else from the largest room
