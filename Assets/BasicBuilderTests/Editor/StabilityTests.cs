@@ -167,6 +167,215 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(withTrim, Verts(w), "and the trim is kept as it was");
         }
 
+        /// <summary>
+        /// The sill's part of the wall's mesh (wall space): the vertices that come with it and the materials of the triangles
+        /// they are in, from the wall built without it and with it.
+        /// </summary>
+        static (List<Vector3> verts, HashSet<string> mats) SillParts(BuilderWall w, BuilderOpening o)
+        {
+            static Vector3Int Key(Vector3 p) => new Vector3Int(Mathf.RoundToInt(p.x * 2000f), Mathf.RoundToInt(p.y * 2000f), Mathf.RoundToInt(p.z * 2000f));
+            o.sill = false;
+            BuilderSystem.RefreshAll();
+            var old = new HashSet<Vector3Int>(w.GetComponent<MeshFilter>().sharedMesh.vertices.Select(Key));
+            o.sill = true;
+            BuilderSystem.RefreshAll();
+            var m = w.GetComponent<MeshFilter>().sharedMesh;
+            var v = m.vertices;
+            var mats = w.GetComponent<MeshRenderer>().sharedMaterials;
+            var fresh = v.Select(p => !old.Contains(Key(p))).ToArray();
+            var used = new HashSet<string>();
+            for (int sub = 0; sub < m.subMeshCount; sub++)
+            {
+                var t = m.GetTriangles(sub);
+                for (int i = 0; i < t.Length; i += 3)
+                    if (fresh[t[i]] && fresh[t[i + 1]] && fresh[t[i + 2]]) used.Add(sub < mats.Length && mats[sub] != null ? mats[sub].name : "none");
+            }
+            return (v.Where((p, i) => fresh[i]).ToList(), used);
+        }
+
+        /// <summary>Which side of the wall (wall space z) has its front face under an opening: +1 or -1 (a ray onto each face 0.3 m below the hole).</summary>
+        static float FrontSide(BuilderWall w, Material front, BuilderOpening o)
+        {
+            var m = w.GetComponent<MeshFilter>().sharedMesh;
+            var mats = w.GetComponent<MeshRenderer>().sharedMaterials;
+            var v = m.vertices;
+            var at = new Vector3(o.transform.localPosition.x, o.transform.localPosition.y - 0.3f, 0f);
+            foreach (float side in new[] { 1f, -1f })
+            {
+                Vector3 from = at + Vector3.forward * side, dir = Vector3.back * side;
+                float best = 9f; int hitSub = -1;
+                for (int sub = 0; sub < m.subMeshCount; sub++)
+                {
+                    var t = m.GetTriangles(sub);
+                    for (int i = 0; i < t.Length; i += 3)
+                    {
+                        Vector3 a = v[t[i]], e1 = v[t[i + 1]] - a, e2 = v[t[i + 2]] - a, pv = Vector3.Cross(dir, e2);
+                        float det = Vector3.Dot(e1, pv);
+                        if (Mathf.Abs(det) < 1e-9f) continue;
+                        Vector3 tv = from - a;
+                        float u = Vector3.Dot(tv, pv) / det;
+                        if (u < 0f || u > 1f) continue;
+                        Vector3 q = Vector3.Cross(tv, e1);
+                        float vv = Vector3.Dot(dir, q) / det, d = Vector3.Dot(e2, q) / det;
+                        if (vv < 0f || u + vv > 1f || d <= 0f || d >= best) continue;
+                        best = d; hitSub = sub;
+                    }
+                }
+                if (hitSub >= 0 && hitSub < mats.Length && mats[hitSub] == front) return side;
+            }
+            Assert.Fail("no front face under the opening");
+            return 0f;
+        }
+
+        /// <summary>The face a window looks at: its wall's front, or its back when it faces back.</summary>
+        static float Facing(BuilderWall w, Material front, BuilderOpening o) => FrontSide(w, front, o) * (o.faceBack ? -1f : 1f);
+
+        /// <summary>A sill on the side the window faces, under the hole, as wide as the hole, its trim and its overhang, in its material.</summary>
+        static void AssertSill(BuilderWall w, BuilderOpening o, float side, string label)
+        {
+            var (verts, mats) = SillParts(w, o);
+            Assert.IsFalse(BuilderSystem.OpeningIssues.ContainsKey(o), $"{label}: refused: {(BuilderSystem.OpeningIssues.TryGetValue(o, out var why) ? why : "")}");
+            Assert.IsNotEmpty(verts, $"{label}: a sill is built");
+            float half = w.thickness * 0.5f;
+            var mm = w.GetComponent<MeshFilter>().sharedMesh; var vv = mm.vertices; var rm = w.GetComponent<MeshRenderer>().sharedMaterials;
+            string subs = string.Join("; ", Enumerable.Range(0, mm.subMeshCount).Select(k => $"{(k < rm.Length && rm[k] ? rm[k].name : "-")}: z {mm.GetTriangles(k).Average(i => vv[i].z):0.###} n {mm.GetTriangles(k).Select(i => mm.normals[i].z).Average():0.##}"));
+            Assert.IsTrue(verts.All(p => p.z * side >= half - 1e-3f), $"{label}: the sill is on the face the window looks at (z from {verts.Min(p => p.z):0.###} to {verts.Max(p => p.z):0.###}, that face at {side * half}; submeshes {subs}; opening forward {w.transform.InverseTransformDirection(o.transform.forward)})");
+            float v0 = o.transform.localPosition.y, along = o.transform.localPosition.x;
+            Assert.AreEqual(v0 - o.sillThickness, verts.Min(p => p.y), 2e-3f, $"{label}: the sill hangs under the hole by its thickness");
+            float reach = o.width * 0.5f + (o.trim ? o.trimWidth : 0f) + o.sillOverhang;
+            Assert.AreEqual(reach, verts.Max(p => Mathf.Abs(p.x - along)), 2e-3f, $"{label}: as wide as the hole, its trim and its overhang");
+            var expected = o.trimMaterial != null ? o.trimMaterial : o.jambMaterial != null ? o.jambMaterial : w.jambMaterial;
+            if (expected != null) CollectionAssert.AreEquivalent(new[] { expected.name }, mats, $"{label}: in the trim's material");
+        }
+
+        static Material Mat(string name) => new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name };
+
+        [Test]
+        public void Sill_FollowsAFlip_ToTheOtherFace()
+        {
+            var w = Wall("Sill flip", 0f);
+            w.frontMaterial = Mat("Test Front"); w.backMaterial = Mat("Test Back"); w.jambMaterial = Mat("Test Jamb");
+            var o = Window(w);
+            o.width = 1f; o.trim = true; o.trimSides = TrimSides.Both; o.trimMaterial = Mat("Test Trim");
+            BuilderSystem.RefreshAll();
+            Assert.IsFalse(o.faceBack);
+            float front = Facing(w, w.frontMaterial, o);
+            AssertSill(w, o, front, "facing the front");
+            Undo.IncrementCurrentGroup();
+            OpeningOps.Flip(o);
+            AssertSill(w, o, -front, "flipped");
+            Undo.PerformUndo();
+            AssertSill(w, o, front, "the flip undone");
+        }
+
+        [Test]
+        public void Sill_OfPresetWindows_IsWhereTheStyleSays()
+        {
+            float x = 200f;
+            foreach (var style in new[] { "Casement Window", "Cottage Window", "Stone Surround Window", "Arched Window", "Ribbon Window" })
+            {
+                var w = Wall("Sill preset " + style, x += 10f);
+                w.frontMaterial = Mat("Test Front"); w.backMaterial = Mat("Test Back");
+                var o = Window(w);
+                StyleOps.Apply(Library.Style(style, Folder), o, false);
+                o.transform.localPosition = new Vector3(0f, 0.9f, 0f);
+                Assert.IsTrue(o.sill, $"{style} has a sill");
+                BuilderSystem.RefreshAll();
+                float front = Facing(w, w.frontMaterial, o);
+                AssertSill(w, o, front, $"{style} (faces back: {o.faceBack})");
+                OpeningOps.Flip(o);
+                AssertSill(w, o, -front, style + " flipped");
+            }
+        }
+
+        [Test]
+        public void Sill_NearACorner_StopsShortOfIt_OrIsRefused()
+        {
+            BuilderWall Corner(string name, float x)
+            {
+                var b = LevelOps.CreateBuilding("Stability " + name, new Vector3(x, 0f, 0f));
+                b.transform.SetParent(root.transform, true);
+                b.GetLevels()[0].height = 3f;
+                LevelOps.Restack(b);
+                return PartOps.CreateWall(new[] { new PlanPoint(new Vector2(-3f, 0f)), new PlanPoint(new Vector2(0f, 0f)), new PlanPoint(new Vector2(0f, 3f)) }, false, b.GetLevels()[0].transform, 0.2f);
+            }
+            // clear of the corner: built, and it stops before it
+            var w = Corner("Sill corner fits", 400f);
+            w.frontMaterial = Mat("Test Front"); w.backMaterial = Mat("Test Back");
+            var o = Window(w, -0.75f);
+            o.width = 0.8f; o.trim = false; o.sillOverhang = 0.15f; o.snapToWall = false;
+            BuilderSystem.RefreshAll();
+            AssertSill(w, o, Facing(w, w.frontMaterial, o), "near the corner");
+            // the overhang would pass the corner: the sill is refused, the window stays
+            var w2 = Corner("Sill corner passes", 420f);
+            var o2 = Window(w2, -0.52f);
+            o2.width = 0.8f; o2.trim = false; o2.sillOverhang = 0.15f; o2.snapToWall = false;
+            o2.sill = false;
+            BuilderSystem.RefreshAll();
+            Assert.IsFalse(BuilderSystem.OpeningIssues.ContainsKey(o2), "the window alone fits");
+            int without = Verts(w2);
+            o2.sill = true;
+            BuilderSystem.RefreshAll();
+            Assert.IsTrue(BuilderSystem.OpeningIssues.TryGetValue(o2, out string why), "the sill is refused");
+            StringAssert.Contains("sill", why);
+            Assert.AreEqual(without, Verts(w2), "and nothing of it is built");
+        }
+
+        // ------------------------------------------------------------------ S1.4: a door's leaf under a tall arch
+
+        /// <summary>
+        /// A door leaf's outline lies on its frame's inner edge, whatever the arch: under a tall one (rise 1.4 m on a 1 m door)
+        /// a leaf made as the arch less the frame's width missed the frame corner by corner, so its top looked jagged.
+        /// </summary>
+        [Test]
+        public void DoorLeaf_FollowsItsFramesInnerEdge_UnderAnyArch()
+        {
+            foreach (float rise in new[] { 0.5f, 1.0f, 1.4f, 1.8f })
+                foreach (int q in new[] { 1, 2, 4, 8 })
+                {
+                    var spec = new OpeningModelSpec
+                    {
+                        shape = OpeningShape.Arch, door = true, x0 = -0.5f, x1 = 0.5f, y0 = 0f, y1 = 2.1f, rise = rise, quarterSegments = q,
+                        style = OpeningModelStyle.Door, frameWidth = 0.07f, separateLeaves = true,
+                    };
+                    var mb = new MeshBuilder();
+                    OpeningModelMesher.Build(mb, spec); // the frame only: the leaves are parts of their own
+                    var frame = Enumerable.Range(0, mb.VertexCount).Select(i => (Vector2)mb.Position(i)).ToList();
+                    foreach (var (outline, _, _) in OpeningModelMesher.Leaves(spec, DoorLeaves.HingeLeft))
+                        foreach (var p in outline.Where(p => p.y > 0.05f)) // its foot stands on the threshold, not on the frame
+                            Assert.Less(frame.Min(f => (f - p).magnitude), 1e-3f, $"rise {rise}, {q} segments: the leaf's corner {p} is on the frame's inner edge");
+                }
+        }
+
+        /// <summary>The opening report reads the scene and leaves it as it was: no object, visibility or undo step changes.</summary>
+        [Test]
+        public void AnalyzeOpening_ReportsIt_AndChangesNothing()
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            var h = HouseOps.Create(new Vector3(3100f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+            made.Add(h.gameObject);
+            var door = h.GetComponentsInChildren<BuilderOpening>().First(o => o.name == "Interior Door");
+            door.shape = OpeningShape.Arch;
+            BuilderSystem.RefreshAll();
+            Undo.IncrementCurrentGroup();
+            var earlier = new GameObject("Stability Earlier Work");
+            Undo.RegisterCreatedObjectUndo(earlier, "Earlier Work");
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            string State() => string.Join(",", Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None)
+                .OrderBy(t => t.GetInstanceID()).Select(t => $"{t.name}{t.position}{t.gameObject.activeSelf}{(t.TryGetComponent<Renderer>(out var r) ? r.enabled : true)}"));
+            string before = State();
+            string path = OpeningDiagnostics.Analyze(door, true);
+            Assert.AreEqual(before, State(), "the scene is as it was");
+            Assert.AreEqual(group, Undo.GetCurrentGroup(), "nothing went on the undo history");
+            Undo.PerformUndo();
+            Assert.IsTrue(earlier == null, "the last undo step is still the earlier work");
+            var report = System.IO.File.ReadAllText(path);
+            foreach (var part in new[] { "other walls through it", "## Meshes", "## The wall built again", "- the same", "## What one sees", "## Pictures" })
+                StringAssert.Contains(part, report);
+            Assert.AreEqual(4, System.IO.Directory.GetFiles(OpeningDiagnostics.Folder, System.IO.Path.GetFileNameWithoutExtension(path) + "-*.png").Length, "four pictures");
+        }
+
         // ------------------------------------------------------------------ S1.1: stairwells
 
         /// <summary>Whether an upward face of the mesh lies over a point (world XZ) at about this height.</summary>
@@ -432,6 +641,25 @@ namespace BasicBuilder.Tests
             Assert.IsEmpty(Unreachable(b), Ways);
         }
 
+        [Test]
+        public void StairsColliderNone_LeavesNoColliderOnTheSteps()
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            var h = HouseOps.Create(new Vector3(3300f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+            made.Add(h.gameObject);
+            var st = h.GetComponentInChildren<BuilderStairs>();
+            foreach (var (mode, want) in new[] { (StairCollider.Ramp, "Builder Stairs Ramp"), (StairCollider.None, null), (StairCollider.Mesh, "Builder Stairs "), (StairCollider.None, null) })
+            {
+                var so = new SerializedObject(st);
+                so.FindProperty("colliderMode").enumValueIndex = (int)mode;
+                so.ApplyModifiedProperties();
+                BuilderSystem.RefreshAll();
+                var mc = st.GetComponent<MeshCollider>();
+                if (want == null) Assert.IsNull(mc, $"{mode}: no collider on the steps (an invisible one would stop a player)");
+                else StringAssert.StartsWith(want, mc.sharedMesh.name, $"{mode}");
+            }
+        }
+
         // ------------------------------------------------------------------ S4: no inspector field quietly goes back
 
         /// <summary>
@@ -465,19 +693,9 @@ namespace BasicBuilder.Tests
             var back = new List<string>();
             var quiet = new List<string>();
             var parked = new HashSet<string>();
-            // what the scene looks like: every mesh (its size and place), material and collider of the house and the lone wall
-            string Look()
-            {
-                var sb = new System.Text.StringBuilder();
-                foreach (var g in new[] { b.gameObject, root })
-                {
-                    foreach (var f in g.GetComponentsInChildren<MeshFilter>()) if (f.sharedMesh != null) sb.Append(f.sharedMesh.vertexCount).Append(f.sharedMesh.bounds).Append(f.transform.position).Append(f.transform.rotation);
-                    foreach (var r in g.GetComponentsInChildren<MeshRenderer>()) sb.Append(string.Join(",", r.sharedMaterials.Select(m => m ? m.name : "-"))).Append(r.enabled);
-                    foreach (var c in g.GetComponentsInChildren<Collider>()) sb.Append(c.bounds).Append(c.enabled);
-                    sb.Append(g.GetComponentsInChildren<Transform>().Length);
-                }
-                return sb.ToString();
-            }
+            // what the scene looks like: every mesh (its corners, triangles, normals, UVs and place), material and collider of the
+            // house and the lone wall
+            string Look() => Seen(b.gameObject, root);
             foreach (var (label, target, off) in targets)
             {
                 if (target == null) { report.AppendLine($"- {label}: none in the house"); continue; }
@@ -520,7 +738,26 @@ namespace BasicBuilder.Tests
                     Undo.IncrementCurrentGroup();
                     so.ApplyModifiedProperties();
                     BuilderSystem.RefreshAll();
-                    if (Look() == look) quiet.Add($"{label}.{name} ({want})");
+                    string changedLook = Look();
+                    if (changedLook == look) quiet.Add($"{label}.{name} ({want})");
+                    else
+                    {
+                        // undo takes it all back, redo brings it all again
+                        Undo.PerformUndo();
+                        BuilderSystem.RefreshAll();
+                        if (Look() is string undone && undone != look)
+                        {
+                            back.Add($"{label}.{name}: undo does not bring back what was");
+                            if (!System.IO.File.Exists("Logs/stability_undo_a.txt"))
+                            {
+                                System.IO.File.WriteAllText("Logs/stability_undo_a.txt", look.Replace("|", "\n"));
+                                System.IO.File.WriteAllText("Logs/stability_undo_b.txt", undone.Replace("|", "\n"));
+                            }
+                        }
+                        Undo.PerformRedo();
+                        BuilderSystem.RefreshAll();
+                        if (Look() != changedLook) back.Add($"{label}.{name}: redo does not bring back the change");
+                    }
                     var now = new SerializedObject(target).FindProperty(name);
                     string got = now.propertyType switch
                     {
@@ -549,17 +786,92 @@ namespace BasicBuilder.Tests
             BuilderSystem.RefreshAll();
             roomRoof = b.GetComponentsInChildren<BuilderRoof>().First(x => RoomLayout.RoofOwner(x) != null);
             if (Mathf.Abs(roomRoof.gableThickness - 0.3f) > 1e-4f) back.Add($"a room roof's wall thickness: rooms 0.3, roof {roomRoof.gableThickness}");
+            // saved and opened again: the same to look at
+            BuilderSystem.RefreshAll();
+            string saved = Look();
+            string path = $"{Folder}/Stability Fields.unity";
+            Assert.IsTrue(UnityEditor.SceneManagement.EditorSceneManager.SaveScene(UnityEngine.SceneManagement.SceneManager.GetActiveScene(), path));
+            UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path);
+            BuilderSystem.RefreshAll();
+            var reopened = Seen(Object.FindObjectsByType<BuilderHouse>(FindObjectsSortMode.None).Single().gameObject, GameObject.Find("Stability Test Root"));
+            if (reopened != saved) back.Add("saved and opened again, the house does not look the same");
+            UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
             foreach (var x in back) report.AppendLine("  - went back: " + x);
             report.AppendLine($"- no change to any mesh, material or collider (may be right: hidden until another field is on, or not in this house): {string.Join(", ", quiet)}");
             System.IO.File.WriteAllText("Logs/stability_fields.md", report.ToString());
             Assert.IsEmpty(back, string.Join("\n", back));
         }
 
+        /// <summary>What one sees of some objects, as a string: each mesh's corners, triangles, normals and UVs (to 0.1 mm), its place, materials (the assets themselves) and colliders.</summary>
+        static string Seen(params GameObject[] roots)
+        {
+            var sb = new System.Text.StringBuilder();
+            static int R(float f) => Mathf.RoundToInt(f * 10000f);
+            // a mesh's triangles as a set (the order they and their corners come in does not show): each one's corners with their
+            // normals and UVs, its submesh
+            static long Hash(Mesh m)
+            {
+                unchecked
+                {
+                    var v = m.vertices; var n = m.normals; var uv = m.uv;
+                    long Corner(int i)
+                    {
+                        long h = 1469598103934665603;
+                        void Add(int x) { h = (h ^ x) * 1099511628211; }
+                        Add(R(v[i].x)); Add(R(v[i].y)); Add(R(v[i].z));
+                        if (n.Length == v.Length) { Add(R(n[i].x)); Add(R(n[i].y)); Add(R(n[i].z)); }
+                        if (uv.Length == v.Length) { Add(R(uv[i].x)); Add(R(uv[i].y)); }
+                        return h;
+                    }
+                    long sum = 0;
+                    for (int s = 0; s < m.subMeshCount; s++)
+                    {
+                        var t = m.GetTriangles(s);
+                        for (int i = 0; i < t.Length; i += 3)
+                        {
+                            long a = Corner(t[i]), b = Corner(t[i + 1]), c = Corner(t[i + 2]);
+                            // the same triangle whichever corner it starts at, not turned the other way
+                            long lo = System.Math.Min(a, System.Math.Min(b, c));
+                            long tri = lo == a ? a * 31 + b * 17 + c : lo == b ? b * 31 + c * 17 + a : c * 31 + a * 17 + b;
+                            sum += (tri ^ (s * 7919L)) * 2654435761L;
+                        }
+                    }
+                    return sum;
+                }
+            }
+            foreach (var g in roots)
+            {
+                if (g == null) { sb.Append("none|"); continue; }
+                var lines = new List<string>();
+                foreach (var t in g.GetComponentsInChildren<Transform>(true))
+                {
+                    var keep = sb.Length;
+                    sb.Append(t.name).Append(t.gameObject.activeSelf ? '+' : '-').Append(R(t.position.x)).Append(',').Append(R(t.position.y)).Append(',').Append(R(t.position.z)).Append(t.rotation.eulerAngles).Append(':');
+                    if (t.TryGetComponent<MeshFilter>(out var f) && f.sharedMesh != null) sb.Append(Hash(f.sharedMesh)).Append(';');
+                    if (t.TryGetComponent<MeshRenderer>(out var r)) sb.Append(r.enabled).Append(string.Join(",", r.sharedMaterials.Select(m => m ? AssetDatabase.GetAssetPath(m) + "/" + m.name : "-"))).Append(';');
+                    foreach (var c in t.GetComponents<Collider>())
+                    {
+                        sb.Append(c.GetType().Name).Append(c.enabled).Append(c.isTrigger).Append(c.sharedMaterial ? c.sharedMaterial.name : "-");
+                        if (c is BoxCollider bc) sb.Append(bc.center).Append(bc.size);
+                        if (c is MeshCollider mc) sb.Append(mc.convex).Append(mc.sharedMesh != null ? Hash(mc.sharedMesh) : 0);
+                        sb.Append(';');
+                    }
+                    lines.Add(sb.ToString(keep, sb.Length - keep));
+                    sb.Length = keep;
+                }
+                // the order of the objects under a parent does not show either
+                lines.Sort(System.StringComparer.Ordinal);
+                foreach (var l in lines) sb.Append(l).Append('|');
+            }
+            return sb.ToString();
+        }
+
         // ------------------------------------------------------------------ S1.2: every room can be reached
 
         /// <summary>
         /// The rooms a 1.80 m person (radius 0.30 m) cannot walk to from outside the front door: through door and doorway
-        /// openings they fit through (door leaves open), and up the stairs. Found from the built scene, not the generator's plan.
+        /// openings they fit through (door leaves open), and up the stairs, never through a bedroom or a bathroom. Found from
+        /// the built scene, not the generator's plan.
         /// </summary>
         static string Ways;
 
@@ -596,14 +908,15 @@ namespace BasicBuilder.Tests
                 var top = HouseOps.StairsOff(st).Where(Clear).Where(p => Physics.Raycast(p + Vector3.up * 0.3f, Vector3.down, 0.6f)).Select(RoomAt).FirstOrDefault(r => r != null);
                 if (Clear(bottom) && top != null) ways.Add((RoomAt(bottom), top));
             }
-            // from outside (null) in, a way at a time
+            // from outside (null) in, a way at a time; a bedroom or a bathroom is gone into, never through to another room
+            static bool Private(BuilderRoom r) => r != null && (r.name.StartsWith("Bedroom") || r.name.StartsWith("Bathroom"));
             var reached = new HashSet<BuilderRoom>();
             for (bool more = true; more;)
             {
                 more = false;
                 foreach (var (x, y) in ways)
                 {
-                    bool hx = x == null || reached.Contains(x), hy = y == null || reached.Contains(y);
+                    bool hx = x == null || reached.Contains(x) && !Private(x), hy = y == null || reached.Contains(y) && !Private(y);
                     if (hx && y != null && reached.Add(y) || hy && x != null && reached.Add(x)) more = true;
                 }
             }
@@ -707,6 +1020,75 @@ namespace BasicBuilder.Tests
                     Assert.IsEmpty(Unreachable(b), $"{name} {floors} storey(s){Ways}");
                     if (floors > 1) AssertWalkable(b.GetComponentInChildren<BuilderStairs>(), $"{name} {floors}");
                 }
+        }
+
+        /// <summary>
+        /// Fifty failed rebuilds one after another, then a good one: no crash, the house as it was after each failure (the
+        /// user's own objects in it too), nothing left behind (objects, colliders, door leaves, roofs, meshes), and the undo
+        /// history from before still there.
+        /// </summary>
+        [Test]
+        public void FailedBuilds_InARow_LeaveNothing_AndKeepTheHistory()
+        {
+            var theme = AssetDatabase.LoadAssetAtPath<BuildingTheme>($"{Folder}/Themes/Brick.asset");
+            var h = HouseOps.Create(new Vector3(2700f, 0f, 0f), 11f, 9f, 2, 0.2f, theme, HouseSide.MinusZ);
+            made.Add(h.gameObject);
+            var b = h.GetComponent<Building>();
+            // the user's own objects: one in a room, one on the house
+            var chair = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            chair.name = "Stability User Chair";
+            chair.transform.SetParent(b.GetLevels()[0].GetComponentsInChildren<BuilderRoom>().First(r => r.name == "Living Room").transform, false);
+            var sign = new GameObject("Stability User Sign");
+            sign.transform.SetParent(h.transform, false);
+            Undo.IncrementCurrentGroup();
+            var earlier = new GameObject("Stability Earlier Work");
+            Undo.RegisterCreatedObjectUndo(earlier, "Earlier Work");
+            Undo.IncrementCurrentGroup();
+
+            string Shape() => string.Join(",", b.GetComponentsInChildren<Transform>(true).Select(c => c.name + "@" + c.position + (c.gameObject.activeSelf ? "" : "-")));
+            int Objects() => Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
+            // meshes of Basic Builder parts that nothing in the scene shows or collides with
+            int Orphans()
+            {
+                var used = new HashSet<Mesh>(Object.FindObjectsByType<MeshFilter>(FindObjectsInactive.Include, FindObjectsSortMode.None).Select(f => f.sharedMesh)
+                    .Concat(Object.FindObjectsByType<MeshCollider>(FindObjectsInactive.Include, FindObjectsSortMode.None).Select(c => c.sharedMesh)));
+                return Resources.FindObjectsOfTypeAll<Mesh>().Count(m => m.name.StartsWith("Builder ") && !EditorUtility.IsPersistent(m) && !used.Contains(m));
+            }
+            BuilderSystem.RefreshAll();
+            string before = Shape();
+            int objects = Objects();
+            System.GC.Collect();
+            int orphans = Orphans();
+            HouseOps.LibraryFolder = "Assets/__BBNoSuchLibrary"; // no doors can be made, so no room can be reached
+            LogAssert.ignoreFailingMessages = true;
+            try
+            {
+                for (int i = 0; i < 50; i++)
+                {
+                    Assert.IsFalse(HouseOps.Build(h), $"try {i}");
+                    if (i % 10 == 0 || i == 49)
+                    {
+                        BuilderSystem.RefreshAll();
+                        Assert.AreEqual(before, Shape(), $"try {i}: the house is as it was");
+                        Assert.AreEqual(objects, Objects(), $"try {i}: no object is left behind");
+                    }
+                }
+            }
+            finally { HouseOps.LibraryFolder = Folder; }
+            Assert.IsTrue(chair != null && sign != null, "the user's objects stay");
+            Assert.AreEqual(orphans, Orphans(), "no mesh is left behind");
+
+            // the undo history: the last step is still the earlier work
+            Undo.PerformUndo();
+            Assert.IsTrue(earlier == null, "undo takes back the earlier work");
+            Undo.PerformRedo();
+            Assert.IsTrue(earlier != null, "and redo brings it back");
+
+            // a good build after them all
+            Assert.IsTrue(HouseOps.Build(h), HouseOps.LastProblem);
+            BuilderSystem.RefreshAll();
+            Assert.IsEmpty(Unreachable(b), Ways);
+            Object.DestroyImmediate(earlier);
         }
 
         [Test]

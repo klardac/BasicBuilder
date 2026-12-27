@@ -316,6 +316,43 @@ namespace BasicBuilder.Tests
             }
         }
 
+        /// <summary>S1.4 side bug: a door's leaf under a tall arch (rise 1.4 m), seen close, with the frame on and off.</summary>
+        [Test]
+        public void TallArchLeaf()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            Directory.CreateDirectory(Out);
+            Library.Install(Folder, false);
+            try
+            {
+                float x = 0f;
+                foreach (float rise in new[] { 0f, 0.6f, 1.0f, 1.4f })
+                    foreach (int smooth in new[] { 1, 4, 8 })
+                    {
+                        wallTheme = "Brick";
+                        var w = Wall($"Leaf {rise} {smooth}", x += 8f);
+                        var o = Opening(w, OpeningKind.Door, "Interior Door");
+                        o.shape = OpeningShape.Arch; o.archRise = rise; o.smoothness = smooth; o.height = 2.1f; o.width = 1.0f;
+                        BuilderSystem.RefreshAll();
+                        var leaf = o.GetComponentsInChildren<MeshFilter>().FirstOrDefault(f => f.name.StartsWith(BuilderSystem.LeafName));
+                        log.AppendLine($"- rise {rise} smooth {smooth}: leaf {(leaf != null ? Check(leaf.sharedMesh, leaf.transform) : "none")}, frame {Check(o.GetComponent<MeshFilter>().sharedMesh, o.transform)}");
+                        var p = o.transform.position + Vector3.up * 1.7f;
+                        Paint(w.GetComponentInParent<Building>().gameObject);
+                        Shot($"Leaf_{rise}_{smooth}", p + o.transform.forward * 1.3f, p, 50f, null);
+                        var frame = o.GetComponent<MeshRenderer>();
+                        frame.enabled = false;
+                        Shot($"Leaf_{rise}_{smooth}_noframe", p + o.transform.forward * 1.3f, p, 50f, null);
+                        frame.enabled = true;
+                    }
+            }
+            finally
+            {
+                File.WriteAllText("Logs/stability_leaf.md", log.ToString());
+                EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                AssetDatabase.DeleteAsset(Folder);
+            }
+        }
+
         static bool Overlaps(BuilderWall x, BuilderWall w, Vector3 at)
         {
             var mf = x.GetComponent<MeshFilter>();

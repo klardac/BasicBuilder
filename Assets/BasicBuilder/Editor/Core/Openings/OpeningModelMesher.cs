@@ -81,9 +81,24 @@ namespace BasicBuilder.EditorTools
         /// <summary>The opening inside the frame (a door's reaches down to just above the floor, or its threshold).</summary>
         static List<Vector2> Inner(OpeningModelSpec s, float fw)
         {
-            var inner = Outline(s, fw, false);
-            if (s.door) for (int i = 0; i < inner.Count; i++) { var n = inner[i]; if (n.p.y < s.y0 + fw + 1e-4f) n.p.y = s.y0 + Mathf.Max(0f, s.threshold) + 0.01f; inner[i] = n; }
-            return inner.ConvertAll(n => n.p);
+            // the frame's inner edge, as the frame is swept (its centre line moved half its width in, corner by corner): a
+            // leaf or a pane made smaller another way (an arch's radii less the width) misses it on a tall arch
+            var line = Outline(s, fw * 0.5f, false);
+            var centre = new Vector2((s.x0 + s.x1) * 0.5f, (s.y0 + s.y1) * 0.5f);
+            int n = line.Count;
+            var inner = new List<Vector2>(n);
+            for (int i = 0; i < n; i++)
+            {
+                Vector2 p = line[i].p, dIn = (p - line[(i - 1 + n) % n].p).normalized, dOut = (line[(i + 1) % n].p - p).normalized;
+                Vector2 In(Vector2 dir) { var r = new Vector2(-dir.y, dir.x); return Vector2.Dot(r, centre - p) >= 0f ? r : -r; }
+                Vector2 off;
+                if (!line[i].hard) off = In((dIn + dOut).normalized);
+                else { Vector2 rin = In(dIn), m = (rin + In(dOut)).normalized; off = m / Mathf.Max(0.2f, Vector2.Dot(m, rin)); }
+                var q = p + off * fw * 0.5f;
+                if (s.door && q.y < s.y0 + fw + 1e-4f) q.y = s.y0 + Mathf.Max(0f, s.threshold) + 0.01f;
+                inner.Add(q);
+            }
+            return inner;
         }
 
         /// <summary>

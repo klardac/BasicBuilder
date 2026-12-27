@@ -356,17 +356,20 @@ namespace BasicBuilder.EditorTools
                     else EditorGUILayout.HelpBox("Doors have no sill: a threshold comes with a door model (Add Generated Model).", MessageType.None);
                 }
             }
-            if (InspectorUI.Advanced("Opening"))
+            using (InspectorUI.Section("Placement", "Which face it faces, how high Place Openings puts it, and whether it keeps to its wall."))
+            {
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("faceBack"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("placeHeight"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("holeOffset"));
+                EditorGUILayout.PropertyField(serializedObject.FindProperty("snapToWall"));
+            }
+            // a rectangle has no curve to set
+            if ((shape.enumValueIndex != (int)OpeningShape.Rectangle || shape.hasMultipleDifferentValues) && InspectorUI.Advanced("Opening"))
                 using (new EditorGUI.IndentLevelScope())
                 {
                     if (shape.enumValueIndex == (int)OpeningShape.Arch || shape.hasMultipleDifferentValues)
                         InspectorUI.Length(serializedObject.FindProperty("archRise"), "Arch Rise (0 = half circle)", 0f, 2f);
-                    if (shape.enumValueIndex != (int)OpeningShape.Rectangle || shape.hasMultipleDifferentValues)
-                        EditorGUILayout.PropertyField(serializedObject.FindProperty("smoothness"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("faceBack"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("placeHeight"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("holeOffset"));
-                    EditorGUILayout.PropertyField(serializedObject.FindProperty("snapToWall"));
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("smoothness"));
                 }
             if (EditorGUI.EndChangeCheck())
             {

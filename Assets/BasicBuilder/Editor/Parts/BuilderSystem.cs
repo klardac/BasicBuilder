@@ -1273,57 +1273,7 @@ namespace BasicBuilder.EditorTools
             foreach (var o in info.openings) Snap(o, w, info);
             describing.Dispose();
             var specTime = new Timed("wall: openings, materials, cutters");
-            // the wall's four slots, then one per extra material of the openings (reveals, trims)
-            var mats = new List<Material>(WallMaterials(w));
-            var wallFields = new List<(Object, string)>(Fields(w, "frontMaterial", "backMaterial", "edgeMaterial", "jambMaterial"));
-            int? SlotOf(Material m, Object owner, string field)
-            {
-                if (m == null) return null;
-                int i = mats.IndexOf(m);
-                if (i < 0) { mats.Add(m); wallFields.Add((owner, field)); i = mats.Count - 1; }
-                return i;
-            }
-            // where its room's wall faces into another room, the front takes the back's material
-            foreach (var sp in w.insideSpans) if (sp.y > sp.x) info.spec.zones.Add((1, sp.x, sp.y, float.MaxValue, 1));
-            for (int zi = 0; zi < w.zones.Count; zi++)
-            {
-                var z = w.zones[zi];
-                int? zs = SlotOf(z.material, w, $"zones.Array.data[{zi}].material");
-                if (zs.HasValue && z.to > z.from) info.spec.zones.Add((z.back ? -1 : 1, z.from, z.to, z.height > 0f ? info.Bottom + z.height : float.MaxValue, zs.Value));
-            }
-            if (SlotOf(w.wainscotMaterial, w, "wainscotMaterial") is int low)
-                foreach (int side in new[] { 1, -1 })
-                    if (w.wainscotSides == MouldingSides.Both || w.wainscotSides == MouldingSides.Front == side > 0)
-                        info.spec.zones.Add((side, 0f, float.MaxValue, info.Bottom + w.wainscotHeight, low));
-            foreach (var o in info.openings)
-            {
-                var os = OpeningSpecOf(o, w, info);
-                os.jambSlot = SlotOf(o.jambMaterial, o, "jambMaterial");
-                if (o.trim || o.sill)
-                {
-                    // a trim always has a slot of its own, so a material dropped on it lands on the trim
-                    mats.Add(ThemeOps.Pick(o, "trimMaterial", o.trimMaterial, mats[os.jambSlot ?? WallMesher.SlotJamb]));
-                    wallFields.Add((o, "trimMaterial"));
-                    os.trimSlot = mats.Count - 1;
-                }
-                info.spec.openings.Add(os);
-            }
-            // boolean cutters: woven into the grid where they can be, a boolean afterwards where not
-            var cutters = BooleanOps.Touching(BooleanOps.PartBounds(w), CutterTargets.Walls);
-            var booleans = new List<BuilderBooleanCutter>();
-            foreach (var c in cutters)
-            {
-                OpeningSpec cs = default;
-                var outcome = c.mode == CutterMode.Boolean ? CutterWeave.Outcome.Boolean : CutterWeave.ForWall(c, w, info, out cs);
-                if (outcome == CutterWeave.Outcome.Woven)
-                {
-                    cs.jambSlot = SlotOf(c.revealMaterial, c, "revealMaterial");
-                    info.spec.openings.Add(cs);
-                }
-                else if (outcome == CutterWeave.Outcome.Boolean) booleans.Add(c);
-                Report(c, w, outcome == CutterWeave.Outcome.Nothing ? "does not reach a face" : outcome.ToString().ToLowerInvariant());
-            }
-
+            var (mats, wallFields, cutters, booleans) = WallSpecOf(w, info, true);
             specTime.Dispose();
             var signing = new Timed("wall: signature");
             string sig = WallSignature(w, info.spec, mats.ToArray(), cutters);
@@ -1378,6 +1328,75 @@ namespace BasicBuilder.EditorTools
             built[mf.sharedMesh] = sig;
             EditorUtility.SetDirty(w);
             return true;
+        }
+
+        /// <summary>
+        /// A wall's spec past its description: its materials' slots, zones, openings and cutters. Live (a refresh) reports
+        /// on its cutters; not live (a check of the mesh it would get) changes nothing.
+        /// </summary>
+        static (List<Material> mats, List<(Object, string)> wallFields, List<BuilderBooleanCutter> cutters, List<BuilderBooleanCutter> booleans) WallSpecOf(BuilderWall w, WallInfo info, bool live)
+        {
+            // the wall's four slots, then one per extra material of the openings (reveals, trims)
+            var mats = new List<Material>(WallMaterials(w));
+            var wallFields = new List<(Object, string)>(Fields(w, "frontMaterial", "backMaterial", "edgeMaterial", "jambMaterial"));
+            int? SlotOf(Material m, Object owner, string field)
+            {
+                if (m == null) return null;
+                int i = mats.IndexOf(m);
+                if (i < 0) { mats.Add(m); wallFields.Add((owner, field)); i = mats.Count - 1; }
+                return i;
+            }
+            // where its room's wall faces into another room, the front takes the back's material
+            foreach (var sp in w.insideSpans) if (sp.y > sp.x) info.spec.zones.Add((1, sp.x, sp.y, float.MaxValue, 1));
+            for (int zi = 0; zi < w.zones.Count; zi++)
+            {
+                var z = w.zones[zi];
+                int? zs = SlotOf(z.material, w, $"zones.Array.data[{zi}].material");
+                if (zs.HasValue && z.to > z.from) info.spec.zones.Add((z.back ? -1 : 1, z.from, z.to, z.height > 0f ? info.Bottom + z.height : float.MaxValue, zs.Value));
+            }
+            if (SlotOf(w.wainscotMaterial, w, "wainscotMaterial") is int low)
+                foreach (int side in new[] { 1, -1 })
+                    if (w.wainscotSides == MouldingSides.Both || w.wainscotSides == MouldingSides.Front == side > 0)
+                        info.spec.zones.Add((side, 0f, float.MaxValue, info.Bottom + w.wainscotHeight, low));
+            foreach (var o in info.openings)
+            {
+                var os = OpeningSpecOf(o, w, info);
+                os.jambSlot = SlotOf(o.jambMaterial, o, "jambMaterial");
+                if (o.trim || o.sill)
+                {
+                    // a trim always has a slot of its own, so a material dropped on it lands on the trim
+                    mats.Add(ThemeOps.Pick(o, "trimMaterial", o.trimMaterial, mats[os.jambSlot ?? WallMesher.SlotJamb]));
+                    wallFields.Add((o, "trimMaterial"));
+                    os.trimSlot = mats.Count - 1;
+                }
+                info.spec.openings.Add(os);
+            }
+            // boolean cutters: woven into the grid where they can be, a boolean afterwards where not
+            var cutters = BooleanOps.Touching(BooleanOps.PartBounds(w), CutterTargets.Walls);
+            var booleans = new List<BuilderBooleanCutter>();
+            foreach (var c in cutters)
+            {
+                OpeningSpec cs = default;
+                var outcome = c.mode == CutterMode.Boolean ? CutterWeave.Outcome.Boolean : CutterWeave.ForWall(c, w, info, out cs);
+                if (outcome == CutterWeave.Outcome.Woven)
+                {
+                    cs.jambSlot = SlotOf(c.revealMaterial, c, "revealMaterial");
+                    info.spec.openings.Add(cs);
+                }
+                else if (outcome == CutterWeave.Outcome.Boolean) booleans.Add(c);
+                if (live) Report(c, w, outcome == CutterWeave.Outcome.Nothing ? "does not reach a face" : outcome.ToString().ToLowerInvariant());
+            }
+
+            return (mats, wallFields, cutters, booleans);
+        }
+
+        /// <summary>The wall's mesher run again on its present settings (nothing in the scene changes): what it would build, and what it refused.</summary>
+        internal static (MeshBuilder mb, WallMesher.Result res) BuildAgain(BuilderWall w)
+        {
+            var info = Describe(w);
+            WallSpecOf(w, info, false);
+            var mb = new MeshBuilder();
+            return (mb, WallMesher.Build(mb, info.spec));
         }
 
         internal static Material[] WallMaterials(BuilderWall w)
@@ -2785,7 +2804,8 @@ namespace BasicBuilder.EditorTools
                 mc.sharedMesh = null;
                 mc.sharedMesh = mesh;
             }
-            else if (mc != null && mc.sharedMesh == mesh) Object.DestroyImmediate(mc); // our collider, no longer wanted
+            // our collider, no longer wanted (its mesh this part's, or one of our own made for it: stairs' ramp)
+            else if (mc != null && (mc.sharedMesh == mesh || Owns(mc.sharedMesh, part))) Object.DestroyImmediate(mc);
             rest.Dispose();
             using (new Timed("apply: scene marked changed"))
                 if (part.gameObject.scene.IsValid()) EditorSceneManager.MarkSceneDirty(part.gameObject.scene);
