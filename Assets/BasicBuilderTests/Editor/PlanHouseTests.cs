@@ -282,6 +282,7 @@ namespace BasicBuilder.Tests
                         Assert.IsNull(HouseValidator.Check(L, p), label);
                         AssertPrivateRoomsKept(p, label);
                         AssertClearOfStairs(L, p, label);
+                        foreach (var lv in p.levels) Assert.AreEqual(0f, OnTop(p, lv.id), 1e-3f, $"{label}: no double wall");
                         // every room a door
                         for (int li = 0; li < L.storeys.Count; li++)
                             for (int k = 0; k < L.areas.Count; k++)
@@ -498,6 +499,83 @@ namespace BasicBuilder.Tests
                 BuildingPlanOps.MoveCorner(q, inner.id, inner.corners[1].id, inner.corners[1].position + side)), "dragged");
             PlanMeshes.Build(d);
             Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+        }
+    
+        [Test]
+        public void AGeneratedHouse_SurvivesARealSceneSavedClosedAndOpened()
+        {
+            const string path = "Assets/BasicBuilderTests/House3Scene.unity";
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+            try
+            {
+                var o = HouseOptions.Box(14f, 10f, 2);
+                o.doors = HouseDoors.Interactive;
+                var d = PlanHouse.Create(Vector3.zero, o);
+                Assert.IsNotNull(d, PlanHouse.LastProblem);
+                string plan = JsonUtility.ToJson(d.Plan);
+                int leaves = d.transform.Find(PlanDoors.Holder).GetComponentsInChildren<BuilderDoor>().Length;
+                Assert.IsTrue(UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene, path));
+                Selection.objects = new Object[0];
+                DirectEdit.ClearSelection();
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+                scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path, UnityEditor.SceneManagement.OpenSceneMode.Single);
+                var back = scene.GetRootGameObjects().Select(g => g.GetComponent<BuildingData>()).Single(x => x != null);
+                Assert.AreEqual(plan, JsonUtility.ToJson(back.Plan), "geometry and ids as saved");
+                PlanMeshes.Build(back);
+                Assert.AreEqual(leaves, back.transform.Find(PlanDoors.Holder).GetComponentsInChildren<BuilderDoor>().Length, "its doors found again");
+                Assert.IsTrue(BuildingPlanOps.Validate(back.Plan));
+            }
+            finally
+            {
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene, UnityEditor.SceneManagement.NewSceneMode.Single);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
+        [Test]
+        public void AfterGenerating_WallsDragged_ThicknessClosedLoopSillArchDoorsMoved_LevelHeight()
+        {
+            var d = Built(made, new Vector3(2100f, 0f, 0f), HouseOptions.Box(11f, 9f, 2));
+            var p = d.Plan;
+            // a partition dragged by its side, as DirectEdit does
+            int wi = p.walls.FindIndex(w => !w.closed && w.level == p.levels[0].id);
+            var before = JsonUtility.ToJson(p.walls[wi]);
+            var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = wi, edge = 0, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1, local = new Vector3(0f, 1f, 0f) });
+            drag.Move(new Vector2(0.25f, 0.25f), false);
+            drag.Show();
+            drag.Commit();
+            Assert.AreNotEqual(before, JsonUtility.ToJson(d.Plan.walls[wi]), "the wall moved");
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+            // thickness
+            Assert.IsTrue(PlanFields.Commit(d, "Thickness", q => q.walls[wi].thickness = 0.3f));
+            // closed loop off on the outer wall: the rooms on its last side would lose it, so it is refused, or made sound
+            int outer = d.Plan.walls.FindIndex(w => w.closed);
+            string plan = JsonUtility.ToJson(d.Plan);
+            bool opened = PlanFields.Commit(d, "Closed Loop", q => q.walls[outer].closed = false);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+            if (!opened) Assert.AreEqual(plan, JsonUtility.ToJson(d.Plan), "refused: nothing changed");
+            else Undo.PerformUndo();
+            // a window's sill, an arch
+            int win = d.Plan.openings.FindIndex(o => o.kind == OpeningKind.Window);
+            Assert.IsTrue(PlanFields.Commit(d, "Sill", q => PlanInspector.Set(q, win, (ref PlanOpening x) => x.sill = true)));
+            Assert.IsTrue(PlanFields.Commit(d, "Shape", q => PlanInspector.Set(q, win, (ref PlanOpening x) => { x.shape = OpeningShape.Arch; x.archRise = 0.3f; })));
+            Assert.IsTrue(d.Plan.openings[win].sill && d.Plan.openings[win].shape == OpeningShape.Arch);
+            // a door moved along its wall (where it fits)
+            int moved = 0;
+            for (int i = 0; i < d.Plan.openings.Count; i++)
+            {
+                if (d.Plan.openings[i].kind != OpeningKind.Door) continue;
+                float was = d.Plan.openings[i].along;
+                int k = i;
+                if (PlanFields.Commit(d, "Position", q => PlanInspector.Set(q, k, (ref PlanOpening x) => x.along += 0.1f))) { moved++; Assert.AreEqual(was + 0.1f, d.Plan.openings[i].along, 1e-4f); }
+            }
+            Assert.Greater(moved, 0, "doors can be moved");
+            // the storey's height
+            var lv = d.Plan.levels[0].id;
+            Assert.IsTrue(PlanEdits.Edit(d, "Height", q => BuildingPlanOps.SetLevelHeight(q, lv, 3.3f)));
+            PlanMeshes.Build(d);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+            UnityEngine.TestTools.LogAssert.NoUnexpectedReceived();
         }
     }
 }
