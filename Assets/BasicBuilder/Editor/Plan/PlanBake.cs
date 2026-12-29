@@ -157,7 +157,7 @@ namespace BasicBuilder.EditorTools
                 s = Object.Instantiate(m);
                 s.name = m.name.Replace("Basic Builder 3 • ", "");
                 s.hideFlags = HideFlags.None;
-                if (lightmap && (s.uv2 == null || s.uv2.Length == 0)) Unwrapping.GenerateSecondaryUVSet(s);
+                if (lightmap && (s.uv2 == null || s.uv2.Length == 0)) LightmapUvs.UnwrapCached(s); // M9.4b: from the Library's cache when it was unwrapped before
                 if (created.Add(path)) AssetDatabase.CreateAsset(s, path);
                 else AssetDatabase.AddObjectToAsset(s, path);
                 saved[(m, lightmap)] = s;
