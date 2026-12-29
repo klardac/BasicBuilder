@@ -386,7 +386,7 @@ namespace BasicBuilder
         public Material material, trimMaterial, capMaterial;
     }
 
-    public enum ArrayType { Linear = 0, Grid = 1, Mirror = 2, Path = 3 }
+    public enum ArrayType { Linear = 0, Grid = 1, Mirror = 2, Path = 3, FillWall = 4 }
 
     public enum PlanCutterShape { Box = 0, Cylinder = 1, Prism = 2 }
 
@@ -442,6 +442,8 @@ namespace BasicBuilder
         [Min(1)] public int countX = 3, countY = 1;
         public Vector3 mirrorPoint, mirrorNormal = Vector3.right;
         public List<ArrayInstance> excluded = new List<ArrayInstance>();
+        // M7.9b: an opening's Linear array is spacing apart along its side; a Fill Wall array spreads it along its side
+        // between the margins (from the openings' outer edges, trim included): countX of them, or as many as fit spacing apart
         // M7.9a: a Path array's line of corners (plan points; the source stands at its start, so its copies stand along it)
         public List<Vector2> path = new List<Vector2>();
         public bool closed;

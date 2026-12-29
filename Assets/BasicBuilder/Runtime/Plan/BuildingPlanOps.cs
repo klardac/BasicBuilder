@@ -225,7 +225,13 @@ namespace BasicBuilder
                     if (a == null || a.sources == null || a.excluded == null) { Bad("an array is missing"); continue; }
                     Id(a.id, "array");
                     if (a.type == ArrayType.Path && PathBad(a)) Bad("array " + a.id + " has a bad path");
-                    if (a.countX < 1 || a.countY < 1 || a.countX * (long)a.countY > 100000 || (int)a.type < 0 || (int)a.type > 3
+                    // M7.9b: an opening's array: that opening alone, in a row (Linear) or filling its side; no prefab of the user's
+                    bool opening = a.sources.Exists(s => p.openings.Exists(o => o.id == s));
+                    if (a.type == ArrayType.FillWall && !opening) Bad("array " + a.id + " fills a wall with no opening");
+                    if (opening && (a.sources.Count != 1 || a.type != ArrayType.Linear && a.type != ArrayType.FillWall || p.openings.Find(o => o.id == a.sources[0]).fill == OpeningFill.Prefab
+                        || !Finite(a.spacing) || a.spacing < 0.01f && !(a.type == ArrayType.FillWall && a.fitByCount) || !Finite(a.startMargin) || !Finite(a.endMargin) || a.startMargin < 0f || a.endMargin < 0f))
+                        Bad("array " + a.id + " of an opening is not one this opening can have");
+                    if (a.countX < 1 || a.countY < 1 || a.countX * (long)a.countY > 100000 || (int)a.type < 0 || (int)a.type > 4
                         || !Finite(a.step.x) || !Finite(a.step.y) || !Finite(a.step.z) || !Finite(a.secondStep.x) || !Finite(a.secondStep.y) || !Finite(a.secondStep.z)
                         || !Finite(a.mirrorPoint.x) || !Finite(a.mirrorPoint.z) || !Finite(a.mirrorNormal.x) || !Finite(a.mirrorNormal.z)) Bad("array " + a.id + " has a bad size");
                 }

@@ -235,6 +235,7 @@ namespace BasicBuilder.EditorTools
                 f.Int("Smoothness", PlanGeometry.Segments(o), (q, v) => Set(q, i, (ref PlanOpening x) => x.smoothness = v), 1, 16, "Segments per quarter circle.");
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Opening, i);
+            ArrayFold(d, o.id); // M7.9b
             if (Fold("Materials"))
             {
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Opening, i), q => PlanPaint.ResetOverrides(q, PartKind.Opening, i));

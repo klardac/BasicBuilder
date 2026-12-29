@@ -367,6 +367,18 @@ namespace BasicBuilder.EditorTools
         {
             var p = d.Plan;
             if (!PlanArrays.Copies(p, id) || !Fold("Array", false)) return;
+            if (p.openings.Exists(o => o.id == id))
+            {
+                // M7.9b: an opening's arrays
+                foreach (var a in PlanArrays.Of(p, id).ToList())
+                    if (GUILayout.Button($"Select Array ({(a.type == ArrayType.FillWall ? "Fill Wall" : "Linear")})", EditorStyles.miniButton)) Select(d, a.id);
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    if (GUILayout.Button(new GUIContent("Make Linear Array", "Copies of it along its wall, a spacing apart: they change with it."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Linear);
+                    if (GUILayout.Button(new GUIContent("Fill Wall", "Copies of it spread along its side between margins, spread again when the wall changes."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.FillWall);
+                }
+                return;
+            }
             foreach (var a in PlanArrays.Of(p, id).ToList())
                 if (GUILayout.Button(a.type == ArrayType.Mirror ? "Select Mirror" : $"Select Array ({a.type}, {a.countX}{(a.type == ArrayType.Grid ? " x " + a.countY : "")})", EditorStyles.miniButton)) Select(d, a.id);
             using (new EditorGUILayout.HorizontalScope())
@@ -389,9 +401,14 @@ namespace BasicBuilder.EditorTools
         {
             var made = PartId.None;
             PlanMirror.Extent(d.Plan, source, out var lo, out var hi, out float step); // its plan extent: a mirror goes just past it
+            // M7.9b: an opening's: along its side, its width and a metre apart
+            int oi = d.Plan.openings.FindIndex(o => o.id == source);
+            if (oi >= 0 && type != ArrayType.Linear && type != ArrayType.FillWall) { BuilderToolRouter.Refuse("An opening's array is a row along its wall (Linear) or fills its side (Fill Wall)."); return PartId.None; }
+            if (oi >= 0) step = d.Plan.openings[oi].width + 1f;
             if (!PlanFields.Commit(d, "Make Array", q =>
                 {
                     made = BuildingPlanOps.AddArray(q, new[] { source }, 3, new Vector3(step, 0f, 0f));
+                    if (oi >= 0) { var ao = BuildingPlanOps.Array(q, made); ao.type = type; ao.spacing = step; ao.fitByCount = true; ao.startMargin = ao.endMargin = 0.5f; ao.step = Vector3.zero; }
                     var a = BuildingPlanOps.Array(q, made);
                     a.type = type;
                     if (type == ArrayType.Grid) { a.countY = 2; a.secondStep = new Vector3(0f, 0f, step); }
@@ -432,8 +449,9 @@ namespace BasicBuilder.EditorTools
                     f.Angle("Mirror Angle", angle, (q, v) => q.arrays[i].mirrorNormal = new Vector3(Mathf.Cos(v * Mathf.Deg2Rad), 0f, Mathf.Sin(v * Mathf.Deg2Rad)), -180f, 180f, "0: mirrored across X (the line runs along Z).");
                 }
                 else if (a.type == ArrayType.Path) PathFields(d, f, i, a); // M7.9a
+                else if (a.sources.Count == 1 && f.plan.openings.Exists(o => o.id == a.sources[0])) OpeningFields(f, i, a); // M7.9b
                 else f.Int(a.type == ArrayType.Grid ? "Count X" : "Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 1000, "How many, the source counted.");
-                if (a.type != ArrayType.Mirror && a.type != ArrayType.Path)
+                if (a.type != ArrayType.Mirror && a.type != ArrayType.Path && !(a.sources.Count == 1 && f.plan.openings.Exists(o => o.id == a.sources[0])))
                 {
                     f.Length("Step X", a.step.x, (q, v) => q.arrays[i].step.x = v, -100f, 100f);
                     f.Length("Step Z", a.step.z, (q, v) => q.arrays[i].step.z = v, -100f, 100f);
@@ -454,6 +472,24 @@ namespace BasicBuilder.EditorTools
                     if (GUILayout.Button(live ? "Select " + sp.kind : "(deleted)", EditorStyles.miniButton) && live) Select(d, s);
                 }
             Buttons(("Delete Array", true, () => { if (PlanFields.Commit(d, "Delete Array", q => BuildingPlanOps.RemoveArray(q, id))) SelectBuilding(d); }), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        // M7.9b: an opening's array: a row a spacing apart, or its side filled between margins
+        static void OpeningFields(PlanFields f, int i, PlanArray a)
+        {
+            if (a.type == ArrayType.FillWall)
+            {
+                f.Toggle("Fit By Count", a.fitByCount, (q, v) => q.arrays[i].fitByCount = v, "This many spread between the margins; else as many as fit the spacing apart.");
+                if (a.fitByCount) f.Int("Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 1000, "How many, the opening counted.");
+                else f.Length("Spacing", a.spacing, (q, v) => q.arrays[i].spacing = v, 0.01f, 100f, "From one's middle to the next.");
+                f.Length("Start Margin", a.startMargin, (q, v) => q.arrays[i].startMargin = v, 0f, 100f, "From the side's start to the first one's outer edge.");
+                f.Length("End Margin", a.endMargin, (q, v) => q.arrays[i].endMargin = v, 0f, 100f, "From the last one's outer edge to the side's end.");
+            }
+            else
+            {
+                f.Int("Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 1000, "How many, the opening counted.");
+                f.Length("Spacing", a.spacing, (q, v) => q.arrays[i].spacing = v, 0.01f, 100f, "Along its wall, from one's middle to the next.");
+            }
         }
 
         // M7.9a: a Path array's settings and its corners (moved in the Scene view; added, removed and the path turned round here)

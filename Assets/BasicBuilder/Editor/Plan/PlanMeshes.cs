@@ -664,7 +664,7 @@ namespace BasicBuilder.EditorTools
         // whether an array's copies are its sources moved: a Linear or Grid array stepped flat, of columns, stairs or free railings
         static bool Movable(BuildingPlan p, PlanArray a)
         {
-            if (a.type == ArrayType.Mirror || a.type == ArrayType.Path || Mathf.Abs(a.step.y) > 1e-6f || a.type == ArrayType.Grid && Mathf.Abs(a.secondStep.y) > 1e-6f) return false;
+            if (a.type == ArrayType.Mirror || a.type == ArrayType.Path || a.type == ArrayType.FillWall || Mathf.Abs(a.step.y) > 1e-6f || a.type == ArrayType.Grid && Mathf.Abs(a.secondStep.y) > 1e-6f) return false;
             foreach (var s in a.sources)
                 if (BuildingPlanOps.Column(p, s) == null && BuildingPlanOps.Stairs(p, s) == null && !(BuildingPlanOps.Railing(p, s) is PlanRailing r && r.stairs.IsNone)) return false;
             return a.sources.Count > 0;

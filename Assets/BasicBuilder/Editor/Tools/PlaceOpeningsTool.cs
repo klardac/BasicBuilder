@@ -161,7 +161,9 @@ namespace BasicBuilder.EditorTools
                 why = PlanOpeningPlace.Check(h, along, w, ht, bottom);
             }
             // M7.8: a row (or the side filled): ordinary openings, each checked
+            // M7.9b: Fill Wall: one opening and its Fill Wall array (they are previewed where it puts them)
             var alongs = Repeat == 0 ? new List<float> { along } : PlanOpeningPlace.Row(h, Repeat == 2, RepeatCount, along, RepeatSpacing, RepeatMargin, w);
+            bool fill = Repeat == 2;
             if (why == null) foreach (float s in alongs) if ((why = PlanOpeningPlace.Check(h, s, w, ht, bottom)) != null) break;
             if (why == null && Repeat != 0)
                 for (int a = 0; a < alongs.Count && why == null; a++)
@@ -174,7 +176,9 @@ namespace BasicBuilder.EditorTools
             if (why != null) { BuilderToolRouter.Refuse(why); return; }
             if (!BuilderToolRouter.Confirm(h.data, Capability.PlaceOpening, "Openings")) return;
             bool trim = Trim, addSill = AddSill, model = GenerateModel;
-            var made = PlanOpeningPlace.Place(h, kind, alongs, w, ht, bottom, o =>
+            if (fill && own != null) { BuilderToolRouter.Refuse("A wall is filled with generated openings or holes: your own model is placed one at a time."); return; }
+            int group = Undo.GetCurrentGroup();
+            var made = PlanOpeningPlace.Place(h, kind, fill ? new List<float> { alongs[0] } : alongs, w, ht, bottom, o =>
             {
                 if (style != null) return PlanOpeningPlace.From(style, o);
                 if (preset != null) return PlanOpeningPlace.From(preset, o);
@@ -187,6 +191,17 @@ namespace BasicBuilder.EditorTools
                 return o;
             });
             if (made.Count == 0) { BuilderToolRouter.Refuse("That would break the building's plan, so nothing was placed."); return; }
+            if (fill)
+            {
+                var id0 = made[0];
+                int count = RepeatCount; float margin = RepeatMargin;
+                PlanFields.Commit(h.data, "Fill Wall", q =>
+                {
+                    var arr = BuildingPlanOps.Array(q, BuildingPlanOps.AddArray(q, new[] { id0 }, count, Vector3.zero));
+                    arr.type = ArrayType.FillWall; arr.fitByCount = true; arr.startMargin = arr.endMargin = margin; arr.step = Vector3.zero;
+                });
+                Undo.CollapseUndoOperations(group + 1);
+            }
             foreach (var id in made)
             {
                 var placed = h.data.Plan.openings.Find(x => x.id == id);

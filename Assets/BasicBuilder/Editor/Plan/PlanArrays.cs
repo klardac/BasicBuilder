@@ -96,6 +96,7 @@ namespace BasicBuilder.EditorTools
             // a copied wall's opening is a copy of the source wall's opening at the same place in its list
             if (kind == PartKind.Opening)
             {
+                if (d.TryFind(c.source, out var own) && own.kind == PartKind.Opening) return own.index; // M7.9b: an opening's own array
                 var o = r.openings[index];
                 var wall = r.walls.Find(w => w.id == o.wall);
                 if (wall == null || !CopyOf(d, wall.id, out var wc)) return -1;
@@ -138,7 +139,15 @@ namespace BasicBuilder.EditorTools
                 }
                 int w1 = p.walls.Count, o1 = p.openings.Count, s1 = p.stairs.Count, r1 = p.railings.Count, c1 = p.columns.Count;
                 var m1 = made != null ? new Made { key = key } : null;
-                foreach (var (x, y, move, up, mirror) in Slots(a))
+                // M7.9b: a Fill Wall array's places on its opening's side; the source at the first (it is one of them)
+                List<float> fill = null;
+                if (a.type == ArrayType.FillWall && a.sources.Count == 1 && openings.FindIndex(o => o.id == a.sources[0]) is int fi && fi >= 0)
+                {
+                    fill = FillPlaces(walls.TryGetValue(openings[fi].wall, out var fw) ? fw : null, openings[fi], a);
+                    int at = p.openings.FindIndex(o => o.id == a.sources[0]);
+                    if (fill.Count > 0 && at >= 0) { var so = p.openings[at]; so.along = fill[0]; p.openings[at] = so; }
+                }
+                foreach (var (x, y, move, up, mirror) in fill != null ? FillSlots(a, fill.Count) : Slots(a))
                 {
                     PartId D(PartId id) => id.IsNone ? id : PartId.Derive(a.id, id, x, y);
                     void Note(PartId id, PartId source)
@@ -228,6 +237,16 @@ namespace BasicBuilder.EditorTools
                                 Note(oc.id, o.id);
                             }
                         }
+                        else if (openings.FindIndex(o => o.id == s) is int oi && oi >= 0)
+                        {
+                            // M7.9b: an opening's copies stay on its side: spacing apart (Linear), or at the Fill Wall's places
+                            var o = openings[oi];
+                            var oc = o;
+                            oc.id = D(o.id);
+                            oc.along = fill != null ? (x < fill.Count ? fill[x] : o.along) : o.along + x * a.spacing;
+                            p.openings.Add(oc);
+                            Note(oc.id, s);
+                        }
                         else
                         {
                             var rl = railings.Find(r => r.id == s);
@@ -262,6 +281,12 @@ namespace BasicBuilder.EditorTools
                 if (columns.TryGetValue(s, out var c)) sb.Append(JsonUtility.ToJson(c));
                 else if (stairs.TryGetValue(s, out var st)) { sb.Append(JsonUtility.ToJson(st)); foreach (var r in railings) if (r.stairs == s) sb.Append(JsonUtility.ToJson(r)); }
                 else if (walls.TryGetValue(s, out var w)) { sb.Append(JsonUtility.ToJson(w)); foreach (var o in openings) if (o.wall == s) sb.Append(JsonUtility.ToJson(o)); }
+                else if (openings.FindIndex(o => o.id == s) is int oi && oi >= 0)
+                {
+                    // M7.9b: an opening's copies are where its side lets them be: its wall too
+                    sb.Append(JsonUtility.ToJson(openings[oi]));
+                    if (walls.TryGetValue(openings[oi].wall, out var ow)) sb.Append(JsonUtility.ToJson(ow));
+                }
                 else foreach (var r in railings) if (r.id == s) sb.Append(JsonUtility.ToJson(r));
                 sb.Append('|');
             }
@@ -314,6 +339,55 @@ namespace BasicBuilder.EditorTools
                     var flat = new Vector2(off.x, off.z);
                     yield return (x, y, q => q + flat, off.y, false);
                 }
+        }
+
+        // a Fill Wall array's copies: 1 .. count - 1 (none moved: its openings go along their side)
+        static IEnumerable<(int x, int y, System.Func<Vector2, Vector2> move, float up, bool mirror)> FillSlots(PlanArray a, int count)
+        {
+            var skip = new HashSet<int>();
+            foreach (var e in a.excluded) if (e.y == 0) skip.Add(e.x);
+            for (int k = 1; k < count; k++) if (!skip.Contains(k)) yield return (k, 0, q => q, 0f, false);
+        }
+
+        /// <summary>
+        /// M7.9b: where a Fill Wall array's openings go along their side (their middles; the source's first): between the margins,
+        /// each from an opening's outer edge (its trim included); countX of them evenly, or as many as fit spacing apart, the row
+        /// in the middle. None when the side is not there.
+        /// </summary>
+        internal static List<float> FillPlaces(PlanWall w, PlanOpening o, PlanArray a)
+        {
+            var r = new List<float>();
+            int e = w == null ? -1 : BuildingPlanOps.EdgeStart(w, o.edge);
+            if (e < 0) return r;
+            float length = BuildingPlanOps.EdgeLength(w, e);
+            float outer = o.width + (o.trim ? 2f * o.trimWidth : 0f);
+            float c0 = a.startMargin + outer * 0.5f, c1 = length - a.endMargin - outer * 0.5f;
+            if (c1 < c0) { r.Add((c0 + c1) * 0.5f); return r; }
+            int n = a.fitByCount ? Mathf.Max(1, a.countX) : Mathf.Min(10000, Mathf.FloorToInt((c1 - c0) / Mathf.Max(0.01f, a.spacing) + 1e-4f) + 1);
+            if (n == 1) { r.Add((c0 + c1) * 0.5f); return r; }
+            float step = a.fitByCount ? (c1 - c0) / (n - 1) : a.spacing;
+            float start = a.fitByCount ? c0 : c0 + ((c1 - c0) - (n - 1) * step) * 0.5f;
+            for (int k = 0; k < n; k++) r.Add(start + k * step);
+            return r;
+        }
+
+        /// <summary>
+        /// M7.9b: whether every copy an opening's array makes fits its side, clear of the other openings (null), else why not.
+        /// An edit that would leave one that does not is refused: the plan stays as it was.
+        /// </summary>
+        public static string OpeningsFit(BuildingPlan p)
+        {
+            if (p.arrays == null || !p.arrays.Exists(a => a.sources.Count == 1 && p.openings.Exists(o => o.id == a.sources[0]))) return null;
+            var r = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(p));
+            var copies = new Dictionary<PartId, ArrayCopy>();
+            Expand(r, copies);
+            for (int i = 0; i < r.openings.Count; i++)
+            {
+                if (i < p.openings.Count && !(p.arrays.Exists(a => a.sources.Contains(r.openings[i].id) && a.type == ArrayType.FillWall))) continue;
+                if (i >= p.openings.Count && !(copies.TryGetValue(r.openings[i].id, out var c) && p.openings.Exists(o => o.id == c.source))) continue;
+                if (PlanOpeningRules.Clash(r, r.openings[i], i) is string why) return $"An array's opening does not fit: {why}";
+            }
+            return null;
         }
 
         /// <summary>A path's length (corners on top of each other count for nothing; a closed one back to its start).</summary>
@@ -466,7 +540,8 @@ namespace BasicBuilder.EditorTools
         /// <summary>The parts an array can copy (M7.2a).</summary>
         public static bool Copies(BuildingPlan p, PartId id) =>
             BuildingPlanOps.Column(p, id) != null || BuildingPlanOps.Stairs(p, id) != null || BuildingPlanOps.Wall(p, id) != null
-            || BuildingPlanOps.Railing(p, id) is PlanRailing r && r.stairs.IsNone;
+            || BuildingPlanOps.Railing(p, id) is PlanRailing r && r.stairs.IsNone
+            || p.openings.Exists(o => o.id == id && o.fill != OpeningFill.Prefab); // M7.9b: in a row, or filling its side
 
         /// <summary>The arrays a part is a source of.</summary>
         public static IEnumerable<PlanArray> Of(BuildingPlan p, PartId source)

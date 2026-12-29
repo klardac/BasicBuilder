@@ -27,6 +27,8 @@ namespace BasicBuilder.EditorTools
             bool ok;
             using (PlanTiming.Time("edit: change")) ok = change(data.Plan);
             using (PlanTiming.Time("edit: validate")) ok = ok && BuildingPlanOps.Validate(data.Plan);
+            // M7.9b: an opening's array fits its side, or the edit is refused with why
+            if (ok && PlanArrays.OpeningsFit(data.Plan) is string unfit) { ok = false; BuilderToolRouter.Refuse(unfit); }
             if (!ok) JsonUtility.FromJsonOverwrite(before, data.Plan);
             data.Changed();
             if (ok)
