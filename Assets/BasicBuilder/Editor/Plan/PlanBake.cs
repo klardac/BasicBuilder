@@ -74,6 +74,8 @@ namespace BasicBuilder.EditorTools
             PlanMeshes.Build(d);
             var source = d.GetComponent<MeshFilter>().sharedMesh;
             if (source == null) return null;
+            // M8.1: backed up first (listed in the History); no bake without its backup
+            if (!HistoryOps.Record("Bake", new[] { d.gameObject }, true)) { BuilderToolRouter.Refuse($"{d.name} could not be backed up, so it was not baked."); return null; }
             Undo.IncrementCurrentGroup();
             const string label = "Bake Building";
 

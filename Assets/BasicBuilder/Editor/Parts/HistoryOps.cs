@@ -42,13 +42,22 @@ namespace BasicBuilder.EditorTools
         /// <summary>The building an object is in (else the object itself).</summary>
         static GameObject Whole(GameObject go)
         {
+            var d = go.GetComponentInParent<BuildingData>(true); // M8.1
+            if (d != null) return d.gameObject;
             var b = go.GetComponentInParent<Building>(true);
             return b != null ? b.gameObject : go;
         }
 
-        /// <summary>Lists an operation about to happen on these objects, with a backup of each of their buildings if asked.</summary>
-        public static void Record(string name, IEnumerable<GameObject> objects, bool backup)
+        /// <summary>M8.1: a test's way to make a backup fail (a full disk, a locked folder): the operation after it must not start.</summary>
+        internal static System.Func<GameObject, bool> FailForTests;
+
+        /// <summary>
+        /// Lists an operation about to happen on these objects, with a backup of each of their buildings if asked. False: a
+        /// backup could not be made (it is not listed); an operation that would lose the building must not go ahead (M8.1).
+        /// </summary>
+        public static bool Record(string name, IEnumerable<GameObject> objects, bool backup)
         {
+            bool all = true;
             var roots = objects.Where(o => o != null).Select(Whole).Distinct().ToList();
             if (backup) OwnKeys(roots);
             // many backups (a bake of a town): written in one go, and the old ones thrown away once per building after
@@ -64,7 +73,13 @@ namespace BasicBuilder.EditorTools
                 {
                     if (!histories.TryGetValue(root.scene, out var h)) histories[root.scene] = h = Of(root.scene, true);
                     if (h == null) continue;
-                    string saved = backup ? Backup(root, name, false, used, folders) : "";
+                    string saved = "";
+                    if (backup)
+                    {
+                        try { saved = Backup(root, name, false, used, folders); }
+                        catch (System.Exception ex) { Debug.LogError($"Basic Builder: {root.name} could not be backed up ({ex.Message})."); saved = null; }
+                        if (string.IsNullOrEmpty(saved)) { all = false; continue; }
+                    }
                     using (new BuilderSystem.Timed("backup: history entry"))
                     {
                         h.entries.Add(new BuilderHistory.Entry
@@ -91,6 +106,7 @@ namespace BasicBuilder.EditorTools
                     finally { using (new BuilderSystem.Timed("backup: prune editing stopped")) AssetDatabase.StopAssetEditing(); }
                 }
             }
+            return all;
         }
 
         /// <summary>Saves a copy of the building as a prefab; keeps the newest backups of it (checkpoints are never thrown away).</summary>
@@ -107,6 +123,15 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static void OwnKeys(List<GameObject> roots)
         {
+            // M8.1: 3.0 buildings by their building id; of two with one, the one whose folder is there keeps it
+            foreach (var r in roots)
+                if (r.TryGetComponent<BuildingData>(out var d) && d.Plan != null)
+                {
+                    var same = Object.FindObjectsByType<BuildingData>(FindObjectsInactive.Include, FindObjectsSortMode.None).Where(x => x != d && x.Id == d.Id).ToList();
+                    if (same.Count == 0) continue;
+                    if (Directory.Exists(FolderOf(r)) && !same.Any(x => Directory.Exists(FolderOf(x.gameObject)))) foreach (var x in same) BuildingIds.Claim(x);
+                    else BuildingIds.Claim(d);
+                }
             var shared = Object.FindObjectsByType<Building>(FindObjectsInactive.Include, FindObjectsSortMode.None)
                 .Where(x => !string.IsNullOrEmpty(x.backupKey)).GroupBy(x => x.backupKey).Where(g => g.Count() > 1)
                 .ToDictionary(g => g.Key, g => g.ToList());
@@ -140,6 +165,8 @@ namespace BasicBuilder.EditorTools
                 used.Add(path);
             }
             placing.Dispose();
+            if (FailForTests != null && FailForTests(root)) throw new IOException("failed for a test");
+            if (root.TryGetComponent<BuildingData>(out var data)) { SavePlan(root, data, path); if (folders != null) folders.Add(folder); else Prune(folder); return path; }
             // a plain building is saved as it is (the scene's object is left as it was); a prefab instance, or one holding
             // a history, through a plain copy without it
             if (!PrefabUtility.IsPartOfPrefabInstance(root) && root.GetComponentInChildren<BuilderHistory>(true) == null)
@@ -175,7 +202,57 @@ namespace BasicBuilder.EditorTools
                 : new List<string>();
 
         /// <summary>The backups of a building, oldest first.</summary>
-        public static List<string> BackupsOf(GameObject root) => Oldest(Backups(FolderOf(root)).Concat(Backups(LegacyFolderOf(root))));
+        public static List<string> BackupsOf(GameObject root)
+        {
+            if (root.TryGetComponent<BuildingData>(out var d))
+            {
+                // M8.1: every folder of its id (it may have been renamed since)
+                string scene = SceneFolder(root);
+                var dirs = Directory.Exists(scene) ? Directory.GetDirectories(scene, "* " + d.Id) : new string[0];
+                return Oldest(dirs.SelectMany(x => Backups(x.Replace('\\', '/'))));
+            }
+            return Oldest(Backups(FolderOf(root)).Concat(Backups(LegacyFolderOf(root))));
+        }
+
+        /// <summary>
+        /// M8.1: a 3.0 building saved as a prefab: its plan (materials, prefabs and anchored objects with it), not the meshes
+        /// made from it. A material that is not an asset is saved, as a copy, beside the backup (the scene's stays as it was).
+        /// </summary>
+        static void SavePlan(GameObject root, BuildingData d, string path)
+        {
+            var copies = new Dictionary<Material, Material>();
+            string mats = Path.GetDirectoryName(path).Replace('\\', '/') + "/Materials";
+            Material Keep(Material m)
+            {
+                if (m == null || EditorUtility.IsPersistent(m)) return m;
+                if (!copies.TryGetValue(m, out var c))
+                {
+                    Directory.CreateDirectory(mats);
+                    c = new Material(m) { name = m.name };
+                    AssetDatabase.CreateAsset(c, AssetDatabase.GenerateUniqueAssetPath($"{mats}/{Safe(string.IsNullOrEmpty(m.name) ? "Material" : m.name)}.mat"));
+                    copies[m] = c;
+                }
+                return c;
+            }
+            // the plan's materials swapped for the saved ones while it is written, then put back (nothing is made again)
+            var was = new Dictionary<Material, Material>();
+            PlanPresets.Swap(d.Plan, m => { var k = Keep(m); if (k != m && k != null) was[k] = m; return k; });
+            try
+            {
+                if (!PrefabUtility.IsPartOfPrefabInstance(root) && root.GetComponentInChildren<BuilderHistory>(true) == null)
+                    using (new BuilderSystem.Timed("backup: prefab saved")) PrefabUtility.SaveAsPrefabAsset(root, path, out bool ok);
+                else
+                {
+                    var copy = Object.Instantiate(root);
+                    copy.name = root.name;
+                    foreach (var c in copy.GetComponentsInChildren<BuilderHistory>(true)) Object.DestroyImmediate(c);
+                    PrefabUtility.SaveAsPrefabAsset(copy, path);
+                    Object.DestroyImmediate(copy);
+                }
+            }
+            finally { if (was.Count > 0) PlanPresets.Swap(d.Plan, m => m != null && was.TryGetValue(m, out var o) ? o : m); }
+            if (!File.Exists(path)) throw new IOException("the backup was not written");
+        }
 
         /// <summary>The newest backup of a building (null if none).</summary>
         public static string Latest(GameObject root) => BackupsOf(root).LastOrDefault();
@@ -195,6 +272,11 @@ namespace BasicBuilder.EditorTools
         public static GameObject TargetOf(string backup, string name, UnityEngine.SceneManagement.Scene scene)
         {
             var asset = AssetDatabase.LoadAssetAtPath<GameObject>(backup);
+            if (asset != null && asset.TryGetComponent<BuildingData>(out var plan)) // M8.1: by its building id
+            {
+                var ids = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<BuildingData>(true)).Where(x => x.Id == plan.Id).ToList();
+                return (ids.FirstOrDefault(x => x.name == name) ?? ids.FirstOrDefault())?.gameObject;
+            }
             string key = asset != null && asset.TryGetComponent<Building>(out var kept) ? kept.backupKey : "";
             var all = scene.GetRootGameObjects().SelectMany(r => r.GetComponentsInChildren<Building>(true)).ToList();
             if (string.IsNullOrEmpty(key)) return all.FirstOrDefault(b => b.name == name)?.gameObject;
@@ -211,6 +293,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static string FolderOf(GameObject root)
         {
+            if (root.TryGetComponent<BuildingData>(out var d)) return $"{SceneFolder(root)}/{Safe(root.name)} {d.Id}"; // M8.1: its building id
             if (!root.TryGetComponent<Building>(out var b)) return LegacyFolderOf(root);
             if (string.IsNullOrEmpty(b.backupKey))
             {
@@ -255,6 +338,7 @@ namespace BasicBuilder.EditorTools
             Undo.SetCurrentGroupName("Restore Backup");
             Undo.CollapseUndoOperations(group);
             BuilderSystem.RefreshAll(true);
+            foreach (var d in go.GetComponentsInChildren<BuildingData>(true)) PlanMeshes.Build(d); // M8.1: a 3.0 building's meshes now
             return go;
         }
     }
@@ -274,7 +358,8 @@ namespace BasicBuilder.EditorTools
         void OnGUI()
         {
             var selected = Selection.activeGameObject;
-            var building = selected != null ? selected.GetComponentInParent<Building>(true) : null;
+            var plan = selected != null ? selected.GetComponentInParent<BuildingData>(true) : null; // M8.1
+            Component building = plan != null ? plan : selected != null ? selected.GetComponentInParent<Building>(true) : null;
             using (new EditorGUILayout.HorizontalScope(EditorStyles.toolbar))
             {
                 using (new EditorGUI.DisabledScope(building == null))

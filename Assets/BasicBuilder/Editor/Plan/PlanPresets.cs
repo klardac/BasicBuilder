@@ -115,6 +115,9 @@ namespace BasicBuilder.EditorTools
             return o;
         }
 
+        /// <summary>M8.1: every material the plan holds changed to what <paramref name="f"/> gives (in place).</summary>
+        internal static void Swap(BuildingPlan p, Func<Material, Material> f) => Walk(p, f);
+
         // a type that may hold materials: one, a list, or a part of the plan
         static bool Deep(Type t) => t == typeof(Material) || typeof(System.Collections.IList).IsAssignableFrom(t) ||
                                     !t.IsPrimitive && !t.IsEnum && t != typeof(string) && t.Namespace != null && t.Namespace.StartsWith("BasicBuilder") && !typeof(Object).IsAssignableFrom(t);
