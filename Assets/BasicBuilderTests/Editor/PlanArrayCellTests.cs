@@ -110,6 +110,32 @@ namespace BasicBuilder.Tests
             Assert.IsFalse(Solid(d, p));
         }
 
+        static Rect Uvs(Mesh m)
+        {
+            var uv = m.uv;
+            float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
+            for (int sub = 0; sub < m.subMeshCount; sub++)
+                foreach (int v in m.GetTriangles(sub)) { x0 = Mathf.Min(x0, uv[v].x); y0 = Mathf.Min(y0, uv[v].y); x1 = Mathf.Max(x1, uv[v].x); y1 = Mathf.Max(y1, uv[v].y); }
+            return Rect.MinMaxRect(x0, y0, x1, y1);
+        }
+
+        [Test]
+        public void ACellsCopies_TakeTheirSourcesUvOverride_AsTheBuildingsMeshDoes()
+        {
+            var d = PlanStairsTests.House(made, 340f, 12f, 6f, 1);
+            var col = Column(d, out _);
+            Grid(d, col, 20, 10);
+            var plain = Uvs(PlanMeshes.CellsOf(d)[0].cell.mesh);
+            Assert.IsTrue(PlanFields.Commit(d, "UV", q => q.uv = new PlanUv { on = true, scale = new Vector2(2f, 2f) }));
+            var cell = PlanMeshes.CellsOf(d)[0].cell.mesh;
+            var half = Uvs(cell);
+            Assert.AreEqual(plain.width / 2f, half.width, 1e-3f, "the building's override in the cell");
+            Assert.AreEqual(plain.height / 2f, half.height, 1e-3f);
+            Assert.AreEqual(plain.xMin / 2f, half.xMin, 1e-3f);
+            Assert.IsTrue(PlanFields.Commit(d, "UV", q => q.uv = default));
+            Assert.AreEqual(plain.width, Uvs(PlanMeshes.CellsOf(d)[0].cell.mesh).width, 1e-3f, "off again: as it was");
+        }
+
         [Test]
         public void ArraysGoBackToTheBuildingsMesh_OnlyWellUnderTheirSize()
         {

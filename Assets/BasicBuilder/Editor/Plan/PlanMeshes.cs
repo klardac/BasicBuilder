@@ -702,6 +702,7 @@ namespace BasicBuilder.EditorTools
                     var g = pieces[k] == null ? null : pieces[k].uncut ?? pieces[k].mb; // a copy is its source uncut: the cutters cut parts, not copies
                     map[k] = new int[g?.SubmeshCount ?? 0];
                     head.Append(pieces[k]?.sig ?? "-").Append('|');
+                    if (pieces[k]?.uv is PlanUv[] uv) foreach (var u in uv) { F(u.on ? 1 : 0); F(u.scale.x); F(u.scale.y); F(u.rotation); F(u.offset.x); F(u.offset.y); }
                     for (int s = 0; s < map[k].Length; s++)
                     {
                         var m = pieces[k].mats[s < pieces[k].mats.Length ? s : 0];
@@ -770,7 +771,7 @@ namespace BasicBuilder.EditorTools
             {
                 var g = pieces[k].uncut ?? pieces[k].mb;
                 int at = mb.VertexCount;
-                mb.Append(g, map[k]);
+                mb.Append(g, map[k], pieces[k].uv); // its source's UV override, as copies in the building's mesh have (M7.5)
                 mb.Move(at, Vector3.zero, Quaternion.identity, PlanArrays.Offset(a, x, y));
             }
             mb.EnsureSubmeshes(mats.Count);
@@ -1159,7 +1160,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>
         /// Each piece's slots' UV override (a wall face's, else its part's, else the building's), written in the mesh key
         /// (<paramref name="sb"/>) so only buildings mapped alike share a mesh; the pieces' own geometry stays as made (shared).
-        /// The cut faces of a part take its override. shortcut: copies in an array's cells take none, until cells are mapped.
+        /// The cut faces of a part take its override; the copies in an array's cells take their source's (Arrays).
         /// </summary>
         static void Mapped(BuildingPlan p, List<Piece> order, StringBuilder sb)
         {
