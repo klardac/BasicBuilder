@@ -152,15 +152,17 @@ namespace BasicBuilder.Tests
             {
                 HistoryOps.FailForTests = go => true;
                 UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
-                Assert.IsNull(PlanBake.Bake(d, folder), "no bake without its backup");
+                Assert.IsNull(PlanBake.Bake(d, folder, BakeMode.InPlace), "no bake in place without its backup");
                 Assert.IsTrue(d.gameObject.activeSelf, "the building as it was");
                 StringAssert.Contains("backed up", BuilderToolRouter.LastRefusal);
                 HistoryOps.FailForTests = null;
-                var baked = PlanBake.Bake(d, folder);
+                var scene = d.gameObject.scene;
+                string name = d.name;
+                Assert.AreEqual(0, HistoryOps.BackupsOf(d.gameObject).Count);
+                var baked = PlanBake.Bake(d, folder, BakeMode.InPlace);
                 Assert.IsNotNull(baked);
                 made.Add(baked);
-                Assert.AreEqual(1, HistoryOps.BackupsOf(d.gameObject).Count);
-                Assert.IsTrue(HistoryOps.Of(d.gameObject.scene, false).entries.Any(e => e.name == "Bake" && e.target == d.name));
+                Assert.IsTrue(HistoryOps.Of(scene, false).entries.Any(e => e.name == "Bake" && e.target == name));
             }
             finally { AssetDatabase.DeleteAsset(folder); }
         }

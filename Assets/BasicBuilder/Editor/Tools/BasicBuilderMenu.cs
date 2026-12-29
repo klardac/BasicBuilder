@@ -219,7 +219,9 @@ namespace BasicBuilder.EditorTools
         {
             // M7.6b: a 3.0 building bakes by its plan, the rest as 2.x parts
             var sel = Selection.gameObjects;
-            foreach (var go in sel) if (go.TryGetComponent(out BuildingData d)) PlanBake.Bake(d);
+            var plans = new System.Collections.Generic.List<BuildingData>();
+            foreach (var go in sel) if (go.TryGetComponent(out BuildingData d)) plans.Add(d);
+            if (plans.Count > 0) PlanBake.Bake(plans, BakeMode.Copy); // M8.2: as copies, the meshes they share one asset
             var old = System.Array.FindAll(sel, go => go != null && go.GetComponent<BuildingData>() == null);
             if (old.Length > 0) BakeOps.BakeWithConfirm(old);
         }

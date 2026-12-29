@@ -18,6 +18,9 @@ namespace BasicBuilder.EditorTools
     /// </list>
     /// The editor keeps no mesh anywhere else: with the Library deleted, a scene's buildings are made again from their plans.
     /// </summary>
+    /// <summary>M8.2: a bake next to the building (it stays as it is) or in its place (backed up first).</summary>
+    internal enum BakeMode { Copy, InPlace }
+
     internal sealed class PlanBake : IProcessSceneWithReport
     {
         public const string Folder = "Assets/BasicBuilderBaked";
@@ -47,6 +50,11 @@ namespace BasicBuilder.EditorTools
                 return c;
             }
             int n = 0;
+            // M8.3: whole, roofs hidden for editing too (the scene's copy keeps these meshes; the editor's are made again on its next edit)
+            bool hid = PlanMeshes.HideRoofs;
+            PlanMeshes.HideRoofs = false;
+            try
+            {
             foreach (var root in scene.GetRootGameObjects())
                 foreach (var d in root.GetComponentsInChildren<BuildingData>(true))
                 {
@@ -61,78 +69,150 @@ namespace BasicBuilder.EditorTools
                     if (doors != null) foreach (var lf in doors.GetComponentsInChildren<MeshFilter>(true)) lf.sharedMesh = Copy(lf.sharedMesh);
                     n++;
                 }
+            }
+            finally { PlanMeshes.HideRoofs = hid; }
             return n;
         }
 
         /// <summary>
-        /// Bakes <paramref name="d"/> (see the class) as one Undo step; the baked object, or null when the building cannot be read.
-        /// Its mesh asset goes to <paramref name="folder"/>.
+        /// Bakes <paramref name="d"/> (see <see cref="Bake(IList{BuildingData}, BakeMode, string)"/>); the baked object, or null
+        /// when the building cannot be read (or, in place, backed up).
         /// </summary>
-        internal static GameObject Bake(BuildingData d, string folder = Folder)
+        internal static GameObject Bake(BuildingData d, string folder = Folder, BakeMode mode = BakeMode.Copy)
         {
-            if (d == null || !d.Usable) return null;
-            PlanMeshes.Build(d);
-            var source = d.GetComponent<MeshFilter>().sharedMesh;
-            if (source == null) return null;
-            // M8.1: backed up first (listed in the History); no bake without its backup
-            if (!HistoryOps.Record("Bake", new[] { d.gameObject }, true)) { BuilderToolRouter.Refuse($"{d.name} could not be backed up, so it was not baked."); return null; }
+            var r = Bake(new[] { d }, mode, folder);
+            return r.Count > 0 ? r[0] : null;
+        }
+
+        /// <summary>
+        /// M8.2: buildings as plain objects, one Undo step: each its mesh saved as an asset (with lightmap UVs), its colliders,
+        /// its array cells and its Interactive doors (their leaves turning in a Player with no Basic Builder editor code), the
+        /// objects anchored to it; the buildings' meshes they share shared by the baked ones too (one asset). As Copy (the
+        /// default): next to the building, which stays as it is, the anchored objects copied. In Place: the buildings backed
+        /// up first (none baked when that fails), each then made its baked object, the anchored objects with it.
+        /// </summary>
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, string folder = Folder)
+        {
+            var list = new List<BuildingData>();
+            foreach (var d in buildings) if (d != null && d.Usable && !list.Contains(d)) list.Add(d);
+            var made = new List<GameObject>();
+            if (list.Count == 0) return made;
+            PlanMeshes.Whole(list, () => made = Baked(list, mode, folder)); // M8.3: roofs hidden for editing baked too
+            return made;
+        }
+
+        static List<GameObject> Baked(List<BuildingData> list, BakeMode mode, string folder)
+        {
+            var made = new List<GameObject>();
+            list.RemoveAll(d => d.GetComponent<MeshFilter>().sharedMesh == null);
+            if (list.Count == 0) return made;
+            // M8.1: in place, backed up first (listed in the History); no bake without its backup
+            if (mode == BakeMode.InPlace && !HistoryOps.Record("Bake", list.ConvertAll(d => d.gameObject).ToArray(), true))
+            {
+                BuilderToolRouter.Refuse(list.Count == 1 ? $"{list[0].name} could not be backed up, so it was not baked." : "The buildings could not be backed up, so none was baked.");
+                return made;
+            }
             Undo.IncrementCurrentGroup();
             const string label = "Bake Building";
-
-            // the mesh, with lightmap UVs, and the collider meshes in the same asset
             Directory.CreateDirectory(folder);
-            string path = AssetDatabase.GenerateUniqueAssetPath($"{folder}/{Safe(d.name)}.asset");
-            var mesh = Object.Instantiate(source);
-            mesh.name = d.name;
-            mesh.hideFlags = HideFlags.None;
-            if (mesh.uv2 == null || mesh.uv2.Length == 0) Unwrapping.GenerateSecondaryUVSet(mesh);
-            AssetDatabase.CreateAsset(mesh, path);
-
-            var go = new GameObject(d.name + " (baked)") { layer = d.gameObject.layer };
-            go.transform.SetParent(d.transform.parent, false);
-            go.transform.SetPositionAndRotation(d.transform.position, d.transform.rotation);
-            go.transform.localScale = d.transform.localScale;
-            go.transform.SetSiblingIndex(d.transform.GetSiblingIndex() + 1);
-            GameObjectUtility.SetStaticEditorFlags(go, GameObjectUtility.GetStaticEditorFlags(d.gameObject));
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var mr = go.AddComponent<MeshRenderer>();
-            mr.sharedMaterials = d.GetComponent<MeshRenderer>().sharedMaterials;
-
-            var holder = d.transform.Find(PlanColliders.HolderName);
-            if (holder != null)
+            // the meshes the editor made, saved once each: in the first asset that needs them
+            var saved = new Dictionary<Mesh, Mesh>();
+            var created = new HashSet<string>();
+            Mesh Save(Mesh m, string path, bool lightmap)
             {
-                var colliders = Object.Instantiate(holder.gameObject, go.transform);
-                colliders.name = PlanColliders.HolderName;
-                colliders.transform.localPosition = holder.localPosition;
-                colliders.transform.localRotation = holder.localRotation;
-                colliders.transform.localScale = holder.localScale;
-                Object.DestroyImmediate(colliders.GetComponent<BuildingColliders>());
-                var saved = new Dictionary<Mesh, Mesh> { [source] = mesh };
-                foreach (var mc in colliders.GetComponentsInChildren<MeshCollider>(true))
+                if (m == null || EditorUtility.IsPersistent(m)) return m;
+                if (saved.TryGetValue(m, out var s)) return s;
+                s = Object.Instantiate(m);
+                s.name = m.name.Replace("Basic Builder 3 • ", "");
+                s.hideFlags = HideFlags.None;
+                if (lightmap && (s.uv2 == null || s.uv2.Length == 0)) Unwrapping.GenerateSecondaryUVSet(s);
+                if (created.Add(path)) AssetDatabase.CreateAsset(s, path);
+                else AssetDatabase.AddObjectToAsset(s, path);
+                saved[m] = s;
+                return s;
+            }
+            try
+            {
+                foreach (var d in list)
                 {
-                    var m = mc.sharedMesh;
-                    if (m == null) continue;
-                    if (!saved.TryGetValue(m, out var s))
+                    string path = AssetDatabase.GenerateUniqueAssetPath($"{folder}/{Safe(d.name)}.asset");
+                    var source = d.GetComponent<MeshFilter>().sharedMesh;
+                    var go = new GameObject(mode == BakeMode.InPlace ? d.name : d.name + " (baked)") { layer = d.gameObject.layer, tag = d.gameObject.tag };
+                    go.transform.SetParent(d.transform.parent, false);
+                    go.transform.SetPositionAndRotation(d.transform.position, d.transform.rotation);
+                    go.transform.localScale = d.transform.localScale;
+                    go.transform.SetSiblingIndex(d.transform.GetSiblingIndex() + 1);
+                    GameObjectUtility.SetStaticEditorFlags(go, GameObjectUtility.GetStaticEditorFlags(d.gameObject));
+                    if (d.gameObject.scene != go.scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, d.gameObject.scene);
+                    go.AddComponent<MeshFilter>().sharedMesh = Save(source, path, true);
+                    var mr = go.AddComponent<MeshRenderer>();
+                    var from = d.GetComponent<MeshRenderer>();
+                    mr.sharedMaterials = from.sharedMaterials;
+                    mr.shadowCastingMode = from.shadowCastingMode;
+                    mr.receiveShadows = from.receiveShadows;
+
+                    // what the building made under it: colliders, array cells, Interactive doors (their meshes saved)
+                    foreach (var name in new[] { PlanColliders.HolderName, PlanMeshes.ArraysHolder, PlanDoors.Holder })
                     {
-                        s = Object.Instantiate(m);
-                        s.name = m.name;
-                        s.hideFlags = HideFlags.None;
-                        AssetDatabase.AddObjectToAsset(s, path);
-                        saved[m] = s;
+                        var holder = d.transform.Find(name);
+                        if (holder == null) continue;
+                        var copy = Object.Instantiate(holder.gameObject, go.transform);
+                        copy.name = name;
+                        copy.transform.localPosition = holder.localPosition;
+                        copy.transform.localRotation = holder.localRotation;
+                        copy.transform.localScale = holder.localScale;
+                        foreach (var bc in copy.GetComponentsInChildren<BuildingColliders>(true)) Object.DestroyImmediate(bc);
+                        foreach (var mc in copy.GetComponentsInChildren<MeshCollider>(true)) mc.sharedMesh = Save(mc.sharedMesh, path, false);
+                        foreach (var mf in copy.GetComponentsInChildren<MeshFilter>(true)) mf.sharedMesh = Save(mf.sharedMesh, path, name != PlanDoors.Holder);
                     }
-                    mc.sharedMesh = s;
+                    Undo.RegisterCreatedObjectUndo(go, label); // whole: its children are made with it again on Redo
+
+                    // the objects anchored to it: moved (in place) or copied (as their prefabs where they are instances)
+                    var anchors = d.transform.Find("Anchors");
+                    if (anchors != null)
+                    {
+                        if (mode == BakeMode.InPlace) Undo.SetTransformParent(anchors, go.transform, true, label);
+                        else
+                        {
+                            var holder = new GameObject(anchors.name) { layer = anchors.gameObject.layer }.transform;
+                            holder.SetParent(go.transform, false);
+                            holder.localPosition = anchors.localPosition; holder.localRotation = anchors.localRotation; holder.localScale = anchors.localScale;
+                            foreach (Transform child in anchors) Duplicate(child, holder);
+                            Undo.RegisterCreatedObjectUndo(holder.gameObject, label);
+                        }
+                    }
+                    // nothing of the editor's in it: anchors' links to the building, editor-only objects
+                    foreach (var a in go.GetComponentsInChildren<BuildingAnchor>(true)) Undo.DestroyObjectImmediate(a);
+                    foreach (var t in go.GetComponentsInChildren<Transform>(true))
+                        if (t != null && t != go.transform && t.CompareTag("EditorOnly")) Undo.DestroyObjectImmediate(t.gameObject);
+                    if (mode == BakeMode.InPlace) Undo.DestroyObjectImmediate(d.gameObject);
+                    made.Add(go);
                 }
             }
-            AssetDatabase.SaveAssets();
-            Undo.RegisterCreatedObjectUndo(go, label); // whole: its children are made with it again on Redo
-
-            var anchors = d.transform.Find("Anchors");
-            if (anchors != null) Undo.SetTransformParent(anchors, go.transform, true, label);
-            Undo.RecordObject(d.gameObject, label);
-            d.gameObject.SetActive(false);
+            finally { AssetDatabase.SaveAssets(); }
             Undo.SetCurrentGroupName(label);
             Undo.IncrementCurrentGroup();
-            return go;
+            return made;
+        }
+
+        // an anchored object copied under the baked one: an instance of its prefab (its changes kept) where it is one, else a copy
+        static void Duplicate(Transform t, Transform under)
+        {
+            GameObject copy = null;
+            if (PrefabUtility.IsOutermostPrefabInstanceRoot(t.gameObject))
+            {
+                var asset = PrefabUtility.GetCorrespondingObjectFromSource(t.gameObject);
+                if (asset != null)
+                {
+                    copy = (GameObject)PrefabUtility.InstantiatePrefab(asset, under);
+                    PrefabUtility.SetPropertyModifications(copy, PrefabUtility.GetPropertyModifications(t.gameObject));
+                }
+            }
+            if (copy == null) copy = Object.Instantiate(t.gameObject, under);
+            copy.name = t.name;
+            copy.transform.localPosition = t.localPosition;
+            copy.transform.localRotation = t.localRotation;
+            copy.transform.localScale = t.localScale;
         }
 
         static string Safe(string name)
@@ -142,13 +222,21 @@ namespace BasicBuilder.EditorTools
         }
 
         [MenuItem(DirectEdit.Menu + "Bake selection")]
-        static void BakeSelection()
+        static void BakeSelection() => BakeSelected(BakeMode.Copy);
+
+        [MenuItem(DirectEdit.Menu + "Bake selection in place")]
+        static void BakeSelectionInPlace() => BakeSelected(BakeMode.InPlace);
+
+        static void BakeSelected(BakeMode mode)
         {
-            int n = 0;
-            foreach (var go in Selection.gameObjects)
-                if (go.TryGetComponent(out BuildingData d) && Bake(d) != null) n++;
-            Debug.Log($"Baked {n} building(s) into {Folder}.");
+            var list = new List<BuildingData>();
+            foreach (var go in Selection.gameObjects) if (go.TryGetComponent(out BuildingData d)) list.Add(d);
+            int n = Bake(list, mode).Count;
+            Debug.Log($"Baked {n} building(s) {(mode == BakeMode.InPlace ? "in place" : "as copies")} into {Folder}.");
         }
+
+        [MenuItem(DirectEdit.Menu + "Bake selection in place", true)]
+        static bool CanBakeInPlace() => CanBake();
 
         [MenuItem(DirectEdit.Menu + "Bake selection", true)]
         static bool CanBake()

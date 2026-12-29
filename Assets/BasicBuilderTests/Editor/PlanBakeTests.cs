@@ -66,7 +66,7 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void Bake_MakesAPlainObjectWithSavedMeshes_AndUndoRedoUndo_LosesNothing()
+        public void BakeInPlace_MakesThePlainObjectInItsPlace_AndUndoRedoUndo_LosesNothing()
         {
             var d = House();
             var picture = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -77,12 +77,15 @@ namespace BasicBuilder.Tests
             var bounds = d.GetComponent<MeshRenderer>().bounds;
             var mats = d.GetComponent<MeshRenderer>().sharedMaterials;
 
-            var baked = PlanBake.Bake(d, Folder);
+            int id = d.gameObject.GetInstanceID();
+            string name = d.name;
+            var baked = PlanBake.Bake(d, Folder, BakeMode.InPlace);
             Assert.IsNotNull(baked);
             made.Add(baked);
             void Baked()
             {
-                Assert.IsFalse(d.gameObject.activeSelf, "the building is switched off");
+                Assert.IsTrue(d == null, "the building made its baked object");
+                Assert.AreEqual(name, baked.name, "in its place, by its name");
                 var mesh = baked.GetComponent<MeshFilter>().sharedMesh;
                 Assert.IsTrue(AssetDatabase.Contains(mesh), "its mesh is an asset");
                 Assert.AreEqual(mesh.vertexCount, mesh.uv2.Length, "with lightmap UVs");
@@ -98,20 +101,96 @@ namespace BasicBuilder.Tests
             Baked();
 
             Undo.PerformUndo();
+            d = ((GameObject)EditorUtility.InstanceIDToObject(id)).GetComponent<BuildingData>();
+            made.Add(d.gameObject);
             Assert.IsTrue(d.gameObject.activeSelf, "Undo: the building is back");
             Assert.IsTrue(baked == null, "and the baked object gone");
             Assert.AreEqual(d.transform, picture.transform.parent.parent, "the picture back on it");
 
             Undo.PerformRedo();
-            baked = GameObject.Find(d.name + " (baked)");
+            baked = System.Array.Find(Object.FindObjectsByType<MeshFilter>(FindObjectsSortMode.None), m => m.name == name && m.GetComponent<BuildingData>() == null)?.gameObject;
             Assert.IsNotNull(baked, "Redo");
             made.Add(baked);
             Baked();
 
             Undo.PerformUndo();
+            d = ((GameObject)EditorUtility.InstanceIDToObject(id)).GetComponent<BuildingData>();
             Assert.IsTrue(d.gameObject.activeSelf);
             Assert.AreEqual(d.transform, picture.transform.parent.parent);
             Assert.IsTrue(d.Usable);
+            PlanMeshes.Build(d);
+            Assert.IsNotNull(d.GetComponent<MeshFilter>().sharedMesh, "made again");
+        }
+
+        [Test]
+        public void BakeAsCopy_KeepsTheBuilding_CopiesItsAnchoredObjects_TwoHousesShareOneMesh()
+        {
+            var d = House();
+            var e = House();
+            e.transform.position = new Vector3(30f, 0f, 0f);
+            Assume.That(e.GetComponent<MeshFilter>().sharedMesh, Is.SameAs(d.GetComponent<MeshFilter>().sharedMesh));
+            var picture = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            picture.name = "Picture";
+            made.Add(picture);
+            picture.transform.position = new Vector3(0.2f, 1.6f, -3.15f);
+            Anchors.Attach(picture, d, d.Plan.walls[0].corners[0].edge, false);
+            Undo.ClearAll();
+            var baked = PlanBake.Bake(new[] { d, e }, BakeMode.Copy, Folder);
+            Assert.AreEqual(2, baked.Count);
+            made.AddRange(baked);
+            Assert.IsTrue(d.gameObject.activeSelf && e.gameObject.activeSelf, "the buildings as they were");
+            Assert.AreEqual(d.name + " (baked)", baked[0].name);
+            Assert.AreEqual(d.transform, picture.transform.parent.parent, "the picture stays on the building");
+            var copy = baked[0].transform.Find("Anchors/Picture");
+            Assert.IsNotNull(copy, "a copy on the baked one");
+            Assert.IsNull(copy.GetComponent<BuildingAnchor>(), "no link to the building");
+            Assert.Less((copy.position - picture.transform.position).magnitude, 1e-4f);
+            var m0 = baked[0].GetComponent<MeshFilter>().sharedMesh;
+            Assert.IsTrue(AssetDatabase.Contains(m0));
+            Assert.AreSame(m0, baked[1].GetComponent<MeshFilter>().sharedMesh, "the mesh they share: one asset");
+            Assert.IsNull(baked[0].GetComponentInChildren<BuildingData>());
+            Undo.PerformUndo();
+            Assert.IsTrue(baked[0] == null && baked[1] == null, "one Undo step");
+            Assert.IsTrue(d.gameObject.activeSelf);
+            Undo.PerformRedo();
+            Assert.IsNotNull(GameObject.Find(d.name + " (baked)"), "Redo");
+            foreach (var g in Object.FindObjectsByType<Transform>(FindObjectsSortMode.None)) if (g.name.EndsWith(" (baked)")) made.Add(g.gameObject);
+        }
+
+        [Test]
+        public void ABakedBuilding_HasItsInteractiveDoors_AndItsArrayCells()
+        {
+            var d = House(false);
+            var h = new PlanHover { valid = true, data = d, wall = 0, edge = 0, along = 1.2f, up = 1f };
+            var door = PlanOpeningPlace.Place(h, OpeningKind.Door, 1.2f, 0.9f, 2.1f, 0f, o =>
+            {
+                o.fill = OpeningFill.Generated;
+                o.model = PlanOpeningModel.For(OpeningKind.Door);
+                o.model.doorMode = DoorMode.Interactive;
+                return o;
+            });
+            Assume.That(door.IsNone, Is.False);
+            Assert.IsTrue(PlanFields.Commit(d, "Columns", q =>
+            {
+                var col = BuildingPlanOps.AddColumn(q, q.levels[0].id, new Vector2(-8f, 0f), new PlanColumn());
+                BuildingPlanOps.AddArray(q, new[] { col }, 300, new Vector3(-0.5f, 0f, 0f));
+            }));
+            PlanMeshes.Build(d);
+            Assume.That(d.transform.Find(PlanDoors.Holder), Is.Not.Null);
+            var cells = d.transform.Find(PlanMeshes.ArraysHolder);
+            var baked = PlanBake.Bake(d, Folder);
+            made.Add(baked);
+            var leaves = baked.transform.Find(PlanDoors.Holder);
+            Assert.IsNotNull(leaves, "its Interactive doors");
+            var bd = leaves.GetComponentInChildren<BuilderDoor>(true);
+            Assert.IsNotNull(bd, "they turn in a Player");
+            foreach (var mf in leaves.GetComponentsInChildren<MeshFilter>(true)) Assert.IsTrue(AssetDatabase.Contains(mf.sharedMesh), "their meshes saved");
+            Assert.IsNotNull(cells, "300 columns: a big array, in cells");
+            var bc = baked.transform.Find(PlanMeshes.ArraysHolder);
+            Assert.IsNotNull(bc, "its array cells");
+            Assert.Greater(bc.GetComponentsInChildren<MeshFilter>(true).Length, 0);
+            foreach (var mf in bc.GetComponentsInChildren<MeshFilter>(true)) Assert.IsTrue(AssetDatabase.Contains(mf.sharedMesh));
+            foreach (var t in baked.GetComponentsInChildren<Transform>(true)) Assert.AreNotEqual("EditorOnly", t.tag);
         }
 
         [Test]

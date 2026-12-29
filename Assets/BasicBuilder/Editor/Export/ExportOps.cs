@@ -53,8 +53,27 @@ namespace BasicBuilder.EditorTools
 
         static string F(float v) => v.ToString("0.######", CultureInfo.InvariantCulture);
 
-        /// <summary>Writes the meshes under the roots (world space, metres) as an OBJ with its .mtl. Returns how many meshes.</summary>
+        /// <summary>
+        /// Writes the meshes under the roots (world space, metres) as an OBJ with its .mtl. Returns how many meshes. 3.0
+        /// buildings (M8.3) are made whole first (roofs hidden for editing too): their mesh, array cells, Interactive doors where
+        /// they are, the objects anchored to them; the scene is not changed. Editor-only objects are left out.
+        /// </summary>
         public static int WriteObj(string path, IEnumerable<GameObject> roots)
+        {
+            var list = roots.Where(r => r != null).ToList();
+            var plans = list.SelectMany(r => r.GetComponentsInChildren<BuildingData>()).Distinct().ToList();
+            int written = 0;
+            PlanMeshes.Whole(plans, () => written = Write(path, list));
+            return written;
+        }
+
+        static bool EditorOnly(Transform t)
+        {
+            for (; t != null; t = t.parent) if (t.CompareTag("EditorOnly")) return true;
+            return false;
+        }
+
+        static int Write(string path, List<GameObject> roots)
         {
             LightmapUvs.Finish();
             string dir = Path.GetDirectoryName(path), mtlName = Path.GetFileNameWithoutExtension(path) + ".mtl";
@@ -65,7 +84,7 @@ namespace BasicBuilder.EditorTools
             {
                 var mesh = mf.sharedMesh;
                 var r = mf.GetComponent<MeshRenderer>();
-                if (mesh == null || r == null || !r.enabled) continue;
+                if (mesh == null || r == null || !r.enabled || EditorOnly(mf.transform)) continue;
                 var t = mf.transform;
                 var v = mesh.vertices; var n = mesh.normals; var uv = mesh.uv;
                 obj.Append("o ").Append(mf.name.Replace(' ', '_')).Append('\n');

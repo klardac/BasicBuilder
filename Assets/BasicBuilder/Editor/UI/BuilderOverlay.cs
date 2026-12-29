@@ -416,8 +416,15 @@ namespace BasicBuilder.EditorTools
         protected override string What => "Bake tools";
         protected override void Run()
         {
-            // M7.7: a 3.0 building bakes by its plan (a copy, kept with the scene)
-            if (BuilderContext.ActiveBuilding is BuildingData d) { if (PlanBake.Bake(d) is GameObject baked) Selection.activeGameObject = baked; return; }
+            // M7.7 / M8.2: a 3.0 building bakes by its plan: as a copy next to it (it stays), or in its place (backed up first)
+            if (BuilderContext.ActiveBuilding is BuildingData d)
+            {
+                var menu = new GenericMenu();
+                menu.AddItem(new GUIContent("Bake As Copy"), false, () => { if (PlanBake.Bake(d, PlanBake.Folder, BakeMode.Copy) is GameObject baked) Selection.activeGameObject = baked; });
+                menu.AddItem(new GUIContent("Bake In Place (backed up first)"), false, () => { if (PlanBake.Bake(d, PlanBake.Folder, BakeMode.InPlace) is GameObject baked) Selection.activeGameObject = baked; });
+                menu.ShowAsContext();
+                return;
+            }
             BakeWindow.Open();
         }
     }

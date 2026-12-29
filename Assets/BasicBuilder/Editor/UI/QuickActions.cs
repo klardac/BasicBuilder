@@ -310,7 +310,7 @@ namespace BasicBuilder.EditorTools
                 case "Parts":
                     if (sel.Any(g => g.GetComponent<BuildingData>() != null)) // M7.6b: a 3.0 building
                     {
-                        list.Add(new QuickAction("Bake", "bake", "Keep the meshes, remove the plan (Ctrl+Z undoes it).", () => { foreach (var g in sel) if (g.TryGetComponent(out BuildingData d)) PlanBake.Bake(d); }));
+                        list.Add(new QuickAction("Bake", "bake", "Keep the meshes, remove the plan (Ctrl+Z undoes it).", () => { var plans = new List<BuildingData>(); foreach (var g in sel) if (g.TryGetComponent(out BuildingData d)) plans.Add(d); PlanBake.Bake(plans, BakeMode.Copy); }));
                         break;
                     }
                     if (sel.Any(g => g.GetComponentInChildren<MonoBehaviour>() is MonoBehaviour c && c.GetType().Namespace == "BasicBuilder"))

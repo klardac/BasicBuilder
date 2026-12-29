@@ -225,6 +225,26 @@ namespace BasicBuilder.EditorTools
         /// Roofs left out of the meshes (and so of picking), to edit what is under them. For this editor session only (kept over
         /// script reloads, off when the editor starts): not in the plan, and never left on for the next session or a test run.
         /// </summary>
+        /// <summary>
+        /// M8.2 / M8.3: the buildings made whole (their roofs in, hidden for editing or not) while <paramref name="act"/> runs,
+        /// then as they were shown. A bake or an export is of the whole building.
+        /// </summary>
+        internal static void Whole(IEnumerable<BuildingData> buildings, System.Action act)
+        {
+            bool hid = HideRoofs;
+            HideRoofs = false;
+            try
+            {
+                foreach (var d in buildings) if (d != null && d.Usable) Build(d);
+                act();
+            }
+            finally
+            {
+                HideRoofs = hid;
+                if (hid) foreach (var d in buildings) if (d != null && d.Usable) Build(d);
+            }
+        }
+
         public static bool HideRoofs
         {
             get => UnityEditor.SessionState.GetBool("BasicBuilder3.HideRoofs", false);
