@@ -344,6 +344,7 @@ namespace BasicBuilder.EditorTools
         static void Style(PlanWall w, WallStyle style, Material front)
         {
             if (style == null) { if (front != null) w.frontMaterial = front; return; }
+            w.style = style; // M7.9e
             w.alignment = style.alignment;
             w.autoHeight = style.autoHeight;
             w.height = style.height;

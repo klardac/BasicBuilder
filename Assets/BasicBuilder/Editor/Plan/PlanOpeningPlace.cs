@@ -263,6 +263,7 @@ namespace BasicBuilder.EditorTools
             o.sillThickness = s.sillThickness;
             o.smoothness = s.smoothness;
             o.nicheDepth = s.nicheDepth;
+            o.style = s; // M7.9e
             return Model(s, o);
         }
     }

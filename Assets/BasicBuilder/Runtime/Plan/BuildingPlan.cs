@@ -548,6 +548,8 @@ namespace BasicBuilder
         /// both parts keep it; the wall turned round, it stays on the same side. Under the zones.
         /// </summary>
         public List<PlanFace> faces = new List<PlanFace>();
+        /// <summary>The wall style it was drawn or last styled with (M7.9e): what of it still is that style's, a style applied changes.</summary>
+        public WallStyle style;
 
         public int EdgeCount => closed ? corners.Count : Mathf.Max(0, corners.Count - 1);
     }
@@ -593,6 +595,8 @@ namespace BasicBuilder
         public OpeningFill fill;
         /// <summary>The generated window or door (as 2.43's opening model), when <see cref="fill"/> is Generated.</summary>
         public PlanOpeningModel model;
+        /// <summary>The opening style it was placed or last styled with (M7.9e).</summary>
+        public OpeningStyle style;
         /// <summary>Your own window or door, when <see cref="fill"/> is Prefab: placed in the hole and anchored to it.</summary>
         public GameObject prefab;
     }
