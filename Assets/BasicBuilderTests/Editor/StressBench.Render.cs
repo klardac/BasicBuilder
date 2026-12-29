@@ -614,6 +614,9 @@ namespace BasicBuilder.Tests
             // M9.1: BB_STRESS_INSPECTOR=0 closes every Inspector before counting (the editing camera with and without one)
             if (Environment.GetEnvironmentVariable("BB_STRESS_INSPECTOR") == "0")
                 foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>().Where(w => w.GetType().Name == "InspectorWindow").ToList()) w.Close();
+            // M9.2: BB_STRESS_MANAGER=1 counts with the Building Manager open (docked by the Scene View)
+            if (Environment.GetEnvironmentVariable("BB_STRESS_MANAGER") == "1") BuildingManager.Open();
+            notes.AppendLine($"- Building Manager {(Environment.GetEnvironmentVariable("BB_STRESS_MANAGER") == "1" ? "open" : "closed")}.");
             notes.AppendLine($"- System {(plan3 ? "3.0 (BuildingData)" : "2.x")}{(Environment.GetEnvironmentVariable("BB_STRESS_VARIED") == "1" ? ", varied houses" : "")}; Inspector {(Environment.GetEnvironmentVariable("BB_STRESS_INSPECTOR") == "0" ? "closed" : "open")}.");
             var renderers = buildings.SelectMany(b => b.GetComponentsInChildren<Renderer>(true)).ToArray();
             var all = BoundsOf(buildings[0].gameObject);
@@ -794,7 +797,7 @@ namespace BasicBuilder.Tests
             // (it does not run while the GPU Resident Drawer is on); what that costs a frame
             string lastSetup = copies ? "A" : "project";
             if (copies) { var useA = UseSetup("A", waited); while (useA.MoveNext()) yield return null; }
-            foreach (var shot in shots.Where(s => !previewOnly && (s.name == "overview" || s.name == "street")).Where(s => cameras.Contains(s.name)))
+            foreach (var shot in shots.Where(s => !previewOnly && !plan3 && (s.name == "overview" || s.name == "street")).Where(s => cameras.Contains(s.name))) // 2.x only
             {
                 var row = new Row { setup = lastSetup, camera = shot.name, variant = "detail levels decided (simulated)" };
                 DetailSimulation.On = true;
@@ -825,7 +828,7 @@ namespace BasicBuilder.Tests
 
             // Performance Mode (set-up A: it waits while the GPU Resident Drawer is on): the insides of the buildings far from
             // the camera not drawn; counted once every change is made (the first switching on reported apart)
-            foreach (var shot in shots.Where(s => !previewOnly && s.name != "editing").Where(s => cameras.Contains(s.name)))
+            foreach (var shot in shots.Where(s => !previewOnly && !plan3 && s.name != "editing").Where(s => cameras.Contains(s.name))) // 2.x only
             {
                 bool was = BuilderSettings.instance.performanceMode;
                 BuilderSettings.instance.performanceMode = true;
