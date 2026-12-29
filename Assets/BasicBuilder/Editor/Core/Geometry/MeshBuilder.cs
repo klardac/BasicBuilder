@@ -24,6 +24,9 @@ namespace BasicBuilder.EditorTools
         readonly List<Vector3> normals = new List<Vector3>();
         readonly List<Vector2> uvs = new List<Vector2>();
         readonly List<List<int>> triangles = new List<List<int>>();
+        // M9.4d: a cleared builder's submesh lists, kept for its next ones (a drag clears and refills the same builders)
+        readonly Stack<List<int>> spare = new Stack<List<int>>();
+        readonly Dictionary<int, int> copied = new Dictionary<int, int>();
         /// <summary>Every quad and single triangle as added (for copying one builder into another).</summary>
         readonly List<(bool quad, int[] idx)> primitives = new List<(bool, int[])>();
 
@@ -75,7 +78,9 @@ namespace BasicBuilder.EditorTools
         /// <summary>Forgets everything added.</summary>
         public void Clear()
         {
-            positions.Clear(); normals.Clear(); uvs.Clear(); triangles.Clear(); primitives.Clear();
+            positions.Clear(); normals.Clear(); uvs.Clear(); primitives.Clear();
+            foreach (var t in triangles) { t.Clear(); spare.Push(t); }
+            triangles.Clear();
             QuadCount = TriangleCount = 0;
         }
 
@@ -92,7 +97,7 @@ namespace BasicBuilder.EditorTools
         List<int> Sub(int submesh)
         {
             if (submesh < 0) throw new ArgumentOutOfRangeException(nameof(submesh));
-            while (triangles.Count <= submesh) triangles.Add(new List<int>());
+            while (triangles.Count <= submesh) triangles.Add(spare.Count > 0 ? spare.Pop() : new List<int>());
             return triangles[submesh];
         }
 
@@ -219,7 +224,6 @@ namespace BasicBuilder.EditorTools
             positions.AddRange(other.positions);
             normals.AddRange(other.normals);
             uvs.AddRange(other.uvs);
-            var copied = new Dictionary<int, int>();
             for (int s = 0; s < other.triangles.Count; s++)
             {
                 var dst = Sub(slotOf[s]);

@@ -313,17 +313,23 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         public static void Preview(BuildingData d, BuildingPlan preview, PartKind kind = PartKind.None, int index = -1, PartId dragged = default)
         {
-            Anchors.Preview(d, preview);
+            using (PlanTiming.Mark("preview: anchors")) Anchors.Preview(d, preview);
             int roofPart = 0, rugPreview = 0;
             var l = Track(d);
             l.order.Clear();
+            // M9.4d: an opening moved or resized: its wall (its hole) and its own model are made again, nothing else (the wall's
+            // outline, its other openings, the floors and roofs following it stay as they are)
+            var openingWall = PartId.None;
+            if (kind == PartKind.Opening)
+                for (int k = 0; k < preview.openings.Count; k++)
+                    if (preview.openings[k].id == dragged || dragged.IsNone && k == index) { openingWall = preview.openings[k].wall; break; }
             for (int i = 0; i < preview.walls.Count; i++)
             {
                 var w = preview.walls[i];
-                bool remake = kind == PartKind.None || kind == PartKind.Wall && Reaches(preview, d.Plan, index, i);
+                bool remake = kind == PartKind.None || kind == PartKind.Wall && Reaches(preview, d.Plan, index, i) || !openingWall.IsNone && w.id == openingWall;
                 var piece = Dragged(l, w.id, remake, out bool fresh);
                 if (piece.mats == null) { PlanGeometry.Spec(preview, i, slots); piece.mats = slots.ToArray(); } // a drag moves parts, never changes their materials
-                if (fresh) { WallMesher.Build(piece.mb, PlanGeometry.Spec(preview, i)); WallsMeshed++; }
+                if (fresh) using (PlanTiming.Mark("preview: wall mesh")) using (PlanTiming.Time("preview: wall mesh")) { WallMesher.Build(piece.mb, PlanGeometry.Spec(preview, i)); WallsMeshed++; }
                 piece.kind = PartKind.Wall; piece.index = i;
                 l.order.Add(piece);
             }
@@ -336,7 +342,8 @@ namespace BasicBuilder.EditorTools
                 bool remake = kind == PartKind.None || kind == PartKind.Wall && wi >= 0 && Reaches(preview, d.Plan, index, wi) || kind == PartKind.Opening && (o.id == dragged || i == index);
                 var piece = Dragged(l, o.id, remake, out bool fresh);
                 if (piece.mats == null) piece.mats = PlanGeometry.OpeningModelMaterials(preview, o);
-                if (fresh && PlanGeometry.OpeningModel(preview, o, out var at, out var turn) is OpeningModelSpec spec) PlanGeometry.MeshOpeningModel(piece.mb, spec, at, turn);
+                if (fresh) using (PlanTiming.Mark("preview: opening model")) using (PlanTiming.Time("preview: opening model"))
+                    if (PlanGeometry.OpeningModel(preview, o, out var at, out var turn) is OpeningModelSpec spec) PlanGeometry.MeshOpeningModel(piece.mb, spec, at, turn);
                 piece.kind = PartKind.Opening; piece.index = i;
                 l.order.Add(piece);
             }
@@ -348,7 +355,7 @@ namespace BasicBuilder.EditorTools
                 bool remake = kind == PartKind.None || kind == PartKind.Floor && i == index || !moved.IsNone && PlanGeometry.Follows(preview, f, moved) || kind == PartKind.Stairs;
                 var piece = Dragged(l, f.id, remake, out bool fresh);
                 if (piece.mats == null) piece.mats = PlanGeometry.FloorMaterials(preview, f);
-                if (fresh) PlanGeometry.MeshFloor(piece.mb, PlanGeometry.Floor(preview, i));
+                if (fresh) using (PlanTiming.Mark("preview: floor mesh")) PlanGeometry.MeshFloor(piece.mb, PlanGeometry.Floor(preview, i));
                 piece.kind = PartKind.Floor; piece.index = i;
                 l.order.Add(piece);
                 if (f.rugs != null)
@@ -371,7 +378,7 @@ namespace BasicBuilder.EditorTools
                 var piece = Dragged(l, r.id, remake, out bool fresh);
                 if (piece.mats == null) piece.mats = PlanGeometry.RoofMaterials(preview, r);
                 RoofSpec spec = null; float bottom = 0f;
-                if (fresh) { spec = PlanGeometry.Roof(preview, i, out bottom); PlanGeometry.MeshRoof(piece.mb, spec, bottom); }
+                if (fresh) using (PlanTiming.Mark("preview: roof mesh")) { spec = PlanGeometry.Roof(preview, i, out bottom); PlanGeometry.MeshRoof(piece.mb, spec, bottom); }
                 piece.kind = PartKind.Roof; piece.index = i;
                 l.order.Add(piece);
                 RoofMesher.Surface surface = null;
@@ -380,7 +387,7 @@ namespace BasicBuilder.EditorTools
                     // a roof made again takes its parts with it; a part moved on its own is made again alone
                     var part = Dragged(l, rp.id, fresh || kind == PartKind.RoofPart && rp.id == dragged, out bool again);
                     if (part.mats == null) part.mats = PlanGeometry.RoofPartMaterials(preview, rp);
-                    if (again)
+                    if (again) using (PlanTiming.Mark("preview: roof part mesh"))
                     {
                         spec ??= PlanGeometry.Roof(preview, i, out bottom);
                         surface ??= new RoofMesher.Surface(spec);
@@ -432,18 +439,19 @@ namespace BasicBuilder.EditorTools
                         if (remake && spec == null) continue;
                         var piece = Dragged(l, m.id, remake, out bool fresh);
                         if (piece.mats == null) piece.mats = PlanGeometry.MouldingMaterials(preview, m);
-                        if (fresh) PlanGeometry.MeshMoulding(piece.mb, spec);
+                        if (fresh) using (PlanTiming.Mark("preview: moulding mesh")) PlanGeometry.MeshMoulding(piece.mb, spec);
                         piece.kind = PartKind.Moulding; piece.index = at;
                         l.order.Add(piece);
                     }
-            Mapped(preview, l.order, null);
+            using (PlanTiming.Time("preview: mapped")) Mapped(preview, l.order, null);
             // shortcut: the arrays' copies stay as last made while a part is dragged (made again on letting go), until drags need them live
             foreach (var copy in PlanArrays.Copies(d).Keys)
                 if (l.parts.TryGetValue(copy, out var piece)) l.order.Add(piece);
             if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
-            var mats = Combine(l.order, l.own, dragging: true);
+            List<Material> mats;
+            using (PlanTiming.Mark("preview: combine")) using (PlanTiming.Time("preview: combine")) mats = Combine(l.order, l.own, dragging: true);
             Release(l, keepOwn: true);
-            Show(d.GetComponent<MeshFilter>(), d.GetComponent<MeshRenderer>(), l.own, mats);
+            using (PlanTiming.Time("preview: show")) Show(d.GetComponent<MeshFilter>(), d.GetComponent<MeshRenderer>(), l.own, mats);
         }
 
         // the piece a part shows during a drag: made again (cleared, `fresh`) when the change reaches it, else the one last built
@@ -468,7 +476,7 @@ namespace BasicBuilder.EditorTools
             l.dragged.Clear();
             uvOf.Clear();
             l.revision = int.MinValue;
-            Build(d);
+            using (PlanTiming.Time("end preview: build")) Build(d);
             using (PlanTiming.Time("end preview: anchors")) Anchors.EndPreview(d);
         }
 

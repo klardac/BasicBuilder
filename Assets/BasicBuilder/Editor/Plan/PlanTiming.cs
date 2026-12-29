@@ -28,5 +28,14 @@ namespace BasicBuilder.EditorTools
         }
 
         public static Scope Time(string name) => On ? new Scope(name) : default;
+
+        /// <summary>M9.4d: a step as a Profiler marker ("BB " and its name; made once a name, no garbage after).</summary>
+        public static Unity.Profiling.ProfilerMarker.AutoScope Mark(string name)
+        {
+            if (!markers.TryGetValue(name, out var m)) markers[name] = m = new Unity.Profiling.ProfilerMarker("BB " + name);
+            return m.Auto();
+        }
+
+        static readonly Dictionary<string, Unity.Profiling.ProfilerMarker> markers = new Dictionary<string, Unity.Profiling.ProfilerMarker>();
     }
 }

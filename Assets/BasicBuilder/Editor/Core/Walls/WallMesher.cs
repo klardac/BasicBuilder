@@ -161,12 +161,52 @@ namespace BasicBuilder.EditorTools
 
         static List<Vector2> Cell() { var l = spare.Count > 0 ? spare.Pop() : new List<Vector2>(8); l.Clear(); return l; }
 
+        // M9.4d: the rest of what a wall's meshing needs, kept for the next one (main thread only, as above)
+        static readonly List<float> usBuf = new List<float>(), vsBuf = new List<float>(), uniqueA = new List<float>(), uniqueB = new List<float>(), sillStations = new List<float>();
+        static readonly List<Dictionary<(long, long, int), int>> faceMaps = new List<Dictionary<(long, long, int), int>>();
+        static int faceMapsUsed;
+        static readonly Dictionary<(long, int), int> topVertsBuf = new Dictionary<(long, int), int>(), botVertsBuf = new Dictionary<(long, int), int>();
+        static readonly List<int> capFront = new List<int>(), capBack = new List<int>(), jambOrder = new List<int>();
+        static readonly List<Node2> trimLine = new List<Node2>();
+        static readonly List<SweepFrame> sweepFrames = new List<SweepFrame>();
+        static readonly SweepProfile sweepProfile = new SweepProfile();
+        static readonly List<Vector2> holeLoop = new List<Vector2>(), nicheLoop = new List<Vector2>();
+        static Vector3[] bufA = new Vector3[16], bufB = new Vector3[16], bufC = new Vector3[16];
+        static Vector2[] bufSv = new Vector2[16];
+        static float[] bufL = new float[16];
+        static int[] bufFi = new int[16], bufBi = new int[16];
+        static bool[] bufHard = new bool[16];
+        static T[] Buf<T>(ref T[] a, int n) { if (a.Length < n) a = new T[Mathf.Max(n, a.Length * 2)]; return a; }
+
+        static Dictionary<(long, long, int), int> FaceMap()
+        {
+            if (faceMapsUsed == faceMaps.Count) faceMaps.Add(new Dictionary<(long, long, int), int>());
+            var m = faceMaps[faceMapsUsed++];
+            m.Clear();
+            return m;
+        }
+
+        static SweepProfile Profile()
+        {
+            var p = sweepProfile;
+            p.points.Clear(); p.edgeSubmesh.Clear(); p.edgeMidTrackU.Clear();
+            p.closed = true;
+            return p;
+        }
+
+        // M9.4d: its stages in the Profiler (time and GC.Alloc each)
+        static readonly Unity.Profiling.ProfilerMarker mPath = new Unity.Profiling.ProfilerMarker("BB Wall: path"), mHoles = new Unity.Profiling.ProfilerMarker("BB Wall: holes"),
+            mGrid = new Unity.Profiling.ProfilerMarker("BB Wall: grid"), mFaces = new Unity.Profiling.ProfilerMarker("BB Wall: faces"), mEdges = new Unity.Profiling.ProfilerMarker("BB Wall: top, bottom, caps"),
+            mJambs = new Unity.Profiling.ProfilerMarker("BB Wall: jambs"), mTrim = new Unity.Profiling.ProfilerMarker("BB Wall: trim and sill");
+
         public static Result Build(MeshBuilder mb, WallSpec spec)
         {
             var res = new Result();
+            faceMapsUsed = 0;
             mb.EnsureSubmeshes(SlotCount);
             if (spec.path.Count < 2) return res;
-            var path = new WallPath(spec.path, spec.closed, spec.startCap, spec.endCap);
+            WallPath path;
+            using (mPath.Auto()) path = new WallPath(spec.path, spec.closed, spec.startCap, spec.endCap);
             res.path = path;
             float L = path.Length;
             float t = Mathf.Max(0.01f, spec.thickness);
@@ -174,12 +214,18 @@ namespace BasicBuilder.EditorTools
             float xF = spec.offset + t * 0.5f, xB = spec.offset - t * 0.5f;
             if (L < 1e-4f) return res;
 
-            var holes = MakeHoles(spec, path, bottom, top, t, res);
+            List<Hole> holes;
+            using (mHoles.Auto()) holes = MakeHoles(spec, path, bottom, top, t, res);
 
             // grid lines
-            var us = new List<float>(path.stations);
+            var grid = mGrid.Auto();
+            var us = usBuf;
+            us.Clear();
+            us.AddRange(path.stations);
             foreach (var z in spec.zones) { us.Add(Mathf.Clamp(z.s0, 0f, L)); us.Add(Mathf.Clamp(z.s1, 0f, L)); }
-            var vs = new List<float> { bottom, top };
+            var vs = vsBuf;
+            vs.Clear();
+            vs.Add(bottom); vs.Add(top);
             foreach (var z in spec.zones) if (z.top > bottom + 0.01f && z.top < top - 0.01f) vs.Add(z.top);
             foreach (var h in holes)
             {
@@ -194,12 +240,14 @@ namespace BasicBuilder.EditorTools
                         if (b.y > h.v0 + 1e-4f && b.y < h.v1 - 1e-4f && (h.circle || b.y > h.spring + 1e-4f)) vs.Add(b.y);
                     }
             }
-            us = SortUnique(us);
-            vs = SortUnique(vs);
+            us = SortUnique(us, uniqueA);
+            vs = SortUnique(vs, uniqueB);
 
             var ctx = new Ctx { mb = mb, path = path, t = t, top = top, bottom = bottom, xF = xF, xB = xB, offset = spec.offset, zones = spec.zones };
+            grid.Dispose();
 
             // front and back faces
+            var faces = mFaces.Auto();
             for (int side = 1; side >= -1; side -= 2)
             {
                 var polys = cells;
@@ -242,10 +290,10 @@ namespace BasicBuilder.EditorTools
                 polys.Clear();
             }
 
-            TopAndBottom(ctx, us, holes);
-            if (!path.closed) Caps(ctx, vs);
-            foreach (var h in holes) Jambs(ctx, h, us, vs);
-            foreach (var h in holes) TrimAndSill(ctx, h, res);
+            faces.Dispose();
+            using (mEdges.Auto()) { TopAndBottom(ctx, us, holes); if (!path.closed) Caps(ctx, vs); }
+            using (mJambs.Auto()) foreach (var h in holes) Jambs(ctx, h, us, vs);
+            using (mTrim.Auto()) foreach (var h in holes) TrimAndSill(ctx, h, res);
             foreach (var h in holes) res.built.Add(h.spec);
             // the hub where three or more walls meet: its top and bottom (its sides are the walls' ends)
             foreach (var hub in spec.hubs)
@@ -380,10 +428,10 @@ namespace BasicBuilder.EditorTools
             return x;
         }
 
-        static List<float> SortUnique(List<float> l)
+        static List<float> SortUnique(List<float> l, List<float> r)
         {
             l.Sort();
-            var r = new List<float>();
+            r.Clear();
             foreach (float x in l) if (r.Count == 0 || x - r[r.Count - 1] > 1e-4f) r.Add(x);
             return r;
         }
@@ -461,7 +509,7 @@ namespace BasicBuilder.EditorTools
             readonly Ctx c;
             readonly int side;
             readonly float x;
-            readonly Dictionary<(long, long, int), int> verts = new Dictionary<(long, long, int), int>();
+            readonly Dictionary<(long, long, int), int> verts = FaceMap();
 
             public SideFace(Ctx c, int side, float x = float.NaN)
             {
@@ -593,8 +641,8 @@ namespace BasicBuilder.EditorTools
         {
             var path = c.path;
             float vTop = c.top, vBottomBack = 2f * c.top + c.t - c.bottom;
-            var topVerts = new Dictionary<(long, int), int>();
-            var botVerts = new Dictionary<(long, int), int>();
+            var topVerts = topVertsBuf; topVerts.Clear();
+            var botVerts = botVertsBuf; botVerts.Clear();
             int V(Dictionary<(long, int), int> map, float s, int side, float y, Vector3 n, float v)
             {
                 var key = ((long)Math.Round(s * 1e5), side);
@@ -638,8 +686,8 @@ namespace BasicBuilder.EditorTools
                     float u = end == 0 ? uF - (c.xF - x) : uF + (c.xF - x);
                     return c.mb.AddVertex(path.Position(s, x, y), n, new Vector2(u, y));
                 }
-                var front = new List<int>();
-                var back = new List<int>();
+                var front = capFront; front.Clear();
+                var back = capBack; back.Clear();
                 foreach (float v in vs) { front.Add(Vert(c.xF, v)); back.Add(Vert(c.xB, v)); }
                 for (int j = 0; j + 1 < vs.Count; j++)
                     EmitQuad(c, front[j], front[j + 1], back[j + 1], back[j], SlotEdge);
@@ -694,7 +742,8 @@ namespace BasicBuilder.EditorTools
         /// <summary>The trim's centre line around the hole (in station / height), outside the hole by half its width.</summary>
         static List<Node2> TrimLine(Hole h, float w, bool openBottom)
         {
-            var l = new List<Node2>();
+            var l = trimLine; // used at once by the caller, before the next
+            l.Clear();
             if (h.circle)
             {
                 for (int k = 0; k < h.seg; k++)
@@ -744,8 +793,8 @@ namespace BasicBuilder.EditorTools
             var path = c.path;
             int n = line.Count;
             // points on the face and their frames: right = outward in the face's plane, up = out of the wall
-            var pos = new Vector3[n];
-            var nrm = new Vector3[n];
+            var pos = Buf(ref bufA, n);
+            var nrm = Buf(ref bufB, n);
             for (int i = 0; i < n; i++)
             {
                 var p = line[i].p;
@@ -754,7 +803,8 @@ namespace BasicBuilder.EditorTools
             }
             Vector3 Dir(int i, int j) => (pos[j] - pos[i]).normalized;
             Vector3 centre = path.Position(h.cs, xFace, (h.v0 + h.v1) * 0.5f);
-            var frames = new List<SweepFrame>(n);
+            var frames = sweepFrames;
+            frames.Clear();
             for (int i = 0; i < n; i++)
             {
                 bool hasPrev = !open || i > 0, hasNext = !open || i < n - 1;
@@ -794,7 +844,7 @@ namespace BasicBuilder.EditorTools
                 for (int i = 0; i < frames.Count; i++) { var f = frames[i]; f.tangent = -f.tangent; frames[i] = f; }
             }
             // section: x across the frame (centred on the line), y out of the wall; front face is edge 1
-            var profile = new SweepProfile { closed = true };
+            var profile = Profile();
             float hw = w * 0.5f;
             profile.Add(Node2.Hard(hw, 0f), slot);
             profile.Add(Node2.Hard(hw, depth), slot);
@@ -811,11 +861,14 @@ namespace BasicBuilder.EditorTools
         {
             var path = c.path;
             float xFace = c.SideX(side);
-            var stations = new List<float> { s0 };
+            var stations = sillStations;
+            stations.Clear();
+            stations.Add(s0);
             foreach (float st in path.stations) if (st > s0 + 1e-4f && st < s1 - 1e-4f) stations.Add(st);
             stations.Add(s1);
             if (side < 0) stations.Reverse(); // the sweep runs along Cross(right, up): left to right seen from that face
-            var frames = new List<SweepFrame>(stations.Count);
+            var frames = sweepFrames;
+            frames.Clear();
             for (int i = 0; i < stations.Count; i++)
             {
                 float st = stations[i];
@@ -831,7 +884,7 @@ namespace BasicBuilder.EditorTools
                     hard = end,
                 });
             }
-            var profile = new SweepProfile { closed = true };
+            var profile = Profile();
             profile.Add(Node2.Hard(depth, -thickness), slot);
             profile.Add(Node2.Hard(depth, 0f), slot);
             profile.Add(Node2.Hard(0f, 0f), slot);
@@ -855,18 +908,19 @@ namespace BasicBuilder.EditorTools
 
             // hard corners of the loop split the reveal into strips (each one unfolded from the face)
             int n = loop.Count;
-            var hard = new bool[n];
+            var hard = Buf(ref bufHard, n);
             for (int i = 0; i < n; i++)
             {
                 if (!closedLoop && (i == 0 || i == n - 1)) { hard[i] = true; continue; }
                 Vector2 e0 = (loop[i] - loop[(i - 1 + n) % n]).normalized, e1 = (loop[(i + 1) % n] - loop[i]).normalized;
                 hard[i] = Vector2.Dot(e0, e1) < Mathf.Cos(25f * Mathf.Deg2Rad);
             }
-            var order = new List<int>();
+            var order = jambOrder;
+            order.Clear();
             int start = 0;
             if (closedLoop)
             {
-                start = Array.IndexOf(hard, true);
+                start = Array.IndexOf(hard, true, 0, n);
                 if (start < 0) start = 0;
                 for (int i = 0; i <= n; i++) order.Add((start + i) % n);
             }
@@ -894,9 +948,9 @@ namespace BasicBuilder.EditorTools
         {
             var path = c.path;
             int m = k1 - k0 + 1;
-            var F = new Vector3[m];
-            var B = new Vector3[m];
-            var sv = new Vector2[m];
+            var F = Buf(ref bufA, m);
+            var B = Buf(ref bufB, m);
+            var sv = Buf(ref bufSv, m);
             for (int i = 0; i < m; i++)
             {
                 sv[i] = loop[order[k0 + i]];
@@ -904,7 +958,7 @@ namespace BasicBuilder.EditorTools
                 B[i] = path.Position(sv[i].x, xB, sv[i].y);
             }
             // edge normals, pointing into the hole
-            var en = new Vector3[m - 1];
+            var en = Buf(ref bufC, m - 1);
             for (int i = 0; i < m - 1; i++)
             {
                 Vector3 e = F[i + 1] - F[i], g = B[i] - F[i];
@@ -917,7 +971,8 @@ namespace BasicBuilder.EditorTools
             }
             // UV: (length along the loop, depth), turned to continue the face's UVs across the first edge
             Vector2 FaceUv(int i) => new Vector2(path.TrackLength(sv[i].x, xA), c.SideV(sideA, sv[i].y));
-            var l = new float[m];
+            var l = Buf(ref bufL, m);
+            l[0] = 0f;
             for (int i = 1; i < m; i++) l[i] = l[i - 1] + (F[i] - F[i - 1]).magnitude;
             Vector3 e0 = F[1] - F[0], g0 = B[0] - F[0];
             float sgn = Vector3.Dot(Vector3.Cross(e0, g0), -en[0]) >= 0 ? 1f : -1f;
@@ -926,8 +981,8 @@ namespace BasicBuilder.EditorTools
             float cs = Mathf.Cos(phi), sn = Mathf.Sin(phi);
             Vector2 Uv(float along, float depth) => uv0 + new Vector2(cs * along - sn * depth * sgn, sn * along + cs * depth * sgn);
 
-            var fi = new int[m];
-            var bi = new int[m];
+            var fi = Buf(ref bufFi, m);
+            var bi = Buf(ref bufBi, m);
             for (int i = 0; i < m; i++)
             {
                 Vector3 nrm = i == 0 ? en[0] : i == m - 1 ? en[m - 2] : (en[i - 1] + en[i]).normalized;
@@ -941,7 +996,9 @@ namespace BasicBuilder.EditorTools
         static void NicheBack(Ctx c, List<Vector2> loop, float x, int side, int slot)
         {
             var face = new SideFace(c, side, x);
-            face.Fill(new List<Vector2>(loop), slot);
+            nicheLoop.Clear();
+            nicheLoop.AddRange(loop);
+            face.Fill(nicheLoop, slot);
         }
 
         /// <summary>
@@ -950,7 +1007,8 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static List<Vector2> HoleLoop(Hole h, List<float> us, List<float> vs, out bool closedLoop)
         {
-            var r = new List<Vector2>();
+            var r = holeLoop; // used by one hole's jambs at a time
+            r.Clear();
             closedLoop = !h.door;
             if (h.poly != null)
             {

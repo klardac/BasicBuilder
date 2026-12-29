@@ -78,10 +78,14 @@ namespace BasicBuilder.Tests
             LightmapUvs.CacheFolder = "Temp/BBUv2Bench";
             if (Directory.Exists(LightmapUvs.CacheFolder)) Directory.Delete(LightmapUvs.CacheFolder, true);
             PlanBake.UndoBudget = int.MaxValue; // the time alone (one Undo of 3000 is refused in use)
-            var sb = new StringBuilder("# M9.4b bake, lightmap UV modes, 3000 varied houses (As Copy)\n\nHouses: 8-14 x 7-11 m, 1-2 storeys, seed = index, all Contribute GI; Lightmap UVs (Project Settings) off so the editor makes none itself. With it on, a Contribute GI building already has its lightmap UVs from the editor and Auto bakes them as they are.\n\n| Mode | Bake (s) | Unwraps | Cache reads |\n|---|---:|---:|---:|\n");
+            var sb = new StringBuilder("# M9.4b bake, lightmap UV modes, 3000 varied houses (As Copy)\n\nHouses: 8-14 x 7-11 m, 1-2 storeys, seed = index, all Contribute GI; Lightmap UVs (Project Settings) off so the editor makes none itself. With it on, a Contribute GI building already has its lightmap UVs from the editor and Auto bakes them as they are.\n\n| Mode | Bake (s) | Unwraps | Cache reads | Editor meshes with UV2 before |\n|---|---:|---:|---:|---:|\n");
             try
             {
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+                // Lightmap UVs off the whole time: the editor's meshes have none (it would make them itself on a rebuild),
+                // so every unwrap counted is the bake's (Always ignores the setting; Auto then makes none)
+                bool lit = BuilderSettings.instance.lightmapUvs;
+                BuilderSettings.instance.lightmapUvs = false;
                 var houses = new List<BuildingData>();
                 for (int i = 0; i < 3000; i++)
                 {
@@ -89,20 +93,20 @@ namespace BasicBuilder.Tests
                     GameObjectUtility.SetStaticEditorFlags(d.gameObject, StaticEditorFlags.ContributeGI);
                     houses.Add(d);
                 }
-                // Lightmap UVs off the whole time: the editor's meshes have none (it would make them itself on a rebuild),
-                // so every unwrap counted is the bake's (Always ignores the setting; Auto then makes none)
-                bool lit = BuilderSettings.instance.lightmapUvs;
-                BuilderSettings.instance.lightmapUvs = false;
                 foreach (var d in houses) PlanMeshes.Build(d);
                 void Run(string name, BakeUv2 mode)
                 {
                     Undo.ClearAll();
                     int h = LightmapUvs.Hits, u = LightmapUvs.Unwraps;
+                    var meshes = new HashSet<Mesh>();
+                    foreach (var d in houses) meshes.Add(d.GetComponent<MeshFilter>().sharedMesh);
+                    int with = 0;
+                    foreach (var m in meshes) if (m != null && m.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.TexCoord1)) with++;
                     var w = Stopwatch.StartNew();
                     var baked = PlanBake.Bake(houses, BakeMode.Copy, mode, folder);
                     double s = w.Elapsed.TotalSeconds;
                     Assert.AreEqual(houses.Count, baked.Count);
-                    sb.Append($"| {name} | {s:0.0} | {LightmapUvs.Unwraps - u} | {LightmapUvs.Hits - h} |\n");
+                    sb.Append($"| {name} | {s:0.0} | {LightmapUvs.Unwraps - u} | {LightmapUvs.Hits - h} | {with} of {meshes.Count} |\n");
                     foreach (var g in baked) Object.DestroyImmediate(g);
                     AssetDatabase.DeleteAsset(folder);
                     File.WriteAllText(System.Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/m94b-uv2.md", sb.ToString());

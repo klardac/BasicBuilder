@@ -167,6 +167,7 @@ namespace BasicBuilder.EditorTools
             if (snap) want = new Vector2(Snap(want.x), Snap(want.y));
             if (!Planar(target.kind)) want.y = 0f;
             if (want == Delta) return false;
+            using var timed = PlanTiming.Time("drag: move (fits)");
             misfits.Clear();
             Stopped = false;
             if (TryApply(want, misfits)) { Delta = want; return true; }
@@ -326,6 +327,9 @@ namespace BasicBuilder.EditorTools
             }
             if (target.IsRoof) PlanMeshes.Preview(data, preview, PartKind.Roof, target.roof);
             else if (target.IsFloor) PlanMeshes.Preview(data, preview, PartKind.Floor, target.floor);
+            // M9.4d: an opening slid or sized: its wall and its model only (the wall's outline is the same)
+            else if (target.opening >= 0 && target.kind >= DragKind.Opening && target.kind <= DragKind.OpeningBottom)
+                PlanMeshes.Preview(data, preview, PartKind.Opening, target.opening, preview.openings[target.opening].id);
             else PlanMeshes.Preview(data, preview, PartKind.Wall, target.wall);
         }
 

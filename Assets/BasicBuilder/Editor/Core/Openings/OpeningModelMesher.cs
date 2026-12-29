@@ -205,7 +205,7 @@ namespace BasicBuilder.EditorTools
                     int j = (i + 1) % 4;
                     var n = Vector3.Cross(foot[j] - foot[i], head[i] - foot[i]).normalized;
                     if (n.z * f < 0f) n = -n;
-                    PlanarFill.Add(mb, new List<Vector3> { foot[i], foot[j], head[j], head[i] }, n, UvFrame.Planar(n), LeafSlot);
+                    PlanarFill.Add(mb, Quad(foot[i], foot[j], head[j], head[i]), n, UvFrame.Planar(n), LeafSlot);
                 }
             }
         }
@@ -289,13 +289,15 @@ namespace BasicBuilder.EditorTools
             }
             profile.Add(new Vector2(z0, y1));
             Vector3 At(float x, Vector2 p) => new Vector3(x, p.y, p.x);
-            PlanarFill.Add(mb, profile.ConvertAll(p => At(x1, p)), Vector3.right, UvFrame.Planar(Vector3.right), ShutterSlot);
-            PlanarFill.Add(mb, profile.ConvertAll(p => At(x0, p)), Vector3.left, UvFrame.Planar(Vector3.left), ShutterSlot);
+            side.Clear(); foreach (var p in profile) side.Add(At(x1, p));
+            PlanarFill.Add(mb, side, Vector3.right, UvFrame.Planar(Vector3.right), ShutterSlot);
+            side.Clear(); foreach (var p in profile) side.Add(At(x0, p));
+            PlanarFill.Add(mb, side, Vector3.left, UvFrame.Planar(Vector3.left), ShutterSlot);
             for (int i = 0; i < profile.Count; i++)
             {
                 Vector2 p = profile[i], q = profile[(i + 1) % profile.Count], d = q - p;
                 var normal = new Vector3(0f, -d.x, d.y).normalized; // outward: counter-clockwise in (z, y)
-                PlanarFill.Add(mb, new List<Vector3> { At(x0, p), At(x1, p), At(x1, q), At(x0, q) }, normal, UvFrame.Planar(normal), ShutterSlot);
+                PlanarFill.Add(mb, Quad(At(x0, p), At(x1, p), At(x1, q), At(x0, q)), normal, UvFrame.Planar(normal), ShutterSlot);
             }
         }
 
@@ -421,8 +423,9 @@ namespace BasicBuilder.EditorTools
             if (poly.Count < 3 || z1 - z0 < 1e-5f) return;
             var nodes = poly.ConvertAll(p => new Node2(p));
             nodes = Polyline.EnsureCounterClockwise(nodes);
-            var front = nodes.ConvertAll(n => new Vector3(n.p.x, n.p.y, z1));
-            var back = nodes.ConvertAll(n => new Vector3(n.p.x, n.p.y, z0));
+            var front = prismFront; front.Clear();
+            var back = prismBack; back.Clear();
+            foreach (var n in nodes) { front.Add(new Vector3(n.p.x, n.p.y, z1)); back.Add(new Vector3(n.p.x, n.p.y, z0)); }
             var near = hole is Rect h ? Corners(h, 0f, z0) : null;
             var far = hole is Rect k ? Corners(k, 0f, z1) : null;
             PlanarFill.Add(mb, front, Vector3.forward, UvFrame.Planar(Vector3.forward), slot, far != null ? new[] { far } : null);
@@ -431,7 +434,7 @@ namespace BasicBuilder.EditorTools
             {
                 int j = (i + 1) % 4;
                 var inward = Vector3.Cross(Vector3.forward, near[j] - near[i]).normalized;
-                PlanarFill.Add(mb, new List<Vector3> { near[i], near[j], far[j], far[i] }, inward, UvFrame.Planar(inward), slot);
+                PlanarFill.Add(mb, Quad(near[i], near[j], far[j], far[i]), inward, UvFrame.Planar(inward), slot);
             }
             for (int i = 0; i < nodes.Count; i++)
             {
@@ -448,7 +451,14 @@ namespace BasicBuilder.EditorTools
         static void Box(MeshBuilder mb, float x0, float x1, float y0, float y1, float z0, float z1, int slot)
         {
             if (x1 - x0 < 1e-4f || y1 - y0 < 1e-4f) return;
-            ExtrudeZ(mb, new List<Vector2> { new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x1, y1), new Vector2(x0, y1) }, z0, z1, slot);
+            var r = boxPoly; r.Clear();
+            r.Add(new Vector2(x0, y0)); r.Add(new Vector2(x1, y0)); r.Add(new Vector2(x1, y1)); r.Add(new Vector2(x0, y1));
+            ExtrudeZ(mb, r, z0, z1, slot);
         }
+
+        // M9.4d: lists lent for one fill at a time (main thread, as the meshers' other buffers)
+        static readonly List<Vector3> quad = new List<Vector3>(4), side = new List<Vector3>(), prismFront = new List<Vector3>(), prismBack = new List<Vector3>();
+        static readonly List<Vector2> boxPoly = new List<Vector2>(4);
+        static List<Vector3> Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d) { quad.Clear(); quad.Add(a); quad.Add(b); quad.Add(c); quad.Add(d); return quad; }
     }
 }

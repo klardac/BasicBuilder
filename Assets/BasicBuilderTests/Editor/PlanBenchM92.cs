@@ -34,19 +34,24 @@ namespace BasicBuilder.Tests
             public readonly string name; public readonly double target;
             public readonly List<double> ms = new List<double>();
             public int collections; public long bytes; public int clean;
+            // M9.4d: where its time goes (PlanTiming's steps, summed over its timed steps)
+            public readonly Dictionary<string, double> split = new Dictionary<string, double>();
             public Op(string name, double target) { this.name = name; this.target = target; }
             public void Time(Action a)
             {
                 int gc = GC.CollectionCount(0);
+                PlanTiming.Ms.Clear(); PlanTiming.On = true;
                 long before = Profiler.GetMonoUsedSizeLong();
                 var sw = Stopwatch.StartNew();
-                a();
-                sw.Stop();
+                try { a(); }
+                finally { sw.Stop(); PlanTiming.On = false; }
                 ms.Add(sw.Elapsed.TotalMilliseconds);
                 if (GC.CollectionCount(0) != gc) collections++;
                 else { bytes += Math.Max(0, Profiler.GetMonoUsedSizeLong() - before); clean++; }
+                foreach (var kv in PlanTiming.Ms) { split.TryGetValue(kv.Key, out var had); split[kv.Key] = had + kv.Value; }
             }
             public string Row() => $"| {name} | {ms.Count} | {Ms(P(ms, 0.5))} | {Ms(P(ms, 0.95))} | {Ms(P(ms, 0.99))} | {Ms(ms.Max())} | {(target > 0 ? (P(ms, 0.95) <= target ? "yes" : "**no**") + $" ({target} ms)" : "-")} | {collections} | {(clean > 0 ? bytes / clean / 1024.0 : 0):0.0} |";
+            public string Split() => split.Count == 0 ? null : $"- {name}: " + string.Join(", ", split.OrderByDescending(kv => kv.Value).Take(10).Select(kv => $"{kv.Key} {kv.Value / ms.Count:0.00} ms"));
         }
 
         [Test, Timeout(14400000)]
@@ -214,9 +219,11 @@ namespace BasicBuilder.Tests
             var sb = new StringBuilder("# M9.2 editing in a scene of 3000 houses\n\n");
             sb.Append($"Unity {Application.unityVersion}, {SystemInfo.processorType}, editor batch mode (EditMode test; no Scene View drawing, so each figure is the editing code alone). ");
             sb.Append($"{n} generated 3.0 houses, 11 x 9 m, 2 storeys, theme {(theme != null ? theme.name : "none")}, built in {built:0.0} s; one in the middle edited. Picking hit {hits} of 400 rays{(misses.Count > 0 ? ": " + string.Join("; ", misses) : "")}.\n\n");
-            sb.Append("Managed KB: the mean managed memory a step took, over the steps with no garbage collection (Profiler.GetMonoUsedSizeLong). GC: steps a collection ran in.\n\n");
-            sb.Append("| Operation | Steps | Median ms | P95 ms | P99 ms | Max ms | P95 within target | GC | Managed KB a step |\n|---|---:|---:|---:|---:|---:|---|---:|---:|\n");
+            sb.Append("Heap KB: the managed heap's growth a step, mean over the steps with no collection (Profiler.GetMonoUsedSizeLong; approximate: Unity's Mono gives no exact count per thread, GC.GetAllocatedBytesForCurrentThread reads 0). The exact allocation is in m94d-alloc.md (Unity's GC Allocated In Frame counter). GC: steps a collection ran in.\n\n");
+            sb.Append("| Operation | Steps | Median ms | P95 ms | P99 ms | Max ms | P95 within target | GC | Heap KB a step |\n|---|---:|---:|---:|---:|---:|---|---:|---:|\n");
             foreach (var op in ops) sb.Append(op.Row()).Append('\n');
+            sb.Append("\nWhere a step goes (PlanTiming's scopes, a step's mean; nested scopes are inside their parents, so they do not add up):\n\n");
+            foreach (var op in ops) if (op.Split() is string s) sb.Append(s).Append('\n');
             sb.Append("\nNot measured here: the Scene View's FPS with the Building Manager open (it needs the windowed editor).\n");
             File.WriteAllText(Out, sb.ToString());
             Debug.Log(sb.ToString());

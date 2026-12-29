@@ -20,11 +20,14 @@ namespace BasicBuilder.EditorTools
             a = (a - normal * Vector3.Dot(a, normal)).normalized;
             Vector3 b = Vector3.Cross(normal, a); // (a, b) is counter-clockwise seen from the front
 
-            var pts = new List<D2>();
-            var verts = new List<int>();
-            List<int> AddLoop(IReadOnlyList<Vector3> l)
+            // M9.4d: the outline's lists kept for the next call (a drag fills every cap, sill end and leaf on every move)
+            var pts = addPts ??= new List<D2>();
+            var verts = addVerts ??= new List<int>();
+            pts.Clear(); verts.Clear();
+            List<int> AddLoop(IReadOnlyList<Vector3> l, List<int> into)
             {
-                var idx = new List<int>(l.Count);
+                var idx = into ?? new List<int>(l.Count);
+                idx.Clear();
                 foreach (var p in l)
                 {
                     idx.Add(pts.Count);
@@ -33,13 +36,21 @@ namespace BasicBuilder.EditorTools
                 }
                 return idx;
             }
-            var outer = AddLoop(loop);
+            var outer = AddLoop(loop, addOuter ??= new List<int>());
             if (Poly2D.SignedArea(pts, outer) < 0) outer.Reverse();
             List<List<int>> holeIdx = null;
             if (holes != null)
             {
-                holeIdx = new List<List<int>>();
-                foreach (var h in holes) if (h != null && h.Count >= 3) holeIdx.Add(AddLoop(h));
+                holeIdx = addHoles ??= new List<List<int>>();
+                holeIdx.Clear();
+                int used = 0;
+                addHoleLists ??= new List<List<int>>();
+                foreach (var h in holes)
+                    if (h != null && h.Count >= 3)
+                    {
+                        if (used == addHoleLists.Count) addHoleLists.Add(new List<int>());
+                        holeIdx.Add(AddLoop(h, addHoleLists[used++]));
+                    }
             }
 
             List<int> tris;
@@ -47,7 +58,9 @@ namespace BasicBuilder.EditorTools
             if ((holeIdx == null || holeIdx.Count == 0) && Convex(pts, outer, true))
             {
                 // convex (caps of columns, posts, rails): strips of quads across it, not a fan from one corner
-                Ladder(pts, outer, out quads, out singles);
+                quads = ladderQuads ??= new List<int>();
+                singles = ladderSingles ??= new List<int>();
+                Ladder(pts, outer, quads, singles);
                 for (int i = 0; i < quads.Count; i += 4)
                     mb.AddQuad(verts[quads[i]], verts[quads[i + 1]], verts[quads[i + 2]], verts[quads[i + 3]], submesh);
                 for (int i = 0; i < singles.Count; i += 3)
@@ -56,12 +69,19 @@ namespace BasicBuilder.EditorTools
             }
             tris = Poly2D.Triangulate(pts, outer, holeIdx, 1e-7);
 
-            Pair(pts, tris, out quads, out singles);
+            quads = ladderQuads ??= new List<int>();
+            singles = ladderSingles ??= new List<int>();
+            quads.Clear(); singles.Clear();
+            Pair(pts, tris, quads, singles);
             for (int i = 0; i < quads.Count; i += 4)
                 mb.AddQuad(verts[quads[i]], verts[quads[i + 1]], verts[quads[i + 2]], verts[quads[i + 3]], submesh);
             for (int i = 0; i < singles.Count; i += 3)
                 mb.AddTriangle(verts[singles[i]], verts[singles[i + 1]], verts[singles[i + 2]], submesh);
         }
+
+        [ThreadStatic] static List<D2> addPts;
+        [ThreadStatic] static List<int> addVerts, addOuter, ladderQuads, ladderSingles;
+        [ThreadStatic] static List<List<int>> addHoles, addHoleLists;
 
         static bool Convex(List<D2> pts, List<int> loop, bool allowStraight = false)
         {
@@ -78,11 +98,11 @@ namespace BasicBuilder.EditorTools
         /// Fills a convex counter-clockwise loop with a ladder of quads: rungs join the two sides walking from the
         /// loop's start (chosen so the rungs run across its longest extent); an odd count leaves one triangle.
         /// </summary>
-        internal static void Ladder(List<D2> pts, List<int> loop, out List<int> quads, out List<int> singles)
+        internal static void Ladder(List<D2> pts, List<int> loop, List<int> quads, List<int> singles)
         {
             int n = loop.Count;
-            quads = new List<int>();
-            singles = new List<int>();
+            quads.Clear();
+            singles.Clear();
             if (n == 3) { singles.AddRange(loop); return; }
             // start at one end of the longest diagonal, so the rungs are short
             int start = 0;

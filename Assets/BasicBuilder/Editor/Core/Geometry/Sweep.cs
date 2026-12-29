@@ -101,8 +101,24 @@ namespace BasicBuilder.EditorTools
         public struct Result
         {
             public int pathNodes, profileNodes;
-            /// <summary>Positions of the grid nodes [path node, profile node] (closed loops repeat the first node).</summary>
+            /// <summary>
+            /// Positions of the grid nodes [path node, profile node] (closed loops repeat the first node). M9.4d: a buffer lent
+            /// till the next sweep on this thread (it may be bigger than pathNodes x profileNodes).
+            /// </summary>
             public Vector3[,] positions;
+        }
+
+        // M9.4d: a sweep's grids and vertex map, kept for the next one (a drag sweeps every trim and sill on every move)
+        [System.ThreadStatic] static Vector3[,] posBuf;
+        [System.ThreadStatic] static float[,] vBuf, uBuf, umBuf;
+        [System.ThreadStatic] static Dictionary<(int, int, int, int, int), int> vertexMap;
+        [System.ThreadStatic] static List<Vector3> capLoop;
+
+        static T[,] Grid<T>(ref T[,] a, int rows, int cols)
+        {
+            if (a == null || a.GetLength(0) < rows || a.GetLength(1) < cols)
+                a = new T[Mathf.Max(rows, a?.GetLength(0) ?? 0), Mathf.Max(cols, a?.GetLength(1) ?? 0)];
+            return a;
         }
 
         public static Result Build(MeshBuilder mb, IReadOnlyList<SweepFrame> path, bool pathClosed, SweepProfile profile, SweepOptions opt)
@@ -110,7 +126,7 @@ namespace BasicBuilder.EditorTools
             int pc = path.Count, kc = profile.points.Count;
             int np = pc + (pathClosed ? 1 : 0);
             int nk = kc + (profile.closed ? 1 : 0);
-            var res = new Result { pathNodes = np, profileNodes = nk, positions = new Vector3[np, nk] };
+            var res = new Result { pathNodes = np, profileNodes = nk, positions = Grid(ref posBuf, np, Mathf.Max(nk, 1)) };
             if (pc < 2 || kc < 2) return res;
 
             var pos = res.positions;
@@ -120,7 +136,7 @@ namespace BasicBuilder.EditorTools
 
             // V: along the profile, measured on the profile itself (the same at every station): at a mitred corner
             // both faces keep their true size and V never shears along the path
-            var v = new float[np, nk];
+            var v = Grid(ref vBuf, np, nk);
             for (int i = 0; i < np; i++)
             {
                 v[i, 0] = opt.vStart;
@@ -128,7 +144,7 @@ namespace BasicBuilder.EditorTools
             }
             // U: along each profile point's own track
             float uSign = opt.flip ? -1f : 1f;
-            var u = new float[np, nk];
+            var u = Grid(ref uBuf, np, nk);
             for (int k = 0; k < nk; k++)
             {
                 u[0, k] = opt.uStart;
@@ -136,7 +152,7 @@ namespace BasicBuilder.EditorTools
             }
             // U of mid-track edges
             int edges = profile.EdgeCount;
-            var um = new float[np, edges];
+            var um = Grid(ref umBuf, np, Mathf.Max(edges, 1));
             for (int e = 0; e < edges; e++)
             {
                 if (!profile.MidTrack(e)) continue;
@@ -150,7 +166,8 @@ namespace BasicBuilder.EditorTools
 
             Vector3 Mid(int i, int e) => (pos[i, e] + pos[i, e + 1]) * 0.5f;
             Vector3 SegDir(int seg, int e) => (Mid(seg + 1, e) - Mid(seg, e)).normalized;
-            var vertexOf = new Dictionary<(int, int, int, int, int), int>();
+            var vertexOf = vertexMap ??= new Dictionary<(int, int, int, int, int), int>();
+            vertexOf.Clear();
             int Vertex(int i, int k, int seg, int e)
             {
                 // seg: the path segment the face lies on, e: its profile edge
@@ -229,7 +246,8 @@ namespace BasicBuilder.EditorTools
             int kc = profile.points.Count;
             // the caps face along the path whatever the profile's winding
             Vector3 normal = Vector3.Cross(frame.right, frame.up).normalized * facing;
-            var loop = new List<Vector3>(kc);
+            var loop = capLoop ??= new List<Vector3>();
+            loop.Clear();
             for (int k = 0; k < kc; k++) loop.Add(pos[i, k]);
             bool mid = profile.MidTrack(hinge);
             Vector2 uv0 = new Vector2(mid ? um[i, hinge] : u[i, hinge], v[i, hinge]);
