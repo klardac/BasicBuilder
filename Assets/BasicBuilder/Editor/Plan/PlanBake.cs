@@ -104,6 +104,22 @@ namespace BasicBuilder.EditorTools
             return made;
         }
 
+        /// <summary>
+        /// M9.4a: the most a bake may put in Unity's undo history, in components (<see cref="UndoCost"/>). Unity keeps a limited
+        /// history and throws its oldest steps away to make room, the user's own first, and then cannot take the bake back
+        /// whole either. Measured on generated houses (m94a-undo-*.md): 332k fitted, 399k did not, in one step or in groups.
+        /// </summary>
+        internal static int UndoBudget = 250000;
+
+        /// <summary>M9.4a: what baking these buildings keeps in the undo history: their components, twice in place (the building
+        /// destroyed and its baked object made).</summary>
+        internal static int UndoCost(IEnumerable<BuildingData> buildings, BakeMode mode)
+        {
+            int n = 0;
+            foreach (var d in buildings) if (d != null) n += d.GetComponentsInChildren<Component>(true).Length;
+            return mode == BakeMode.InPlace ? n * 2 : n;
+        }
+
         /// <summary>M9.4b: whether the building's drawn meshes get lightmap UVs made.</summary>
         internal static bool Unwraps(BuildingData d, BakeUv2 uv2) =>
             uv2 == BakeUv2.Always || uv2 == BakeUv2.Auto && BuilderSettings.instance.lightmapUvs && PlanMeshes.Lightmapped(d);
@@ -113,6 +129,15 @@ namespace BasicBuilder.EditorTools
             var made = new List<GameObject>();
             list.RemoveAll(d => d.GetComponent<MeshFilter>().sharedMesh == null);
             if (list.Count == 0) return made;
+            // M9.4a: never more than the undo history keeps (nothing changed, nothing backed up)
+            int cost = UndoCost(list, mode);
+            if (cost > UndoBudget)
+            {
+                string what = list.Count == 1 ? list[0].name : $"{list.Count} buildings";
+                string instead = mode == BakeMode.InPlace && UndoCost(list, BakeMode.Copy) <= UndoBudget ? "Bake them As Copy (the buildings stay as they are), or in smaller selections." : "Bake them in smaller selections.";
+                BuilderToolRouter.Refuse($"Baking {what}{(mode == BakeMode.InPlace ? " in place" : "")} is too big for one Undo ({cost:N0} parts to keep, at most {UndoBudget:N0}): Unity would throw away undo history, yours too, and could not take the bake back whole. Nothing was changed. {instead}");
+                return made;
+            }
             // M8.1: in place, backed up first (listed in the History); no bake without its backup
             if (mode == BakeMode.InPlace && !HistoryOps.Record("Bake", list.ConvertAll(d => d.gameObject).ToArray(), true))
             {
@@ -173,26 +198,25 @@ namespace BasicBuilder.EditorTools
                         foreach (var mc in copy.GetComponentsInChildren<MeshCollider>(true)) mc.sharedMesh = Save(mc.sharedMesh, path, false);
                         foreach (var mf in copy.GetComponentsInChildren<MeshFilter>(true)) mf.sharedMesh = Save(mf.sharedMesh, path, unwrap && name != PlanDoors.Holder);
                     }
-                    Undo.RegisterCreatedObjectUndo(go, label); // whole: its children are made with it again on Redo
 
-                    // the objects anchored to it: moved (in place) or copied (as their prefabs where they are instances)
+                    // the objects anchored to it: copied (as their prefabs where they are instances) or, in place, moved
                     var anchors = d.transform.Find("Anchors");
-                    if (anchors != null)
+                    if (anchors != null && mode == BakeMode.Copy)
                     {
-                        if (mode == BakeMode.InPlace) Undo.SetTransformParent(anchors, go.transform, true, label);
-                        else
-                        {
-                            var holder = new GameObject(anchors.name) { layer = anchors.gameObject.layer }.transform;
-                            holder.SetParent(go.transform, false);
-                            holder.localPosition = anchors.localPosition; holder.localRotation = anchors.localRotation; holder.localScale = anchors.localScale;
-                            foreach (Transform child in anchors) Duplicate(child, holder);
-                            Undo.RegisterCreatedObjectUndo(holder.gameObject, label);
-                        }
+                        var holder = new GameObject(anchors.name) { layer = anchors.gameObject.layer }.transform;
+                        holder.SetParent(go.transform, false);
+                        holder.localPosition = anchors.localPosition; holder.localRotation = anchors.localRotation; holder.localScale = anchors.localScale;
+                        foreach (Transform child in anchors) Duplicate(child, holder);
                     }
-                    // nothing of the editor's in it: anchors' links to the building, editor-only objects
-                    foreach (var a in go.GetComponentsInChildren<BuildingAnchor>(true)) Undo.DestroyObjectImmediate(a);
-                    foreach (var t in go.GetComponentsInChildren<Transform>(true))
-                        if (t != null && t != go.transform && t.CompareTag("EditorOnly")) Undo.DestroyObjectImmediate(t.gameObject);
+                    // nothing of the editor's in it: anchors' links to the building, editor-only objects. All of it is new, so
+                    // plain destroys (M9.4a: no undo records of their own; the bake's Undo takes the whole object away)
+                    Strip(go, false);
+                    Undo.RegisterCreatedObjectUndo(go, label); // whole: its children are made with it again on Redo
+                    if (anchors != null && mode == BakeMode.InPlace)
+                    {
+                        Undo.SetTransformParent(anchors, go.transform, true, label);
+                        Strip(anchors.gameObject, true); // the user's objects: their changes undone with the bake
+                    }
                     if (mode == BakeMode.InPlace) Undo.DestroyObjectImmediate(d.gameObject);
                     made.Add(go);
                 }
@@ -201,6 +225,16 @@ namespace BasicBuilder.EditorTools
             Undo.SetCurrentGroupName(label);
             Undo.IncrementCurrentGroup();
             return made;
+        }
+
+        // the anchors' links to the building and the editor-only objects under root taken out; with undo records only for objects that were there before the bake
+        static void Strip(GameObject root, bool recorded)
+        {
+            foreach (var a in root.GetComponentsInChildren<BuildingAnchor>(true))
+                if (recorded) Undo.DestroyObjectImmediate(a); else Object.DestroyImmediate(a);
+            foreach (var t in root.GetComponentsInChildren<Transform>(true))
+                if (t != null && t != root.transform && t.CompareTag("EditorOnly"))
+                    if (recorded) Undo.DestroyObjectImmediate(t.gameObject); else Object.DestroyImmediate(t.gameObject);
         }
 
         // an anchored object copied under the baked one: an instance of its prefab (its changes kept) where it is one, else a copy

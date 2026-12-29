@@ -66,6 +66,36 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void ABakeTooBigForTheUndoHistory_IsRefused_AndChangesNothing()
+        {
+            var a = House();
+            var b = House();
+            b.transform.position = new Vector3(30f, 0f, 0f);
+            int was = PlanBake.UndoBudget;
+            try
+            {
+                int one = PlanBake.UndoCost(new[] { a }, BakeMode.Copy);
+                Assert.AreEqual(one * 2, PlanBake.UndoCost(new[] { a }, BakeMode.InPlace), "in place: the building and its baked object");
+                PlanBake.UndoBudget = one * 2; // both fit as copies, not in place
+                int objects = Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
+                Assert.AreEqual(0, PlanBake.Bake(new[] { a, b }, BakeMode.InPlace, BakeUv2.Disabled, Folder).Count);
+                StringAssert.Contains("too big for one Undo", BuilderToolRouter.LastRefusal);
+                StringAssert.Contains("As Copy", BuilderToolRouter.LastRefusal, "As Copy offered: it fits");
+                Assert.IsTrue(a != null && b != null && a.gameObject.activeSelf && b.gameObject.activeSelf, "nothing changed");
+                Assert.AreEqual(objects, Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length);
+                Assert.IsFalse(AssetDatabase.IsValidFolder(Folder), "nothing saved");
+                var copies = PlanBake.Bake(new[] { a, b }, BakeMode.Copy, BakeUv2.Disabled, Folder);
+                made.AddRange(copies);
+                Assert.AreEqual(2, copies.Count, "as copies they fit");
+                PlanBake.UndoBudget = one; // now not as copies either
+                Assert.AreEqual(0, PlanBake.Bake(new[] { a, b }, BakeMode.Copy, BakeUv2.Disabled, Folder).Count);
+                StringAssert.Contains("smaller selections", BuilderToolRouter.LastRefusal);
+                StringAssert.DoesNotContain("As Copy", BuilderToolRouter.LastRefusal);
+            }
+            finally { PlanBake.UndoBudget = was; }
+        }
+
+        [Test]
         public void BakeLightmapUVs_Auto_OnlyForBakedLighting_Always_Every_Disabled_None()
         {
             var lit = House();
