@@ -66,6 +66,41 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void BakeLightmapUVs_Auto_OnlyForBakedLighting_Always_Every_Disabled_None()
+        {
+            var lit = House();
+            var plain = House();
+            plain.transform.position = new Vector3(30f, 0f, 0f);
+            GameObjectUtility.SetStaticEditorFlags(lit.gameObject, StaticEditorFlags.ContributeGI);
+            lit.Changed();
+            PlanMeshes.Build(lit);
+            bool was = BuilderSettings.instance.lightmapUvs;
+            try
+            {
+                int Uv2(GameObject g) => g.GetComponent<MeshFilter>().sharedMesh.uv2.Length;
+                BuilderSettings.instance.lightmapUvs = true;
+                var auto = PlanBake.Bake(new[] { lit, plain }, BakeMode.Copy, BakeUv2.Auto, Folder);
+                made.AddRange(auto);
+                Assert.Greater(Uv2(auto[0]), 0, "Auto: the one in baked lighting");
+                Assert.AreEqual(0, Uv2(auto[1]), "Auto: none for the other");
+                var always = PlanBake.Bake(new[] { plain }, BakeMode.Copy, BakeUv2.Always, Folder);
+                made.AddRange(always);
+                Assert.AreEqual(always[0].GetComponent<MeshFilter>().sharedMesh.vertexCount, Uv2(always[0]), "Always: every one");
+                var none = PlanBake.Bake(new[] { plain }, BakeMode.Copy, BakeUv2.Disabled, Folder);
+                made.AddRange(none);
+                Assert.AreEqual(0, Uv2(none[0]), "Disabled: none made");
+                var kept = PlanBake.Bake(new[] { lit }, BakeMode.Copy, BakeUv2.Disabled, Folder);
+                made.AddRange(kept);
+                Assert.Greater(Uv2(kept[0]), 0, "a mesh's own lightmap UVs are kept");
+                BuilderSettings.instance.lightmapUvs = false;
+                var off = PlanBake.Bake(new[] { plain }, BakeMode.Copy, BakeUv2.Auto, Folder);
+                made.AddRange(off);
+                Assert.AreEqual(0, Uv2(off[0]), "Auto with Lightmap UVs off: none");
+            }
+            finally { BuilderSettings.instance.lightmapUvs = was; }
+        }
+
+        [Test]
         public void BakeInPlace_MakesThePlainObjectInItsPlace_AndUndoRedoUndo_LosesNothing()
         {
             var d = House();
@@ -79,7 +114,7 @@ namespace BasicBuilder.Tests
 
             int id = d.gameObject.GetInstanceID();
             string name = d.name;
-            var baked = PlanBake.Bake(d, Folder, BakeMode.InPlace);
+            var baked = PlanBake.Bake(new[] { d }, BakeMode.InPlace, BakeUv2.Always, Folder)[0];
             Assert.IsNotNull(baked);
             made.Add(baked);
             void Baked()

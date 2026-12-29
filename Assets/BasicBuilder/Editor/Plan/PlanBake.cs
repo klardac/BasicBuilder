@@ -91,17 +91,24 @@ namespace BasicBuilder.EditorTools
         /// default): next to the building, which stays as it is, the anchored objects copied. In Place: the buildings backed
         /// up first (none baked when that fails), each then made its baked object, the anchored objects with it.
         /// </summary>
-        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, string folder = Folder)
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, string folder = Folder) => Bake(buildings, mode, BakeWindow.Load().uv2, folder);
+
+        /// <summary>As above, with the lightmap UVs made as <paramref name="uv2"/> says (M9.4b; the Bake window's choice above).</summary>
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, BakeUv2 uv2, string folder = Folder)
         {
             var list = new List<BuildingData>();
             foreach (var d in buildings) if (d != null && d.Usable && !list.Contains(d)) list.Add(d);
             var made = new List<GameObject>();
             if (list.Count == 0) return made;
-            PlanMeshes.Whole(list, () => made = Baked(list, mode, folder)); // M8.3: roofs hidden for editing baked too
+            PlanMeshes.Whole(list, () => made = Baked(list, mode, uv2, folder)); // M8.3: roofs hidden for editing baked too
             return made;
         }
 
-        static List<GameObject> Baked(List<BuildingData> list, BakeMode mode, string folder)
+        /// <summary>M9.4b: whether the building's drawn meshes get lightmap UVs made.</summary>
+        internal static bool Unwraps(BuildingData d, BakeUv2 uv2) =>
+            uv2 == BakeUv2.Always || uv2 == BakeUv2.Auto && BuilderSettings.instance.lightmapUvs && PlanMeshes.Lightmapped(d);
+
+        static List<GameObject> Baked(List<BuildingData> list, BakeMode mode, BakeUv2 uv2, string folder)
         {
             var made = new List<GameObject>();
             list.RemoveAll(d => d.GetComponent<MeshFilter>().sharedMesh == null);
@@ -116,19 +123,19 @@ namespace BasicBuilder.EditorTools
             const string label = "Bake Building";
             Directory.CreateDirectory(folder);
             // the meshes the editor made, saved once each: in the first asset that needs them
-            var saved = new Dictionary<Mesh, Mesh>();
+            var saved = new Dictionary<(Mesh, bool), Mesh>(); // by mesh and whether it is unwrapped (two buildings may differ)
             var created = new HashSet<string>();
             Mesh Save(Mesh m, string path, bool lightmap)
             {
                 if (m == null || EditorUtility.IsPersistent(m)) return m;
-                if (saved.TryGetValue(m, out var s)) return s;
+                if (saved.TryGetValue((m, lightmap), out var s)) return s;
                 s = Object.Instantiate(m);
                 s.name = m.name.Replace("Basic Builder 3 • ", "");
                 s.hideFlags = HideFlags.None;
                 if (lightmap && (s.uv2 == null || s.uv2.Length == 0)) Unwrapping.GenerateSecondaryUVSet(s);
                 if (created.Add(path)) AssetDatabase.CreateAsset(s, path);
                 else AssetDatabase.AddObjectToAsset(s, path);
-                saved[m] = s;
+                saved[(m, lightmap)] = s;
                 return s;
             }
             try
@@ -136,6 +143,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var d in list)
                 {
                     string path = AssetDatabase.GenerateUniqueAssetPath($"{folder}/{Safe(d.name)}.asset");
+                    bool unwrap = Unwraps(d, uv2);
                     var source = d.GetComponent<MeshFilter>().sharedMesh;
                     var go = new GameObject(mode == BakeMode.InPlace ? d.name : d.name + " (baked)") { layer = d.gameObject.layer, tag = d.gameObject.tag };
                     go.transform.SetParent(d.transform.parent, false);
@@ -144,7 +152,7 @@ namespace BasicBuilder.EditorTools
                     go.transform.SetSiblingIndex(d.transform.GetSiblingIndex() + 1);
                     GameObjectUtility.SetStaticEditorFlags(go, GameObjectUtility.GetStaticEditorFlags(d.gameObject));
                     if (d.gameObject.scene != go.scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, d.gameObject.scene);
-                    go.AddComponent<MeshFilter>().sharedMesh = Save(source, path, true);
+                    go.AddComponent<MeshFilter>().sharedMesh = Save(source, path, unwrap);
                     var mr = go.AddComponent<MeshRenderer>();
                     var from = d.GetComponent<MeshRenderer>();
                     mr.sharedMaterials = from.sharedMaterials;
@@ -163,7 +171,7 @@ namespace BasicBuilder.EditorTools
                         copy.transform.localScale = holder.localScale;
                         foreach (var bc in copy.GetComponentsInChildren<BuildingColliders>(true)) Object.DestroyImmediate(bc);
                         foreach (var mc in copy.GetComponentsInChildren<MeshCollider>(true)) mc.sharedMesh = Save(mc.sharedMesh, path, false);
-                        foreach (var mf in copy.GetComponentsInChildren<MeshFilter>(true)) mf.sharedMesh = Save(mf.sharedMesh, path, name != PlanDoors.Holder);
+                        foreach (var mf in copy.GetComponentsInChildren<MeshFilter>(true)) mf.sharedMesh = Save(mf.sharedMesh, path, unwrap && name != PlanDoors.Holder);
                     }
                     Undo.RegisterCreatedObjectUndo(go, label); // whole: its children are made with it again on Redo
 

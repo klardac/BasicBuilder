@@ -28,6 +28,19 @@ namespace BasicBuilder.EditorTools
         public bool keepInteriorColliders;
         /// <summary>A LODGroup on each building baked whole (Separate only): the details go first, then the inside and the railings.</summary>
         public bool generateLods;
+        /// <summary>M9.4b: lightmap UVs a 3.0 bake makes for meshes that have none.</summary>
+        public BakeUv2 uv2 = BakeUv2.Auto;
+    }
+
+    /// <summary>M9.4b: which baked 3.0 meshes get lightmap UVs (UV2) made; a UV2 a mesh already has is kept in every mode.</summary>
+    internal enum BakeUv2
+    {
+        /// <summary>With Lightmap UVs on (Project Settings), only for buildings that take part in baked lighting (Contribute GI).</summary>
+        Auto,
+        /// <summary>For every drawn mesh (not colliders or door leaves).</summary>
+        Always,
+        /// <summary>None made.</summary>
+        Disabled,
     }
 
     /// <summary>How a bake merges its parts.</summary>
@@ -458,6 +471,7 @@ namespace BasicBuilder.EditorTools
             exteriorOnly = EditorPrefs.GetBool(P + "Exterior", false),
             keepInteriorColliders = EditorPrefs.GetBool(P + "InsideColliders", false),
             generateLods = EditorPrefs.GetBool(P + "Lods", false),
+            uv2 = (BakeUv2)EditorPrefs.GetInt(P + "Uv2", (int)BakeUv2.Auto),
         };
 
         static void Store(BakeOptions o)
@@ -471,6 +485,7 @@ namespace BasicBuilder.EditorTools
             EditorPrefs.SetBool(P + "InsideColliders", o.keepInteriorColliders);
             EditorPrefs.SetBool(P + "Lods", o.generateLods);
             EditorPrefs.SetInt(P + "Combine", (int)o.combine);
+            EditorPrefs.SetInt(P + "Uv2", (int)o.uv2);
         }
 
         void OnSelectionChange() => Repaint();
@@ -551,6 +566,7 @@ namespace BasicBuilder.EditorTools
                 using (new EditorGUI.DisabledScope(o.combine != CombineMode.None))
                     o.shareMeshes = Option("Share Identical Meshes", "Separate only: parts with the same mesh (a row of windows, the doors' leaves) use one mesh: less memory, fewer files.", o.shareMeshes);
                 o.saveAssets = Option("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes.", o.saveAssets);
+                o.uv2 = (BakeUv2)EditorGUILayout.EnumPopup(new GUIContent("Lightmap UVs (3.0)", "Lightmap UVs made for baked 3.0 buildings. Auto: with Lightmap UVs on in the Project Settings, only for buildings that Contribute GI. Always: every drawn mesh. Disabled: none made. A mesh's own lightmap UVs are always kept."), o.uv2);
                 if (o.saveAssets) o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "The project folder the meshes are saved to."), o.assetFolder);
             }
             Store(o);
