@@ -45,6 +45,8 @@ namespace BasicBuilder.EditorTools
         {
             var rp = BuildingPlanOps.RoofPart(p, id, out _);
             if (rp != null) return new List<Vector2> { rp.at };
+            var rug = BuildingPlanOps.Rug(p, id, out _);
+            if (rug != null) return new List<Vector2> { rug.at };
             var st = BuildingPlanOps.Stairs(p, id);
             if (st != null) return new List<Vector2> { st.position };
             var col = BuildingPlanOps.Column(p, id);
@@ -58,6 +60,8 @@ namespace BasicBuilder.EditorTools
             if (to.Count == 0) return;
             var rp = BuildingPlanOps.RoofPart(p, id, out _);
             if (rp != null) { rp.at = to[0]; return; }
+            var rug = BuildingPlanOps.Rug(p, id, out _);
+            if (rug != null) { rug.at = to[0]; return; }
             var st = BuildingPlanOps.Stairs(p, id);
             if (st != null) { st.position = to[0]; return; }
             var col = BuildingPlanOps.Column(p, id);
@@ -314,6 +318,7 @@ namespace BasicBuilder.EditorTools
             if (target.kind == DragKind.Part)
             {
                 var kind = BuildingPlanOps.RoofPart(preview, target.part, out var roof) != null ? PartKind.RoofPart
+                    : BuildingPlanOps.Rug(preview, target.part, out _) != null ? PartKind.Rug
                     : BuildingPlanOps.Stairs(preview, target.part) != null ? PartKind.Stairs
                     : BuildingPlanOps.Column(preview, target.part) != null ? PartKind.Column : PartKind.Railing;
                 PlanMeshes.Preview(data, preview, kind, roof != null ? preview.roofs.IndexOf(roof) : -1, target.part);

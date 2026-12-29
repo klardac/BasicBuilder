@@ -58,7 +58,17 @@ namespace BasicBuilder.EditorTools
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Floor, i);
             CutFold(d, fl.id);
-            Buttons(("Unlink Outline", fl.source != OutlineSource.Independent, () => DirectEdit.UnlinkFloor(d, id)), ("Select Building", true, () => SelectBuilding(d)));
+            if (fl.rugs != null && fl.rugs.Count > 0 && Fold($"Rugs ({fl.rugs.Count})", false))
+                foreach (var rug in fl.rugs)
+                {
+                    var rid = rug.id;
+                    using (new EditorGUILayout.HorizontalScope())
+                    {
+                        EditorGUILayout.LabelField("Rug", $"{Units.Length(rug.width)} × {Units.Length(rug.depth)}");
+                        if (GUILayout.Button("Select", GUILayout.Width(60f))) Select(d, rid);
+                    }
+                }
+            Buttons(("Add Rug", true, () => AddRug(d, id)), ("Unlink Outline", fl.source != OutlineSource.Independent, () => DirectEdit.UnlinkFloor(d, id)), ("Select Building", true, () => SelectBuilding(d)));
         }
 
         static void Roof(BuildingData d, PartId id)

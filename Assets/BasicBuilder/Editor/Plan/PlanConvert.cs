@@ -50,13 +50,14 @@ namespace BasicBuilder.EditorTools
             typeof(BuilderUv), // M7.5: on the building, a wall, a floor or a roof (else a blocker)
             typeof(BuilderMoulding), // M7.5: on its wall
             typeof(BuilderSpiralStairs), // M7.5: 3.0 spiral stairs, their railing a plan railing
+            typeof(BuilderRug), // M7.5: on its floor
         };
         // generators and bake hints: their parts are converted, their settings go (said in the report)
         static readonly HashSet<Type> Dropped = new HashSet<Type> { typeof(BuilderHouse), typeof(BuilderRoom), typeof(BuilderBakeScope) };
         static readonly HashSet<Type> Blocking = new HashSet<Type>
         {
             typeof(BuilderBooleanCutter),
-            typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderPlanImage),
+            typeof(BuilderCutTarget), typeof(BuilderPlanImage),
         };
 
         // a 2.x part's Texture Tiling (UV) as a 3.0 UV override (off: none, or it is turned off)
@@ -151,6 +152,7 @@ namespace BasicBuilder.EditorTools
                 var type = c.GetType();
                 if (c is BuilderArray ba && ArrayBlocks(ba) is string why) { r.blockers.Add($"{Name(c)}: {why}"); return; }
                 if (c is BuilderPlanImage) { r.blockers.Add($"{Name(c)} is inside the building: move it out (a plan image lies beside it, on its level)"); return; }
+                if (c is BuilderRug ru0 && ru0.Floor == null) { r.blockers.Add($"{Name(c)} is on no floor: 3.0 rugs lie on their floors"); return; }
                 if (c is BuilderMoulding bm && bm.Wall == null) { r.blockers.Add($"{Name(c)} is on no wall: 3.0 mouldings are on their walls"); return; }
                 if (type == typeof(Transform) || Parts.Contains(type)) return;
                 if (Blocking.Contains(type)) { r.blockers.Add($"{Name(c)}: 3.0 has no {type.Name.Replace("Builder", "").ToLowerInvariant()} yet"); return; }
@@ -329,6 +331,20 @@ namespace BasicBuilder.EditorTools
                 pf.topOffset = m.MultiplyPoint3x4(Vector3.zero).y - level.elevation + fl.topOffset;
                 pf.topMaterial = fl.topMaterial; pf.bottomMaterial = fl.bottomMaterial; pf.edgeMaterial = fl.edgeMaterial;
                 pf.stairwells = fl.stairwells; pf.headroom = fl.headroom; pf.stairwellMargin = fl.stairwellMargin;
+                foreach (var ru in fl.GetComponentsInChildren<BuilderRug>(true))
+                {
+                    if (ru.Floor != fl) continue;
+                    if (!ru.isActiveAndEnabled) { r.notes.Add($"{Name(ru)} is turned off: it goes"); continue; }
+                    var rm = Space(ru, out bool rok);
+                    if (!rok) continue;
+                    var ro = rm.MultiplyPoint3x4(Vector3.zero);
+                    pf.rugs.Add(new PlanRug
+                    {
+                        id = PartId.New(), at = new Vector2(ro.x, ro.z), rotation = Yaw(rm, Vector3.forward),
+                        width = ru.width, depth = ru.depth, thickness = ru.thickness, cornerRadius = ru.cornerRadius, border = ru.border,
+                        material = ru.material, borderMaterial = ru.borderMaterial,
+                    });
+                }
                 if (fl.edgeMaterial == null) plainEdges++;
                 foreach (var h in FloorHoles.Collect(fl, BuilderSystem.FloorThickness(fl), out _, out _))
                 {

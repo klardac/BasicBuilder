@@ -34,6 +34,7 @@ namespace BasicBuilder
             p.cutters ??= new List<PlanCutter>(); // M7.3
             foreach (var w in p.walls) if (w != null) w.faces ??= new List<PlanFace>(); // M6.5a
             foreach (var w in p.walls) if (w != null) w.mouldings ??= new List<PlanMoulding>(); // M7.5
+            foreach (var f in p.floors) if (f != null) f.rugs ??= new List<PlanRug>();
             foreach (var r in p.roofs) if (r != null) r.parts ??= new List<PlanRoofPart>();
             return true;
         }
@@ -57,6 +58,12 @@ namespace BasicBuilder
                             if (m == null || m.profile == null || m.profile.Count < 3 || !Finite(m.heightOffset) || m.edges == null) { Bad("a moulding of wall " + w.id + " is missing its profile or height"); continue; }
                             foreach (var e in m.edges) if (!w.corners.Exists(c => c.edge == e)) Bad("a moulding of wall " + w.id + " runs along an edge it does not have");
                         }
+            if (p.floors != null)
+                foreach (var f in p.floors)
+                    if (f?.rugs != null)
+                        foreach (var r in f.rugs)
+                            if (r == null || !Finite(r.at.x) || !Finite(r.at.y) || !Finite(r.rotation) || !(r.width > 0f) || !(r.depth > 0f) || !(r.thickness > 0f) || !(r.cornerRadius >= 0f) || !(r.border >= 0f))
+                                Bad("a rug on floor " + f.id + " has a bad size");
             bool UvBad(PlanUv u) => u.on && !(u.scale.x > 1e-3f && u.scale.y > 1e-3f && u.scale.x < 1e4f && u.scale.y < 1e4f && Finite(u.rotation) && Finite(u.offset.x) && Finite(u.offset.y));
             if (UvBad(p.uv) || p.walls != null && p.walls.Exists(w => UvBad(w.uv) || w.faces != null && w.faces.Exists(f => UvBad(f.uv))) || p.floors != null && p.floors.Exists(f => UvBad(f.uv)) || p.roofs != null && p.roofs.Exists(r => UvBad(r.uv)))
                 Bad("a UV override's scale is not above 0, or it is not a number");
@@ -643,6 +650,33 @@ namespace BasicBuilder
         public static bool RemoveRailing(BuildingPlan p, PartId id) => p.railings.RemoveAll(r => r.id == id) > 0;
 
         /// <summary>A roof that follows something gets its outline now as corners of its own (and its walls' thickness for its gables).</summary>
+        /// <summary>A rug (2.43's 2 x 1.4 m) on a floor, its middle at a plan point; its id.</summary>
+        public static PartId AddRug(BuildingPlan p, PartId floor, Vector2 at)
+        {
+            var f = Floor(p, floor);
+            if (f == null) return PartId.None;
+            f.rugs ??= new List<PlanRug>();
+            var r = new PlanRug { id = PartId.New(), at = at };
+            f.rugs.Add(r);
+            return r.id;
+        }
+
+        public static PlanRug Rug(BuildingPlan p, PartId id, out PlanFloor floor)
+        {
+            foreach (var f in p.floors)
+                if (f.rugs != null)
+                    foreach (var r in f.rugs)
+                        if (r.id == id) { floor = f; return r; }
+            floor = null;
+            return null;
+        }
+
+        public static bool RemoveRug(BuildingPlan p, PartId id)
+        {
+            var r = Rug(p, id, out var f);
+            return r != null && f.rugs.Remove(r);
+        }
+
         /// <summary>A moulding on a wall (its profile, anchor and height given), on all its edges; its id.</summary>
         public static PartId AddMoulding(BuildingPlan p, PartId wall, MouldingAnchor anchor, float height, IList<MouldingPoint> profile, MouldingSides sides = MouldingSides.Front)
         {

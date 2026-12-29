@@ -339,6 +339,7 @@ namespace BasicBuilder.EditorTools
                 PartKind.Roof => p => BuildingPlanOps.RemoveRoof(p, id),
                 PartKind.RoofPart => p => BuildingPlanOps.RemoveRoofPart(p, id),
                 PartKind.Moulding => p => BuildingPlanOps.RemoveMoulding(p, id),
+                PartKind.Rug => p => BuildingPlanOps.RemoveRug(p, id),
                 PartKind.Stairs => p => BuildingPlanOps.RemoveStairs(p, id),
                 PartKind.Railing => p => BuildingPlanOps.RemoveRailing(p, id),
                 PartKind.Column => p => BuildingPlanOps.RemoveColumn(p, id),
@@ -393,6 +394,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Stairs:
                 case PartKind.Column:
                 case PartKind.Moulding:
+                case PartKind.Rug:
                 case PartKind.Railing: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; return true;
                 case PartKind.RoofCorner: t.kind = DragKind.RoofCorner; t.wall = -1; t.roof = part.wall; t.corner = part.index; return true;
                 case PartKind.RoofEdge: t.kind = DragKind.RoofEdge; t.wall = -1; t.roof = part.wall; t.edge = part.index; return true;
@@ -655,6 +657,7 @@ namespace BasicBuilder.EditorTools
                     var level = f.level;
                     menu.AddItem(new GUIContent("Add Stairs Here"), false, () => AddStairs(d, level, at));
                     menu.AddItem(new GUIContent("Add Spiral Stairs Here"), false, () => AddSpiralStairs(d, level, at));
+                    menu.AddItem(new GUIContent("Add Rug Here"), false, () => PlanInspector.AddRug(d, fid, at));
                     if (t.kind == DragKind.Hole) { var hid = f.holes[t.floorHole].id; menu.AddItem(new GUIContent("Remove Hole"), false, () => RemoveHole(d, hid)); }
                     else menu.AddItem(new GUIContent("Add Hole Here"), false, () => AddHole(d, fid, at));
                     if (f.source != OutlineSource.Independent) menu.AddItem(new GUIContent("Unlink Floor"), false, () => UnlinkFloor(d, fid));
@@ -1039,7 +1042,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>
         internal static bool RemovePart(BuildingData d, PartId id)
         {
-            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id) || BuildingPlanOps.RemoveMoulding(p, id));
+            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id) || BuildingPlanOps.RemoveMoulding(p, id) || BuildingPlanOps.RemoveRug(p, id));
             PlanMeshes.Build(d);
             return ok;
         }

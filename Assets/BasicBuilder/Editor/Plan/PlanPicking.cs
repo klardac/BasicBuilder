@@ -136,7 +136,7 @@ namespace BasicBuilder.EditorTools
                     target.hole = hole;
                     continue;
                 }
-                target = kind == PartKind.RoofPart || kind == PartKind.Stairs || kind == PartKind.Railing || kind == PartKind.Column ? Whole(d.Plan, kind, index, local)
+                target = kind == PartKind.RoofPart || kind == PartKind.Stairs || kind == PartKind.Railing || kind == PartKind.Column || kind == PartKind.Rug ? Whole(d.Plan, kind, index, local)
                     : kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
                     : kind == PartKind.Roof ? ClassifyRoof(d.Plan, index, local)
                     : Classify(d.Plan, index, local);
@@ -152,6 +152,7 @@ namespace BasicBuilder.EditorTools
             if (kind == PartKind.Stairs) t.part = p.stairs[index].id;
             else if (kind == PartKind.Railing) t.part = p.railings[index].id;
             else if (kind == PartKind.Column) t.part = p.columns[index].id;
+            else if (kind == PartKind.Rug) { if (PlanGeometry.RugAt(p, index, out int rf, out int rk)) t.part = p.floors[rf].rugs[rk].id; }
             else
                 for (int r = 0; r < p.roofs.Count; r++)
                 {

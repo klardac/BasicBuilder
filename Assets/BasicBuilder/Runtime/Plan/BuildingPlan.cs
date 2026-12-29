@@ -297,6 +297,25 @@ namespace BasicBuilder
         /// <summary>The headroom a stairwell keeps over the treads (m), and its margin on the sides the stairs do not arrive at.</summary>
         [Min(1.5f)] public float headroom = 2.1f;
         [Min(0f)] public float stairwellMargin = 0.05f;
+        /// <summary>Rugs lying on its top (M7.5, 2.43's).</summary>
+        public List<PlanRug> rugs = new List<PlanRug>();
+    }
+
+    /// <summary>
+    /// A rug on a floor (M7.5, 2.43's BuilderRug, for 2.x buildings brought to 3.0; not a furniture system): lying on the
+    /// floor's top at <see cref="at"/> (its middle), turned by <see cref="rotation"/> degrees. A piece of the building's mesh.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanRug
+    {
+        public PartId id;
+        public Vector2 at;
+        public float rotation;
+        [Min(0.1f)] public float width = 2f, depth = 1.4f;
+        [Range(0.002f, 0.05f)] public float thickness = 0.012f;
+        [Min(0f)] public float cornerRadius;
+        [Min(0f)] public float border = 0.12f;
+        public Material material, borderMaterial;
     }
 
     /// <summary>A hole through a floor (a stairwell, a shaft), with an id of its own and its corners.</summary>

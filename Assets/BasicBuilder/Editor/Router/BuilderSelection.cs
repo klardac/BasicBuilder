@@ -3,7 +3,7 @@ using UnityEngine;
 namespace BasicBuilder.EditorTools
 {
     /// <summary>The piece of a part the user picked: a wall's face or corner, a floor's hole, a roof's edge...</summary>
-    internal enum SubElementKind { None, WallFace, Corner, Opening, Floor, FloorEdge, FloorCorner, FloorHole, Roof, RoofEdge, RoofCorner, RoofPart, Stair, Railing, Room, Column, Array, Cutter, Moulding }
+    internal enum SubElementKind { None, WallFace, Corner, Opening, Floor, FloorEdge, FloorCorner, FloorHole, Roof, RoofEdge, RoofCorner, RoofPart, Stair, Railing, Room, Column, Array, Cutter, Moulding, Rug }
 
     /// <summary>
     /// What is selected, the same for every tool and inspector: the system, the building, the level, the part the inspector
@@ -67,6 +67,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Railing: return S(id, PartKind.Railing, SubElementKind.Railing);
                 case PartKind.Column: return S(id, PartKind.Column, SubElementKind.Column);
                 case PartKind.Moulding: return S(id, PartKind.Moulding, SubElementKind.Moulding);
+                case PartKind.Rug: return S(id, PartKind.Rug, SubElementKind.Rug);
                 case PartKind.Array: return S(id, PartKind.Array, SubElementKind.Array);
                 case PartKind.Cutter: return S(id, PartKind.Cutter, SubElementKind.Cutter);
                 case PartKind.Room: return S(id, PartKind.Room, SubElementKind.Room);

@@ -325,6 +325,7 @@ namespace BasicBuilder.EditorTools
             var st = BuildingPlanOps.Stairs(p, id);
             if (st != null) { at = StairsOrigin(p, st); return true; }
             if (MouldingPoint(p, id, out at)) return true;
+            if (RugPoint(p, id, out at)) return true;
             var rl = BuildingPlanOps.Railing(p, id);
             if (rl == null) return false;
             if (!rl.stairs.IsNone) { var s = BuildingPlanOps.Stairs(p, rl.stairs); if (s == null) return false; at = StairsOrigin(p, s); return true; }

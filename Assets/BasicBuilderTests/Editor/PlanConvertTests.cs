@@ -430,6 +430,33 @@ namespace BasicBuilder.Tests
             Assert.Less(Worst(old, now), 1e-4f, "and every 2.43 vertex on 3.0's");
         }
 
+        [Test]
+        public void A243Rug_OnItsFloor_IsConverted_Within0_1Mm()
+        {
+            var o = OldHouse("Rug", 340f);
+            var fl = PartOps.FloorFromWall(o.wall);
+            var ru = PartOps.AddRug(fl, new Vector2(4f, 3f));
+            ru.transform.localRotation = Quaternion.Euler(0f, 25f, 0f);
+            ru.cornerRadius = 0.3f; ru.width = 2.4f;
+            BuilderSystem.Refresh(ru, true);
+            var (mesh, m, _) = Copy(ru, o.b.transform);
+            var old = mesh.vertices.Select(v => m.MultiplyPoint3x4(v)).ToArray();
+            Object.DestroyImmediate(mesh);
+            Assert.IsTrue(PlanConvert.Analyze(o.b).Supported, PlanConvert.Analyze(o.b).ToMarkdown());
+            var d = Convert(o.b);
+            var pf = d.Plan.floors.Single(x => x.rugs.Count > 0);
+            var rug = pf.rugs.Single();
+            Assert.AreEqual((2.4f, 0.3f, 25f), (rug.width, rug.cornerRadius, Mathf.Round(rug.rotation)));
+            var mb = new MeshBuilder();
+            PlanGeometry.MeshRug(mb, PlanGeometry.FloorTop(d.Plan, pf), rug);
+            var made = mb.ToMesh("t", null, false);
+            var now = made.vertices;
+            Object.DestroyImmediate(made);
+            float Worst(Vector3[] a, Vector3[] b) { float w = 0f; foreach (var x in a) { float best = float.MaxValue; foreach (var y in b) best = Mathf.Min(best, (x - y).sqrMagnitude); w = Mathf.Max(w, best); } return Mathf.Sqrt(w); }
+            Assert.Less(Worst(now, old), 1e-4f, "every 3.0 vertex on 2.43's");
+            Assert.Less(Worst(old, now), 1e-4f, "and every 2.43 vertex on 3.0's");
+        }
+
         static int CountOf(Transform root, string holder)
         {
             var h = root.Find(holder);

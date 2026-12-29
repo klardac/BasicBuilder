@@ -144,6 +144,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.RoofPart: return RoofPart(p, index, out int r, out int k) ? PlanGeometry.RoofPartMaterials(p, p.roofs[r].parts[k]) : null;
                 case PartKind.Column: return p.columns != null && index >= 0 && index < p.columns.Count ? PlanGeometry.ColumnMaterials(p, p.columns[index]) : null;
                 case PartKind.Moulding: return PlanGeometry.MouldingAt(p, index, out int mw, out int mk) ? PlanGeometry.MouldingMaterials(p, p.walls[mw].mouldings[mk]) : null;
+                case PartKind.Rug: return PlanGeometry.RugAt(p, index, out int rf, out int rk) ? PlanGeometry.RugMaterials(p.floors[rf].rugs[rk]) : null;
             }
             return null;
         }
@@ -226,6 +227,15 @@ namespace BasicBuilder.EditorTools
                         2 => (() => col.capMaterial, m => col.capMaterial = m),
                         _ => null,
                     };
+                case PartKind.Rug:
+                    if (!PlanGeometry.RugAt(p, index, out int rf, out int rk)) return null;
+                    var rug = p.floors[rf].rugs[rk];
+                    return slot switch
+                    {
+                        0 => (() => rug.material, m => rug.material = m),
+                        1 => (() => rug.borderMaterial, m => rug.borderMaterial = m),
+                        _ => null,
+                    };
                 case PartKind.Moulding:
                     if (!PlanGeometry.MouldingAt(p, index, out int mw, out int mk)) return null;
                     var md = p.walls[mw].mouldings[mk];
@@ -255,7 +265,7 @@ namespace BasicBuilder.EditorTools
 
         static int SlotCount(PartKind kind) => kind switch
         {
-            PartKind.Wall => 4, PartKind.Floor => 3, PartKind.Roof => 5, PartKind.Opening => 5, PartKind.Stairs => 3, PartKind.Railing => 3, PartKind.RoofPart => 3, PartKind.Column => 3, PartKind.Moulding => 1, _ => 0,
+            PartKind.Wall => 4, PartKind.Floor => 3, PartKind.Roof => 5, PartKind.Opening => 5, PartKind.Stairs => 3, PartKind.Railing => 3, PartKind.RoofPart => 3, PartKind.Column => 3, PartKind.Moulding => 1, PartKind.Rug => 2, _ => 0,
         };
 
         static void SetModel(BuildingPlan p, int index, int slot, Material m)
@@ -420,6 +430,9 @@ namespace BasicBuilder.EditorTools
             int mouldings = 0;
             foreach (var w in p.walls) mouldings += w.mouldings?.Count ?? 0;
             Each(PartKind.Moulding, mouldings);
+            int rugs = 0;
+            foreach (var f in p.floors) rugs += f.rugs?.Count ?? 0;
+            Each(PartKind.Rug, rugs);
             return done;
         }
 

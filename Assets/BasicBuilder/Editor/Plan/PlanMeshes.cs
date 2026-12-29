@@ -288,7 +288,7 @@ namespace BasicBuilder.EditorTools
         public static void Preview(BuildingData d, BuildingPlan preview, PartKind kind = PartKind.None, int index = -1, PartId dragged = default)
         {
             Anchors.Preview(d, preview);
-            int roofPart = 0;
+            int roofPart = 0, rugPreview = 0;
             var l = Track(d);
             l.order.Clear();
             for (int i = 0; i < preview.walls.Count; i++)
@@ -325,6 +325,16 @@ namespace BasicBuilder.EditorTools
                 if (fresh) PlanGeometry.MeshFloor(piece.mb, PlanGeometry.Floor(preview, i));
                 piece.kind = PartKind.Floor; piece.index = i;
                 l.order.Add(piece);
+                if (f.rugs != null)
+                    foreach (var r in f.rugs)
+                    {
+                        // made again with its floor, or when it is the one moved
+                        var rp = Dragged(l, r.id, fresh || kind == PartKind.Rug && r.id == dragged, out bool again);
+                        if (rp.mats == null) rp.mats = PlanGeometry.RugMaterials(r);
+                        if (again) PlanGeometry.MeshRug(rp.mb, PlanGeometry.FloorTop(preview, f), r);
+                        rp.kind = PartKind.Rug; rp.index = rugPreview++;
+                        l.order.Add(rp);
+                    }
             }
             for (int i = 0; i < preview.roofs.Count; i++)
             {
@@ -480,7 +490,7 @@ namespace BasicBuilder.EditorTools
         {
             var kept = new Dictionary<PartId, Piece>(p.walls.Count + p.floors.Count + p.roofs.Count);
             Big(p, l);
-            int roofPart = 0;
+            int roofPart = 0, rugAt = 0;
             var sb = new StringBuilder(lightmap ? "U1#" : "U0#"); // a mesh with lightmap UVs has another key
             l.order.Clear();
             for (int i = 0; i < p.walls.Count; i++)
@@ -517,6 +527,14 @@ namespace BasicBuilder.EditorTools
                 kept[p.floors[i].id] = piece;
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
+                // M7.5: its rugs, counted floor after floor (see PlanPicking)
+                if (p.floors[i].rugs != null)
+                    foreach (var r in p.floors[i].rugs)
+                    {
+                        var rug = r; float top = shape.top;
+                        var rm = PlanGeometry.RugMaterials(rug);
+                        Extra(l, kept, sb, rug.id, PartKind.Rug, rugAt++, PlanGeometry.RugSignature(top, rug, rm), rm, mb => PlanGeometry.MeshRug(mb, top, rug));
+                    }
             }
             for (int i = 0; i < p.roofs.Count && !HideRoofs; i++)
             {
