@@ -36,7 +36,7 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>The first Basic Builder part on the object.</summary>
         public static Component PartOf(GameObject go) =>
-            go == null ? null : go.GetComponents<MonoBehaviour>().FirstOrDefault(c => c != null && c.GetType().Namespace == "BasicBuilder");
+            go == null ? null : go.GetComponents<MonoBehaviour>().FirstOrDefault(c => c != null && !(c is BuildingData) && c.GetType().Namespace == "BasicBuilder"); // M7.6b
 
         /// <summary>Every Basic Builder preset and style (with the materials they use) in one .unitypackage.</summary>
         public static void Export(string file)

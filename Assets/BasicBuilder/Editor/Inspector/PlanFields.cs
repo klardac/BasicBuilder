@@ -259,7 +259,7 @@ namespace BasicBuilder.EditorTools
                 End();
                 if (d == null || set == null) return;
                 // the building changed under the drag, or the part is not where it was: drop it
-                if (d.Revision != rev || !d.TryFind(id, out _)) return; // same revision: same lists, so the same index
+                if (d.Revision != rev || !id.IsNone && !d.TryFind(id, out _)) return; // same revision: same lists, so the same index (none: the building's own)
                 PlanFields.Commit(d, name, set);
             }
 

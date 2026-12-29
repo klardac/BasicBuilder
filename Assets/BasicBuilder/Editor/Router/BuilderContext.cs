@@ -57,6 +57,7 @@ namespace BasicBuilder.EditorTools
             if (go == null || go.GetComponentInParent<BuildingData>(true) != null) return false;
             var b = go.GetComponentInParent<Building>(true);
             if (b != null) { building = b; return true; }
+            if (go.TryGetComponent<BuilderPlanImage>(out var img) && img.building != null) return false; // M7.6b: a 3.0 building's
             // a part of its own (a wall, a roof... outside any building)
             foreach (var c in go.GetComponents<MonoBehaviour>())
                 if (c != null && c.GetType().Namespace == "BasicBuilder" && c.GetType().Name.StartsWith("Builder")) return true;
@@ -78,6 +79,8 @@ namespace BasicBuilder.EditorTools
         public bool Owns(GameObject go, out Object building)
         {
             building = go != null ? go.GetComponentInParent<BuildingData>(true) : null;
+            // M7.6b: a plan image lies beside its 3.0 building, on one of its levels
+            if (building == null && go != null && go.TryGetComponent<BuilderPlanImage>(out var img) && img.building != null) building = img.building;
             return building != null;
         }
     }

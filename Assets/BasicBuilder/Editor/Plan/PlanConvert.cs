@@ -23,7 +23,7 @@ namespace BasicBuilder.EditorTools
         {
             var sb = new StringBuilder();
             sb.Append("## ").Append(building).Append(converted ? ": converted" : Supported ? ": can be converted" : ": not converted").Append('\n');
-            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s), {columns} column(s), {cutters} cutter(s), column(s), {arrays} array(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
+            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s), {columns} column(s), {cutters} cutter(s), {arrays} array(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
             if (backup != null) sb.Append("Backup: ").Append(backup).Append('\n');
             foreach (var b in blockers) sb.Append("- blocks: ").Append(b).Append('\n');
             foreach (var n in notes) sb.Append("- note: ").Append(n).Append('\n');

@@ -35,11 +35,22 @@ namespace BasicBuilder.EditorTools
             Add("Place Openings", "Click walls to add windows, doors and niches.", PlaceOpeningsTool.Activate);
             Add("Place Columns", "Click to place columns.", PlaceColumnsTool.Activate);
             Add("Add Roof", "A roof on the selected closed wall, or at the view's centre.", AddRoof.Place);
-            foreach (StairPreset p in Enum.GetValues(typeof(StairPreset)))
+            if (DrawTarget.Current().IsPlan)
             {
-                var preset = p;
-                Add($"Add Stairs ({ObjectNames.NicifyVariableName(p.ToString())})", "Stairs at the view's centre.", () => Selection.activeGameObject = StairOps.Create(preset, AddStairs.Parent(out var c), c).gameObject);
+                // M7.6b: a 3.0 building's stairs are drawn (and spiral ones placed) as the toolbar's
+                foreach (StairPreset p in Enum.GetValues(typeof(StairPreset)))
+                {
+                    var preset = p;
+                    Add($"Draw Stairs ({ObjectNames.NicifyVariableName(p.ToString())})", "Stairs by their foot and the way up.", () => { EditorPrefs.SetInt("BasicBuilder.Draw.Stairs", (int)preset); DrawTool.Activate(DrawTool.Mode.Stairs); });
+                }
+                Add("Add Spiral Stairs", "Spiral stairs at the view's centre, on the active level.", AddStairs.Spiral);
             }
+            else
+                foreach (StairPreset p in Enum.GetValues(typeof(StairPreset)))
+                {
+                    var preset = p;
+                    Add($"Add Stairs ({ObjectNames.NicifyVariableName(p.ToString())})", "Stairs at the view's centre.", () => Selection.activeGameObject = StairOps.Create(preset, AddStairs.Parent(out var c), c).gameObject);
+                }
             Add("Mirror / Array", "Mirror the selection, or give it an array.", MirrorArrayTool.Activate);
             Add("Measure", "Click two points for their distance.", MeasureTool.Activate);
             Add("Library", "Materials, windows and doors.", LibraryWindow.Open);

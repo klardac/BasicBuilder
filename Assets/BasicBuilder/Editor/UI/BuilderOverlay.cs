@@ -269,6 +269,16 @@ namespace BasicBuilder.EditorTools
             Sync();
         }
 
+        /// <summary>Spiral stairs at the view's centre on the 3.0 building's active level (M7.6b).</summary>
+        internal static void Spiral()
+        {
+            var t = DrawTarget.Current();
+            if (t.data == null) { BuilderToolRouter.Refuse("Select a 3.0 building first: spiral stairs go on one of its levels."); return; }
+            var view = SceneView.lastActiveSceneView;
+            var at = t.ToLocal(view != null ? view.pivot : t.data.transform.position);
+            DirectEdit.AddSpiralStairs(t.data, t.level.IsNone ? t.data.Plan.levels[0].id : t.level, new Vector2(at.x, at.z));
+        }
+
         /// <summary>The kinds of stairs, as menu items (under a path).</summary>
         internal static void Items(GenericMenu menu, string path)
         {
@@ -284,6 +294,7 @@ namespace BasicBuilder.EditorTools
                         DrawTool.Activate(DrawTool.Mode.Stairs);
                     });
                 }
+                if (DrawTarget.Current().data != null) menu.AddItem(new GUIContent(path + "Spiral (at the view's centre)"), false, AddStairs.Spiral); // M7.6b
                 return;
             }
             foreach (StairPreset p in System.Enum.GetValues(typeof(StairPreset)))

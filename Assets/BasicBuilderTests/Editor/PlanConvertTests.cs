@@ -556,6 +556,88 @@ namespace BasicBuilder.Tests
             finally { AssetDatabase.DeleteAsset(path); }
         }
 
+        // M7.6d: buildings with several kinds of part at once
+        [Test]
+        public void A243Building_WithAnArray_AMirroredWall_AndACutter_Converts_AllOfThem()
+        {
+            var o = OldHouse("Array Mirror Cutter", 500f);
+            var level = o.b.GetLevels()[0];
+            var col = ColumnOps.Create(ColumnSection.Round, ColumnPreset.Classical, level.transform, new Vector3(2f, 0f, 3f));
+            var line = col.gameObject.AddComponent<BuilderArray>();
+            line.count = 3; line.spacing = 2f;
+            var w = PartOps.CreateWall(new[] { new PlanPoint(12f, 0f), new PlanPoint(14f, 0f) }, false, level.transform, 0.2f);
+            MirrorOps.Mirror(new[] { w.gameObject }, o.b.transform.TransformPoint(new Vector3(16f, 0f, 0f)), o.b.transform.right, true);
+            OldCutter(level.transform, PrimitiveType.Cube, new Vector3(7f, 1.2f, 0f), new Vector3(0.8f, 0.8f, 1f), Vector3.zero);
+            ArrayOps.UpdateAll();
+            var r = PlanConvert.Analyze(o.b);
+            Assert.IsTrue(r.Supported, r.ToMarkdown());
+            var d = Convert(o.b);
+            Assert.AreEqual(1, d.Plan.arrays.Count, "the line of columns: a 3.0 array");
+            Assert.AreEqual(3, PlanArrays.Resolved(d).columns.Count);
+            Assert.AreEqual(3, d.Plan.walls.Count, "the house's, the wall and its mirror");
+            Assert.AreEqual(1, d.Plan.cutters.Count);
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+        }
+
+        [Test]
+        public void A243Building_WithAMoulding_ARug_AndItsOwnMaterials_Converts_KeepingThem()
+        {
+            var o = OldHouse("Moulding Rug Materials", 520f);
+            var red = new Material(BuilderSystem.DefaultMaterial(null)) { name = "Own Red" };
+            try
+            {
+                o.wall.frontMaterial = red;
+                var mo = new GameObject("Skirting");
+                mo.transform.SetParent(o.wall.transform, false);
+                var md = mo.AddComponent<BuilderMoulding>();
+                md.profile = new List<MouldingPoint> { new MouldingPoint(0f, 0f), new MouldingPoint(0.02f, 0f), new MouldingPoint(0.02f, 0.1f), new MouldingPoint(0f, 0.1f) };
+                var fl = PartOps.FloorFromWall(o.wall);
+                PartOps.AddRug(fl, new Vector2(4f, 3f));
+                BuilderSystem.Refresh(o.wall, true);
+                var r = PlanConvert.Analyze(o.b);
+                Assert.IsTrue(r.Supported, r.ToMarkdown());
+                var d = Convert(o.b);
+                Assert.AreSame(red, d.Plan.walls[0].frontMaterial, "its own material");
+                Assert.AreEqual(1, d.Plan.walls[0].mouldings.Count);
+                Assert.AreEqual(1, d.Plan.floors.Sum(x => x.rugs.Count));
+                Assert.IsTrue(d.GetComponent<MeshRenderer>().sharedMaterials.Contains(red), "on the building's mesh");
+            }
+            finally { Object.DestroyImmediate(red); }
+        }
+
+        [Test]
+        public void A243Building_WithAnInteractiveDoor_AndAnOutsidePrefab_Converts_TheDoorStillOpening_ThePrefabKept()
+        {
+            var o = OldHouse("Door Prefab", 540f);
+            var model = OpeningOps.AddModel(o.door);
+            model.openable = true;
+            BuilderSystem.Refresh(o.wall, true);
+            Assume.That(o.door.GetComponent<BuilderDoor>(), Is.Not.Null, "a door with leaves that open");
+            const string path = "Assets/BasicBuilderTests/__ConvertUserPrefab.prefab";
+            var src = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            try
+            {
+                var asset = PrefabUtility.SaveAsPrefabAsset(src, path);
+                var lamp = (GameObject)PrefabUtility.InstantiatePrefab(asset, o.b.GetLevels()[0].transform);
+                lamp.transform.localPosition = new Vector3(5f, 0.5f, 3f);
+                var d = Convert(o.b);
+                Assert.IsTrue(PrefabUtility.IsPartOfPrefabInstance(lamp), "still the user's prefab");
+                Assert.AreEqual(d.transform, lamp.transform.parent, "kept, under the building");
+                var door = d.transform.Find("Anchors/Door");
+                Assert.IsNotNull(door);
+                Assert.IsNotNull(door.GetComponent<BuilderDoor>(), "it still opens");
+                Assert.Greater(door.GetComponent<BuilderDoor>().leaves.Length, 0);
+            }
+            finally
+            {
+                // the backup holds the prefab: it goes first
+                foreach (var b in backups) if (b != null) AssetDatabase.DeleteAsset(b);
+                backups.Clear();
+                Object.DestroyImmediate(src);
+                AssetDatabase.DeleteAsset(path);
+            }
+        }
+
         [Test]
         public void A243Rug_OnItsFloor_IsConverted_Within0_1Mm()
         {

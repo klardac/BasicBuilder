@@ -10,6 +10,7 @@ namespace BasicBuilder.EditorTools
         [MenuItem("GameObject/Basic Builder/Building", false, 10)]
         static void CreateBuildingFromHierarchy(MenuCommand cmd)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform;
             var b = LevelOps.CreateBuilding("Building", SpawnPoint(), parent);
             Selection.activeGameObject = b.gameObject;
@@ -91,7 +92,7 @@ namespace BasicBuilder.EditorTools
         static bool CanCutIntoMesh()
         {
             var go = Selection.activeGameObject;
-            return go != null && go.GetComponent<MeshFilter>() != null && go.GetComponent<BuilderWall>() == null && go.GetComponent<BuilderFloor>() == null;
+            return go != null && go.GetComponent<MeshFilter>() != null && go.GetComponent<BuilderWall>() == null && go.GetComponent<BuilderFloor>() == null && go.GetComponentInParent<BuildingData>(true) == null; // M7.6b: not a 3.0 building
         }
 
         [MenuItem(Root + "Place Openings", false, 32)]
@@ -108,6 +109,7 @@ namespace BasicBuilder.EditorTools
 
         static void CreateColumn(MenuCommand cmd, ColumnSection section, ColumnPreset preset)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             c.y = 0f;
@@ -125,6 +127,7 @@ namespace BasicBuilder.EditorTools
 
         static void CreateStairs(MenuCommand cmd, StairPreset preset)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             c.y = 0f;
@@ -134,6 +137,7 @@ namespace BasicBuilder.EditorTools
         [MenuItem("GameObject/Basic Builder/Railing", false, 18)]
         static void CreateRailing(MenuCommand cmd)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             var rl = RailingOps.Create(new[] { new PlanPoint(c.x - 1.5f, c.z), new PlanPoint(c.x + 1.5f, c.z) }, false, parent, new Vector3(0f, 0f, 0f));
@@ -143,6 +147,7 @@ namespace BasicBuilder.EditorTools
         [MenuItem("GameObject/Basic Builder/Roof", false, 19)]
         static void CreateRoof(MenuCommand cmd)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             var rf = RoofOps.Create(new[] { new PlanPoint(c.x + 3f, c.z - 2f), new PlanPoint(c.x + 3f, c.z + 2f), new PlanPoint(c.x - 3f, c.z + 2f), new PlanPoint(c.x - 3f, c.z - 2f) },
@@ -153,6 +158,7 @@ namespace BasicBuilder.EditorTools
         [MenuItem("GameObject/Basic Builder/Spiral Stairs", false, 17)]
         static void CreateSpiralStairs(MenuCommand cmd)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             c.y = 0f;
@@ -170,6 +176,7 @@ namespace BasicBuilder.EditorTools
 
         static void CreateCutter(MenuCommand cmd, PrimitiveType shape, Vector3 scale)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             var go = GameObject.CreatePrimitive(shape);
             go.name = "Boolean Cutter (" + (shape == PrimitiveType.Cube ? "Box" : shape.ToString()) + ")";
@@ -187,6 +194,7 @@ namespace BasicBuilder.EditorTools
         [MenuItem("GameObject/Basic Builder/Wall", false, 11)]
         static void CreateWall(MenuCommand cmd)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             var w = PartOps.CreateWall(new[] { new PlanPoint(c.x - 2f, c.z), new PlanPoint(c.x + 2f, c.z) }, false, parent, BuilderSettings.instance.wallThickness);
@@ -196,6 +204,7 @@ namespace BasicBuilder.EditorTools
         [MenuItem("GameObject/Basic Builder/Floor", false, 12)]
         static void CreateFloor(MenuCommand cmd)
         {
+            if (Into3(cmd)) return;
             var parent = (cmd.context as GameObject)?.transform ?? PartOps.DefaultParent(out _);
             Vector3 c = parent != null ? parent.InverseTransformPoint(SpawnPoint()) : SpawnPoint();
             var f = PartOps.CreateFloor(new[]
@@ -209,7 +218,14 @@ namespace BasicBuilder.EditorTools
         static void OpenBakeWindow() => BakeWindow.Open();
 
         [MenuItem(Root + "Bake Selection", false, 50)]
-        static void BakeSelection() => BakeOps.BakeWithConfirm(Selection.gameObjects);
+        static void BakeSelection()
+        {
+            // M7.6b: a 3.0 building bakes by its plan, the rest as 2.x parts
+            var sel = Selection.gameObjects;
+            foreach (var go in sel) if (go.TryGetComponent(out BuildingData d)) PlanBake.Bake(d);
+            var old = System.Array.FindAll(sel, go => go != null && go.GetComponent<BuildingData>() == null);
+            if (old.Length > 0) BakeOps.BakeWithConfirm(old);
+        }
 
         [MenuItem(Root + "Bake Selection", true)]
         static bool CanBakeSelection() => Selection.gameObjects.Length > 0;
@@ -250,6 +266,15 @@ namespace BasicBuilder.EditorTools
         static void OpenSettings() => SettingsService.OpenProjectSettings(BuilderSettingsProvider.Path);
 
         /// <summary>The Scene view's pivot, on the ground and snapped to the grid.</summary>
+        // M7.6b: a 2.x part made inside a 3.0 building would be lost to its plan
+        static bool Into3(MenuCommand cmd)
+        {
+            var go = cmd.context as GameObject;
+            if (go == null || go.GetComponentInParent<BuildingData>(true) == null) return false;
+            BuilderToolRouter.Refuse("That is a 3.0 building: add its parts with the toolbar or its right-click menu.");
+            return true;
+        }
+
         static Vector3 SpawnPoint()
         {
             var view = SceneView.lastActiveSceneView;

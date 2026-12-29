@@ -335,6 +335,8 @@ namespace BasicBuilder.EditorTools
                 var b = t.GetComponentInParent<Building>();
                 if (b != null) return b;
             }
+            // M7.6b: a 3.0 building is worked on: not the scene's only 2.x one
+            if (BuilderContext.ActiveBackend == BackendKind.Plan || t != null && t.GetComponentInParent<BuildingData>(true) != null) return null;
             var all = Object.FindObjectsByType<Building>(FindObjectsSortMode.None);
             return all.Length == 1 ? all[0] : null;
         }

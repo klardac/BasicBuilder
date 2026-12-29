@@ -615,6 +615,14 @@ namespace BasicBuilder.EditorTools
                 if (t.kind == DragKind.Part)
                 {
                     var pid = t.part;
+                    // M7.6b: an array's copy is no part of the plan: it is made unique, removed, or its array deleted
+                    bool copy = PlanArrays.CopyOf(d, pid, out var copyOf);
+                    if (copy)
+                    {
+                        menu.AddItem(new GUIContent("Make Unique"), false, () => { if (PlanArrays.MakeUnique(d, pid)) ClearSelection(); });
+                        menu.AddItem(new GUIContent("Remove Copy"), false, () => { if (PlanArrays.Remove(d, pid)) ClearSelection(); });
+                        menu.AddItem(new GUIContent("Delete Array"), false, () => { if (RemovePart(d, copyOf.array)) ClearSelection(); });
+                    }
                     if (BuildingPlanOps.Stairs(p, pid) != null)
                     {
                         foreach (var (name, by) in new[] { ("Turn Left", -90f), ("Turn Right", 90f) })
@@ -624,7 +632,7 @@ namespace BasicBuilder.EditorTools
                         foreach (var (name, sides) in new[] { ("Railing Left", new[] { RailingSide.Left }), ("Railing Right", new[] { RailingSide.Right }), ("Railing Both", new[] { RailingSide.Left, RailingSide.Right }) })
                             menu.AddItem(new GUIContent(name), false, () => StairsRailings(d, pid, sides));
                     if (p.railings.Find(r => r.id == pid) is PlanRailing rl && !rl.stairs.IsNone) menu.AddItem(new GUIContent("Detach from Stairs"), false, () => { if (DetachRailing(d, pid) is string why) BuilderToolRouter.Refuse(why); });
-                    menu.AddItem(new GUIContent("Delete"), false, () => { if (RemovePart(d, pid)) ClearSelection(); });
+                    if (!copy) menu.AddItem(new GUIContent("Delete"), false, () => { if (RemovePart(d, pid)) ClearSelection(); });
                 }
                 else if (t.IsRoof)
                 {
@@ -1047,7 +1055,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>
         internal static bool RemovePart(BuildingData d, PartId id)
         {
-            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id) || BuildingPlanOps.RemoveMoulding(p, id) || BuildingPlanOps.RemoveRug(p, id));
+            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id) || BuildingPlanOps.RemoveMoulding(p, id) || BuildingPlanOps.RemoveRug(p, id) || BuildingPlanOps.RemoveCutter(p, id) || BuildingPlanOps.RemoveArray(p, id));
             PlanMeshes.Build(d);
             return ok;
         }
