@@ -176,28 +176,14 @@ namespace BasicBuilder.EditorTools
             var f = new PlanFields(d, PartKind.Stairs, i, id);
             var st = f.plan.stairs[i];
             Title("Stairs");
+            f.Enum("Kind", st.kind, (q, v) => q.stairs[i].kind = v, "Straight (flights and landings) or spiral, round a post.");
+            if (st.kind == StairsKind.Spiral) { Spiral(d, f, i, id, st); return; }
             PlanFields.Info("Flights and landings", st.modules.Count.ToString());
             if (Fold("Shape"))
             {
                 f.Length("Width", st.width, (q, v) => q.stairs[i].width = v, 0.3f, 4f);
                 f.Length("Going", st.going, (q, v) => q.stairs[i].going = v, 0.15f, 0.5f, "Each step's depth.");
-                f.Toggle("Rise From Level", st.autoRise, (q, v) => q.stairs[i].autoRise = v, "Climbs to the level they go up to.");
-                if (st.autoRise)
-                {
-                    // M4.4: the level they arrive at, by its id: any level above theirs
-                    var from = f.plan.levels.FirstOrDefault(l => l.id == st.level);
-                    var above = f.plan.levels.Where(l => l.elevation > from.elevation + 1e-4f).OrderBy(l => l.elevation).ToList();
-                    var target = PlanGeometry.StairsTarget(f.plan, st);
-                    if (above.Count > 0)
-                    {
-                        int at = Mathf.Max(0, above.FindIndex(l => l.id == target));
-                        var names = above.Select(l => $"Level {f.plan.levels.IndexOf(l) + 1} ({Units.Length(l.elevation)})").ToArray();
-                        int to = EditorGUILayout.Popup(new GUIContent("Up To", "The level they arrive at: their rise follows it when the levels move."), at, names);
-                        if (to != at) { var lid = above[to].id; PlanFields.Commit(d, "Up To", q => q.stairs[i].toLevel = lid); }
-                    }
-                    PlanFields.ReadOnly("Rise", Units.Length(PlanGeometry.StairsRise(f.plan, st)), above.Count > 0 ? "Follows the level they go up to. Turn off Rise From Level to set it." : "Up to this level's height (there is no level above).");
-                }
-                else f.Length("Rise", st.rise, (q, v) => q.stairs[i].rise = v, 0.1f, 8f);
+                RiseFields(d, f, i, st);
                 f.Toggle("Steps From Riser", st.autoSteps, (q, v) => q.stairs[i].autoSteps = v, "As many steps as the target riser height gives.");
                 if (st.autoSteps) f.Length("Target Riser", st.targetRiser, (q, v) => q.stairs[i].targetRiser = v, 0.1f, 0.25f);
                 f.Enum("Style", st.style, (q, v) => q.stairs[i].style = v);
@@ -222,6 +208,28 @@ namespace BasicBuilder.EditorTools
             CutFold(d, id);
             var railing = f.plan.railings.FirstOrDefault(r => r.stairs == id);
             Buttons(("Select Railing", railing != null, () => Select(d, railing.id)), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        // the level they climb to and their rise, shared by straight and spiral stairs
+        static void RiseFields(BuildingData d, PlanFields f, int i, PlanStairs st)
+        {
+                f.Toggle("Rise From Level", st.autoRise, (q, v) => q.stairs[i].autoRise = v, "Climbs to the level they go up to.");
+                if (st.autoRise)
+                {
+                    // M4.4: the level they arrive at, by its id: any level above theirs
+                    var from = f.plan.levels.FirstOrDefault(l => l.id == st.level);
+                    var above = f.plan.levels.Where(l => l.elevation > from.elevation + 1e-4f).OrderBy(l => l.elevation).ToList();
+                    var target = PlanGeometry.StairsTarget(f.plan, st);
+                    if (above.Count > 0)
+                    {
+                        int at = Mathf.Max(0, above.FindIndex(l => l.id == target));
+                        var names = above.Select(l => $"Level {f.plan.levels.IndexOf(l) + 1} ({Units.Length(l.elevation)})").ToArray();
+                        int to = EditorGUILayout.Popup(new GUIContent("Up To", "The level they arrive at: their rise follows it when the levels move."), at, names);
+                        if (to != at) { var lid = above[to].id; PlanFields.Commit(d, "Up To", q => q.stairs[i].toLevel = lid); }
+                    }
+                    PlanFields.ReadOnly("Rise", Units.Length(PlanGeometry.StairsRise(f.plan, st)), above.Count > 0 ? "Follows the level they go up to. Turn off Rise From Level to set it." : "Up to this level's height (there is no level above).");
+                }
+                else f.Length("Rise", st.rise, (q, v) => q.stairs[i].rise = v, 0.1f, 8f);
         }
 
         // ------------------------------------------------------------------ cutters (M7.3)

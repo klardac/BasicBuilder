@@ -423,6 +423,15 @@ namespace BasicBuilder.EditorTools
             float thickness = s.top - s.bottom, headroom = Mathf.Max(1.5f, f.headroom), margin = Mathf.Max(0f, f.stairwellMargin);
             foreach (var st in p.stairs)
             {
+                if (st.kind == StairsKind.Spiral)
+                {
+                    // M7.5: over the steps with too little headroom, a slice round the axis (or a whole circle)
+                    float over = s.top - StairsOrigin(p, st).y, rise = StairsRise(p, st);
+                    if (over < 0.5f || over > rise + 0.06f) continue;
+                    var sw = SpiralWell(p, st, over, thickness, headroom, margin);
+                    if (sw != null && Overlaps(sw, s.outline)) wells.Add(sw);
+                    continue;
+                }
                 var spec = Stairs(p, st);
                 var origin = StairsOrigin(p, st);
                 float up = s.top - origin.y; // the floor's top over the stairs' foot

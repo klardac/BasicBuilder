@@ -125,11 +125,55 @@ namespace BasicBuilder
         public Material material, second, third;
     }
 
+    /// <summary>Straight stairs (flights and landings) or spiral ones (M7.5).</summary>
+    public enum StairsKind { Straight = 0, Spiral = 1 }
+
+    /// <summary>A spiral stairs' collider (M7.5), with the building's Simple colliders; Mesh colliders take its mesh.</summary>
+    public enum SpiralCollider
+    {
+        None = 0,
+        /// <summary>A plain block over each step.</summary>
+        Simple = 1,
+        /// <summary>One smooth helical slope (characters walk up it): the default.</summary>
+        Ramp = 2,
+        /// <summary>The exact steps.</summary>
+        Mesh = 3,
+    }
+
+    /// <summary>
+    /// A spiral stairs' shape (M7.5, 2.43's Spiral Stairs): steps between two radii round a vertical axis at the stairs'
+    /// position, turning <see cref="totalAngle"/> degrees from <see cref="startAngle"/> (clockwise from the stairs' forward).
+    /// </summary>
+    [Serializable]
+    public struct PlanSpiralSettings
+    {
+        [Min(0.02f)] public float innerRadius;
+        [Min(0.4f)] public float outerRadius;
+        [Range(90f, 1080f)] public float totalAngle;
+        public float startAngle;
+        /// <summary>Turns clockwise seen from above, going up.</summary>
+        public bool clockwise;
+        public bool centerPost;
+        [Min(0.02f)] public float postRadius;
+        [Min(0.01f)] public float stepThickness;
+        /// <summary>The stairwell a whole circle round the stairs, not only over the steps that need it.</summary>
+        public bool circularWell;
+        public SpiralCollider collider;
+
+        public static PlanSpiralSettings Default => new PlanSpiralSettings
+        {
+            innerRadius = 0.1f, outerRadius = 1f, totalAngle = 360f, centerPost = true, postRadius = 0.1f, stepThickness = 0.05f, collider = SpiralCollider.Ramp,
+        };
+    }
+
     /// <summary>Stairs on a level, as 2.43's (flights and landings), standing at <see cref="position"/> turned by <see cref="rotation"/> degrees.</summary>
     [Serializable]
     public sealed class PlanStairs
     {
         public PartId id;
+        /// <summary>Straight (its <see cref="modules"/>) or spiral (its <see cref="spiral"/>); the level, rise, riser and materials are shared.</summary>
+        public StairsKind kind;
+        public PlanSpiralSettings spiral = PlanSpiralSettings.Default;
         public PartId level;
         /// <summary>The level they go up to (M4.1); none or gone: the next one up. Their rise follows its height.</summary>
         public PartId toLevel;
@@ -172,6 +216,8 @@ namespace BasicBuilder
         /// </summary>
         public List<float> heights = new List<float>();
         public float going;
+        /// <summary>Taken off spiral stairs (M7.5): one smooth helix through its corners, not flights of treads.</summary>
+        public bool smooth;
         public RailingSide side;
         [Min(0f)] public float inset = 0.05f;
         [Min(0.3f)] public float height = 1f;

@@ -54,7 +54,7 @@ namespace BasicBuilder.EditorTools
 
         public static Vector3 StairsOrigin(BuildingPlan p, PlanStairs st) => new Vector3(st.position.x, LevelOf(p, st.level).elevation + st.baseOffset, st.position.y);
 
-        public static Quaternion StairsTurn(PlanStairs st) => Quaternion.Euler(0f, st.rotation, 0f);
+        public static Quaternion StairsTurn(PlanStairs st) => Quaternion.Euler(0f, st.rotation + (st.kind == StairsKind.Spiral ? st.spiral.startAngle : 0f), 0f);
 
         public static Material[] StairsMaterials(BuildingPlan p, PlanStairs st)
         {
@@ -65,12 +65,14 @@ namespace BasicBuilder.EditorTools
 
         public static void MeshStairs(MeshBuilder mb, BuildingPlan p, PlanStairs st)
         {
+            if (st.kind == StairsKind.Spiral) { MeshSpiral(mb, p, st); return; }
             StairMesher.Build(mb, Stairs(p, st), st.style == StairStyle.Ramp);
             mb.Move(0, Vector3.zero, StairsTurn(st), StairsOrigin(p, st));
         }
 
         public static string StairsSignature(BuildingPlan p, PlanStairs st, Material[] mats)
         {
+            if (st.kind == StairsKind.Spiral) return SpiralSignature(p, st, mats);
             var sb = new StringBuilder(160);
             void F(float v) => sb.Append(v.ToString("R", CultureInfo.InvariantCulture)).Append(',');
             var s = Stairs(p, st);
@@ -168,10 +170,11 @@ namespace BasicBuilder.EditorTools
             if (st != null)
             {
                 // along its stairs, wherever they stand
-                var ss = Stairs(p, st);
-                spec.going = ss.going;
                 turn = StairsTurn(st);
                 at = StairsOrigin(p, st);
+                if (st.kind == StairsKind.Spiral) { spec.going = 0f; spec.path.AddRange(SpiralRail(p, st, rl)); return spec; } // as 2.43 (no treads: one helix)
+                var ss = Stairs(p, st);
+                spec.going = ss.going;
                 spec.path.AddRange(RailingMesher.FromStairs(ss, rl.side, rl.inset));
                 return spec;
             }
@@ -180,12 +183,23 @@ namespace BasicBuilder.EditorTools
             {
                 // taken off its stairs: it keeps their slope (a sloping part steps with treads of its going)
                 spec.going = Mathf.Max(0.05f, rl.going);
+                int last = rl.points.Count - 1;
                 for (int i = 0; i < rl.points.Count; i++)
-                    spec.path.Add(new RailNode
+                {
+                    var node = new RailNode
                     {
                         p = new Vector3(rl.points[i].x, rl.heights[i], rl.points[i].y), hard = true,
                         pitch = i + 1 < rl.points.Count && Mathf.Abs(rl.heights[i + 1] - rl.heights[i]) > 1e-4f,
-                    });
+                    };
+                    if (rl.smooth && i > 0 && i < last)
+                    {
+                        // off spiral stairs: the helix it was (its tangent the chord between its neighbours, flat), no treads
+                        var t = rl.points[i + 1] - rl.points[i - 1];
+                        node.hard = false; node.tangent = new Vector3(t.x, 0f, t.y).normalized;
+                    }
+                    if (rl.smooth) node.pitch = false;
+                    spec.path.Add(node);
+                }
                 spec.closed = false;
                 return spec;
             }

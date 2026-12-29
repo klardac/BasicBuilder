@@ -178,6 +178,7 @@ namespace BasicBuilder
                 if (!levels.Contains(st.level)) Bad("stairs " + st.id + " are on no level");
                 if (!st.modules.Exists(m => m.kind == StairModuleKind.Flight)) Bad("stairs " + st.id + " have no flight");
                 if (!Finite(st.position.x) || !Finite(st.position.y) || !Finite(st.rotation) || !Finite(st.baseOffset) || !(st.width > 0f) || !(st.going > 0f) || !(st.rise > 0f) || !(st.targetRiser > 0f)) Bad("stairs " + st.id + " have a bad size");
+                if (st.kind == StairsKind.Spiral && SpiralProblem(st.spiral) is string why) Bad("spiral stairs " + st.id + ": " + why);
             }
             foreach (var rl in p.railings)
             {
@@ -531,6 +532,31 @@ namespace BasicBuilder
         }
 
         public static PlanStairs Stairs(BuildingPlan p, PartId id) => p.stairs.Find(s => s.id == id);
+
+        /// <summary>Spiral stairs (M7.5): 2.43's 1 m radius, one turn, 19 cm risers; their railing is added apart.</summary>
+        public static PartId AddSpiralStairs(BuildingPlan p, PartId level, Vector2 position, float rotation = 0f)
+        {
+            var id = AddStairs(p, level, position, rotation);
+            var st = Stairs(p, id);
+            if (st == null) return id;
+            st.kind = StairsKind.Spiral;
+            st.spiral = PlanSpiralSettings.Default;
+            st.targetRiser = 0.19f;
+            return id;
+        }
+
+        /// <summary>Why a spiral's sizes cannot be made, in words; null when they can.</summary>
+        public static string SpiralProblem(PlanSpiralSettings s)
+        {
+            if (!Finite(s.innerRadius) || !Finite(s.outerRadius) || !Finite(s.totalAngle) || !Finite(s.startAngle) || !Finite(s.postRadius) || !Finite(s.stepThickness)) return "a size is not a number";
+            if (s.innerRadius < 0.02f) return "the inner radius is under 2 cm";
+            if (s.outerRadius < 0.4f) return "the outer radius is under 40 cm";
+            if (s.outerRadius < s.innerRadius + 0.2f) return "the steps are under 20 cm wide (outer radius less than inner + 0.2 m)";
+            if (s.totalAngle < 90f - 1e-3f || s.totalAngle > 1080f + 1e-3f) return "the turn is outside 90 to 1080 degrees";
+            if (s.centerPost && (s.postRadius < 0.02f || s.postRadius > s.innerRadius + 1e-4f)) return "the post is thinner than 2 cm or wider than the steps' inner radius";
+            if (s.stepThickness < 0.01f) return "the steps are thinner than 1 cm";
+            return null;
+        }
 
         /// <summary>The lowest level above <paramref name="level"/>; none when it is the top one.</summary>
         public static PartId LevelAbove(BuildingPlan p, PartId level)

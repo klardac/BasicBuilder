@@ -398,6 +398,38 @@ namespace BasicBuilder.Tests
             Assert.IsNotNull(PlanGeometry.Moulding(d.Plan, 0, m[0]), "made");
         }
 
+        [Test]
+        public void A243SpiralStairs_AreConverted_TheirStepsPostAndRailingWithin0_1Mm()
+        {
+            var o = OldHouse("Spiral", 320f);
+            var level = o.b.GetLevels()[0];
+            var sp = StairOps.CreateSpiral(level.transform, new Vector3(5f, 0f, 4f));
+            sp.transform.localRotation = Quaternion.Euler(0f, 30f, 0f);
+            sp.turn = 270f; sp.clockwise = true; sp.radius = 1.2f; sp.columnRadius = 0.12f; sp.railingHeight = 0.95f;
+            BuilderSystem.Refresh(sp, true);
+            var (mesh, m, _) = Copy(sp, o.b.transform);
+            var old = mesh.vertices.Select(v => m.MultiplyPoint3x4(v)).ToArray();
+            Object.DestroyImmediate(mesh);
+            Assert.IsTrue(PlanConvert.Analyze(o.b).Supported, PlanConvert.Analyze(o.b).ToMarkdown());
+            var d = Convert(o.b);
+            var st = d.Plan.stairs.Single(x => x.kind == StairsKind.Spiral);
+            Assert.AreEqual((270f, true, 1.2f, 0.12f), (st.spiral.totalAngle, st.spiral.clockwise, st.spiral.outerRadius, st.spiral.innerRadius));
+            var rl = d.Plan.railings.Single(x => x.stairs == st.id);
+            Assert.IsTrue(PlanGeometry.SpiralOuter(st, rl.side));
+            var mb = new MeshBuilder();
+            PlanGeometry.MeshStairs(mb, d.Plan, st);
+            var spec = PlanGeometry.Railing(d.Plan, rl, out var turn, out var at);
+            var rail = new MeshBuilder();
+            PlanGeometry.MeshRailing(rail, spec, turn, at);
+            mb.Append(rail, new int[rail.SubmeshCount]);
+            var made = mb.ToMesh("t", null, false);
+            var now = made.vertices;
+            Object.DestroyImmediate(made);
+            float Worst(Vector3[] a, Vector3[] b) { float w = 0f; foreach (var x in a) { float best = float.MaxValue; foreach (var y in b) best = Mathf.Min(best, (x - y).sqrMagnitude); w = Mathf.Max(w, best); } return Mathf.Sqrt(w); }
+            Assert.Less(Worst(now, old), 1e-4f, "every 3.0 vertex on 2.43's");
+            Assert.Less(Worst(old, now), 1e-4f, "and every 2.43 vertex on 3.0's");
+        }
+
         static int CountOf(Transform root, string holder)
         {
             var h = root.Find(holder);

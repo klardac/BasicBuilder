@@ -49,13 +49,14 @@ namespace BasicBuilder.EditorTools
             typeof(BuilderArray), typeof(BuilderArrayCopy), // M7.2c: Line, Fit and Grid arrays of columns, walls, stairs and railings
             typeof(BuilderUv), // M7.5: on the building, a wall, a floor or a roof (else a blocker)
             typeof(BuilderMoulding), // M7.5: on its wall
+            typeof(BuilderSpiralStairs), // M7.5: 3.0 spiral stairs, their railing a plan railing
         };
         // generators and bake hints: their parts are converted, their settings go (said in the report)
         static readonly HashSet<Type> Dropped = new HashSet<Type> { typeof(BuilderHouse), typeof(BuilderRoom), typeof(BuilderBakeScope) };
         static readonly HashSet<Type> Blocking = new HashSet<Type>
         {
             typeof(BuilderBooleanCutter),
-            typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderSpiralStairs), typeof(BuilderPlanImage),
+            typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderPlanImage),
         };
 
         // a 2.x part's Texture Tiling (UV) as a 3.0 UV override (off: none, or it is turned off)
@@ -356,6 +357,40 @@ namespace BasicBuilder.EditorTools
                 if (st.colliderMode != StairCollider.Ramp) r.notes.Add($"{Name(st)}: its collider becomes 3.0's ramp");
                 stairIds[st] = id;
                 sources[st.gameObject] = id;
+                r.stairs++;
+            }
+            foreach (var sp in b.GetComponentsInChildren<BuilderSpiralStairs>(true))
+            {
+                if (Copied(sp)) continue; // a 2.x array's copy: made again from its array
+                var level = LevelOf(sp, out bool lok);
+                var m = Space(sp, out bool sok);
+                if (!lok || !sok) continue;
+                var o = m.MultiplyPoint3x4(Vector3.zero);
+                var id = BuildingPlanOps.AddSpiralStairs(p, level.id, new Vector2(o.x, o.z), Yaw(m, Vector3.forward));
+                var ps = BuildingPlanOps.Stairs(p, id);
+                ps.baseOffset = o.y - level.elevation;
+                ps.autoRise = sp.autoRise; ps.rise = sp.rise; ps.targetRiser = sp.targetRiser;
+                ps.spiral = new PlanSpiralSettings
+                {
+                    innerRadius = sp.columnRadius, outerRadius = sp.radius, totalAngle = sp.turn, clockwise = sp.clockwise,
+                    centerPost = sp.column, postRadius = sp.columnRadius, stepThickness = sp.stepThickness,
+                    collider = sp.colliderMode == StairCollider.None || (int)sp.colliderMode < 0 && !sp.generateCollider ? SpiralCollider.None
+                        : sp.colliderMode == StairCollider.Ramp ? SpiralCollider.Ramp : SpiralCollider.Mesh,
+                };
+                ps.stepMaterial = sp.stepMaterial; ps.sideMaterial = sp.columnMaterial;
+                if (sp.railing)
+                {
+                    // 2.43's railing round the outside, as its mesher made it
+                    var rl = BuildingPlanOps.Railing(p, BuildingPlanOps.AddRailing(p, level.id, null, false, id));
+                    var d0 = new RailingSpec();
+                    rl.side = PlanGeometry.SpiralSide(ps, true); rl.inset = 0.04f; rl.height = sp.railingHeight;
+                    rl.railShape = RailingShape.Round; rl.bottomRail = false; rl.infill = RailingInfill.Balusters; rl.balusterShape = RailingShape.Round; rl.postSpacing = 100f;
+                    rl.railWidth = d0.railWidth; rl.railHeight = d0.railHeight; rl.bottomRailHeight = d0.bottomRailHeight; rl.postSize = d0.postSize;
+                    rl.balusterSize = d0.balusterSize; rl.balusterGap = d0.balusterGap; rl.panelThickness = d0.panelThickness; rl.barCount = d0.barCount;
+                    rl.postCap = d0.postCap; rl.turnedBalusters = d0.turned;
+                    rl.railMaterial = sp.railingMaterial != null ? sp.railingMaterial : sp.columnMaterial != null ? sp.columnMaterial : sp.stepMaterial;
+                }
+                sources[sp.gameObject] = id;
                 r.stairs++;
             }
             foreach (var c in b.GetComponentsInChildren<BuilderColumn>(true))

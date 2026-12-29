@@ -654,6 +654,7 @@ namespace BasicBuilder.EditorTools
                     var at = new Vector2(t.local.x, t.local.z);
                     var level = f.level;
                     menu.AddItem(new GUIContent("Add Stairs Here"), false, () => AddStairs(d, level, at));
+                    menu.AddItem(new GUIContent("Add Spiral Stairs Here"), false, () => AddSpiralStairs(d, level, at));
                     if (t.kind == DragKind.Hole) { var hid = f.holes[t.floorHole].id; menu.AddItem(new GUIContent("Remove Hole"), false, () => RemoveHole(d, hid)); }
                     else menu.AddItem(new GUIContent("Add Hole Here"), false, () => AddHole(d, fid, at));
                     if (f.source != OutlineSource.Independent) menu.AddItem(new GUIContent("Unlink Floor"), false, () => UnlinkFloor(d, fid));
@@ -922,6 +923,26 @@ namespace BasicBuilder.EditorTools
             return id;
         }
 
+        /// <summary>Spiral stairs (M7.5) at a plan point of a level, with their outer railing, one Undo step; selected.</summary>
+        internal static PartId AddSpiralStairs(BuildingData d, PartId level, Vector2 at)
+        {
+            var id = PartId.None;
+            PlanEdits.Edit(d, "Add Spiral Stairs", p =>
+            {
+                id = BuildingPlanOps.AddSpiralStairs(p, level, at);
+                var st = BuildingPlanOps.Stairs(p, id);
+                if (st == null) return false;
+                var rl = BuildingPlanOps.Railing(p, BuildingPlanOps.AddRailing(p, level, null, false, id));
+                if (rl == null) return false;
+                rl.side = PlanGeometry.SpiralSide(st, true);
+                rl.inset = 0.04f; // 2.43's
+                return true;
+            });
+            PlanMeshes.Build(d);
+            if (!id.IsNone) SelectId(d, id);
+            return id;
+        }
+
         /// <summary>
         /// Deletes a level and everything on it, one Undo step (M4.4a). Stairs from other levels that go up to it are not tied
         /// to another level unasked: <paramref name="relink"/> null asks (tie them to the next level up, delete them, or
@@ -994,6 +1015,7 @@ namespace BasicBuilder.EditorTools
             pieces.RemoveAll(x => x.points.Count < 2);
             if (pieces.Count == 0) return "That railing has nothing to keep.";
             float going = spec.going, baseOffset = st.baseOffset;
+            bool smooth = st.kind == StairsKind.Spiral;
             var ids = made;
             bool ok = PlanEdits.Edit(d, "Detach Railing", q =>
             {
@@ -1005,7 +1027,7 @@ namespace BasicBuilder.EditorTools
                     var c = k == 0 ? r : JsonUtility.FromJson<PlanRailing>(JsonUtility.ToJson(r));
                     if (k > 0) { c.id = PartId.New(); q.railings.Insert(at0 + k, c); }
                     c.stairs = PartId.None; c.closed = false; c.baseOffset = baseOffset;
-                    c.points = pieces[k].points; c.heights = pieces[k].heights; c.going = going;
+                    c.points = pieces[k].points; c.heights = pieces[k].heights; c.going = going; c.smooth = smooth;
                     ids.Add(c.id);
                 }
                 return true;

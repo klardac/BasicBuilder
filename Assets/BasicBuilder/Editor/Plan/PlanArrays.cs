@@ -174,6 +174,7 @@ namespace BasicBuilder.EditorTools
                             c.id = D(st.id); c.position = move(st.position); c.rotation = Yaw(st.rotation); c.baseOffset += up;
                             // mirrored: they turn the other way
                             if (mirror) for (int k = 0; k < c.modules.Count; k++) { var m = c.modules[k]; m.turn = Turned(m.turn); c.modules[k] = m; }
+                            if (mirror) { c.spiral.clockwise = !c.spiral.clockwise; c.spiral.startAngle = -c.spiral.startAngle; } // a spiral: its railings' sides swap below, so the outer stays outer
                             p.stairs.Add(c);
                             Note(c.id, s);
                             foreach (var rl in railings)

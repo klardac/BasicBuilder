@@ -358,6 +358,7 @@ namespace BasicBuilder.EditorTools
                     }
                     foreach (var st in p.stairs)
                     {
+                        if (st.kind == StairsKind.Spiral) { PlanGeometry.SpiralCollider(mb, p, st); continue; } // M7.5: its own mode
                         // a smooth ramp over each flight, easy for a character to walk (2.43's Ramp collider)
                         var r = new MeshBuilder { keepPrimitives = false };
                         StairMesher.Build(r, PlanGeometry.Stairs(p, st), true);
