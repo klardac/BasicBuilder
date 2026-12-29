@@ -463,7 +463,7 @@ namespace BasicBuilder.EditorTools
         };
 
         // its corners the other way round, each edge keeping its id (as BuildingPlanOps.Reverse, its faces left as they are)
-        static void Reverse(PlanWall w)
+        internal static void Reverse(PlanWall w)
         {
             int n = w.corners.Count, edges = w.EdgeCount;
             var between = new Dictionary<(PartId, PartId), PartId>();

@@ -129,6 +129,20 @@ namespace BasicBuilder.EditorTools
                         EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<GameObject>(BuildingPresets.SaveBuilding(building, building.name)));
                 EditorGUILayout.LabelField("Click one to place it at the middle of the Scene view; each copy is edited on its own.", EditorStyles.centeredGreyMiniLabel);
             }
+            else if (Selection.activeGameObject != null && Selection.activeGameObject.GetComponentInParent<BuildingData>() is BuildingData pd)
+            {
+                // M7.9c: a 3.0 building's room (the selected one, else every room of its active level)
+                DirectEdit.SelectedPart(out var sd, out var sel);
+                var picked = sd == pd && BuildingPlanOps.Room(pd.Plan, sel) != null ? new List<PartId> { sel }
+                    : pd.Plan.rooms.Where(r => r.level == BuilderContext.ActiveLevelId).Select(r => r.id).ToList();
+                using (new EditorGUI.DisabledScope(picked.Count == 0))
+                    if (GUILayout.Button(picked.Count == 1 ? "Save The Selected 3.0 Room As A Template" : picked.Count > 1 ? $"Save The Level's {picked.Count} Rooms As A Template" : "Select a 3.0 room to save it as a template"))
+                    {
+                        var t = PlanRoomTemplates.Save(pd, picked, picked.Count == 1 ? BuildingPlanOps.Room(pd.Plan, picked[0]).name : pd.name + " Rooms");
+                        if (t != null) EditorGUIUtility.PingObject(t);
+                    }
+                EditorGUILayout.LabelField("Click a 3.0 template, then click in the Scene view: R turns it, X / Z mirror it, Esc stops.", EditorStyles.centeredGreyMiniLabel);
+            }
             else
             {
                 using (new EditorGUI.DisabledScope(rooms.Count == 0))
@@ -153,6 +167,20 @@ namespace BasicBuilder.EditorTools
                 GUI.Label(new Rect(r.x, r.yMax - 24, r.width, 18), BuildingPresets.Info(p), EditorStyles.centeredGreyMiniLabel);
                 Interact(r, null, () => Place(p));
             });
+            if (roomsTab)
+            {
+                // M7.9c: 3.0 room templates: placed by a click in the Scene view
+                var temps = PlanRoomTemplates.All().Where(p => Matches(p.name, presetSearch)).ToList();
+                if (temps.Count > 0) EditorGUILayout.LabelField("3.0 Room Templates", EditorStyles.boldLabel);
+                Grid(temps.Count, 170f, 60f, (i, r) =>
+                {
+                    var p = temps[i];
+                    EditorGUI.DrawRect(new Rect(r.x + 4, r.y + 4, r.width - 8, r.height - 8), new Color(0.2f, 0.2f, 0.22f));
+                    GUI.Label(new Rect(r.x, r.y + 12, r.width, 18), p.name, EditorStyles.centeredGreyMiniLabel);
+                    GUI.Label(new Rect(r.x, r.y + 30, r.width, 18), $"3.0 · {p.rooms.Count} room(s)", EditorStyles.centeredGreyMiniLabel);
+                    Interact(r, p, () => PlanTemplatePlacer.Start(p));
+                });
+            }
             if (!roomsTab)
             {
                 // M7.7: 3.0 building presets (a plan each): placed on their own

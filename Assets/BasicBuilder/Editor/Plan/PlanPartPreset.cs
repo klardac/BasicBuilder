@@ -21,12 +21,15 @@ namespace BasicBuilder.EditorTools
         public PlanRug rug;
         public PlanCutter cutter;
         public PlanArray array;
+        // M7.9c: a room's: its name (given only if asked) and the settings of the floor following it
+        public PlanRoom room;
+        public PlanFloor roomFloor;
 
         public object Part => kind switch
         {
             PartKind.Wall => wall, PartKind.Opening => opening, PartKind.Floor => floor, PartKind.Roof => roof,
             PartKind.Stairs => stairs, PartKind.Railing => railing, PartKind.Column => column,
-            PartKind.Moulding => moulding, PartKind.Rug => rug, PartKind.Cutter => cutter, PartKind.Array => array, _ => null,
+            PartKind.Moulding => moulding, PartKind.Rug => rug, PartKind.Cutter => cutter, PartKind.Array => array, PartKind.Room => room, _ => null,
         };
     }
 }

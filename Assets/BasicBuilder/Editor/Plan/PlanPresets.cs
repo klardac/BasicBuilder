@@ -33,9 +33,9 @@ namespace BasicBuilder.EditorTools
         // what a preset never carries: where the part is and what it hangs on
         static readonly Dictionary<PartKind, string[]> Kept = new Dictionary<PartKind, string[]>
         {
-            [PartKind.Wall] = new[] { "id", "level", "corners", "closed", "zones", "faces" },
+            [PartKind.Wall] = new[] { "id", "level", "corners", "closed", "zones", "faces", "mouldings" }, // M7.9c: mouldings and rugs are parts of their own
             [PartKind.Opening] = new[] { "id", "wall", "edge", "along", "kind" },
-            [PartKind.Floor] = new[] { "id", "level", "source", "follow", "corners", "holes" },
+            [PartKind.Floor] = new[] { "id", "level", "source", "follow", "corners", "holes", "rugs" },
             [PartKind.Roof] = new[] { "id", "level", "source", "follow", "corners", "parts" },
             [PartKind.Stairs] = new[] { "id", "level", "toLevel", "position", "rotation" },
             [PartKind.Railing] = new[] { "id", "level", "points", "closed", "stairs", "heights", "going", "side" },
@@ -45,13 +45,14 @@ namespace BasicBuilder.EditorTools
             [PartKind.Rug] = new[] { "id", "at", "rotation" },
             [PartKind.Cutter] = new[] { "id", "level", "position", "rotation", "targetMode", "targets" },
             [PartKind.Array] = new[] { "id", "sources", "type", "mirrorPoint", "mirrorNormal", "excluded" },
+            [PartKind.Room] = new[] { "id", "level", "sides", "name" }, // M7.9c: its name only if asked
         };
 
         static Type TypeOf(PartKind kind) => kind switch
         {
             PartKind.Wall => typeof(PlanWall), PartKind.Opening => typeof(PlanOpening), PartKind.Floor => typeof(PlanFloor),
             PartKind.Roof => typeof(PlanRoof), PartKind.Stairs => typeof(PlanStairs), PartKind.Railing => typeof(PlanRailing), PartKind.Column => typeof(PlanColumn),
-            PartKind.Moulding => typeof(PlanMoulding), PartKind.Rug => typeof(PlanRug), PartKind.Cutter => typeof(PlanCutter), PartKind.Array => typeof(PlanArray), _ => null,
+            PartKind.Moulding => typeof(PlanMoulding), PartKind.Rug => typeof(PlanRug), PartKind.Cutter => typeof(PlanCutter), PartKind.Array => typeof(PlanArray), PartKind.Room => typeof(PlanRoom), _ => null,
         };
 
         public static bool Kinds(PartKind kind) => Kept.ContainsKey(kind);
@@ -60,7 +61,7 @@ namespace BasicBuilder.EditorTools
         {
             PartKind.Wall => p.walls[index], PartKind.Opening => p.openings[index], PartKind.Floor => p.floors[index],
             PartKind.Roof => p.roofs[index], PartKind.Stairs => p.stairs[index], PartKind.Railing => p.railings[index], PartKind.Column => p.columns[index],
-            PartKind.Moulding => Mouldings(p)[index], PartKind.Rug => Rugs(p)[index], PartKind.Cutter => p.cutters[index], PartKind.Array => p.arrays[index], _ => null,
+            PartKind.Moulding => Mouldings(p)[index], PartKind.Rug => Rugs(p)[index], PartKind.Cutter => p.cutters[index], PartKind.Array => p.arrays[index], PartKind.Room => p.rooms[index], _ => null,
         };
 
         // M7.8: a wall's mouldings and a floor's rugs counted through the building, walls (floors) in order: a preset's index
@@ -116,7 +117,13 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>M8.1: every material the plan holds changed to what <paramref name="f"/> gives (in place).</summary>
-        internal static void Swap(BuildingPlan p, Func<Material, Material> f) => Walk(p, f);
+        internal static void Swap(object p, Func<Material, Material> f) => Walk(p, f);
+
+        /// <summary>M7.9c: a part's settings (not its place, shape or what it hangs on) given to another of its kind.</summary>
+        internal static void CopySettings(PartKind kind, object from, object to)
+        {
+            foreach (var f in Settings(kind)) f.SetValue(to, f.GetValue(Clone(from)));
+        }
 
         // a type that may hold materials: one, a list, or a part of the plan
         static bool Deep(Type t) => t == typeof(Material) || typeof(System.Collections.IList).IsAssignableFrom(t) ||
@@ -161,6 +168,7 @@ namespace BasicBuilder.EditorTools
             Fill(preset, p, kind, index);
             object part = preset.Part; // an opening, a struct: settled in one box, kept
             if (!Settle(part, how, saved)) { Object.DestroyImmediate(preset); return null; }
+            if (kind == PartKind.Room && preset.roomFloor != null) Settle(preset.roomFloor, how, saved); // M7.9c: its floor's materials too
             if (kind == PartKind.Opening) preset.opening = (PlanOpening)part;
             UvTestScene.EnsureFolder(Folder);
             AssetDatabase.CreateAsset(preset, AssetDatabase.GenerateUniqueAssetPath($"{Folder}/{(string.IsNullOrWhiteSpace(name) ? kind.ToString() : name)}.asset"));
@@ -211,13 +219,41 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Rug: preset.rug = (PlanRug)copy; preset.rug.at = Vector2.zero; break;
                 case PartKind.Cutter: preset.cutter = (PlanCutter)copy; preset.cutter.targets.Clear(); preset.cutter.position = Vector3.zero; break;
                 case PartKind.Array: preset.array = (PlanArray)copy; preset.array.sources.Clear(); preset.array.excluded.Clear(); break;
+                case PartKind.Room:
+                {
+                    preset.room = (PlanRoom)copy; preset.room.sides.Clear();
+                    // the floor following it: its settings (not its outline, holes or rugs)
+                    var room = p.rooms[index].id;
+                    var fl = p.floors.Find(x => x.source == OutlineSource.FollowRoom && x.follow == room);
+                    preset.roomFloor = fl != null ? (PlanFloor)Clone(fl) : null;
+                    if (preset.roomFloor != null) { preset.roomFloor.id = preset.roomFloor.level = preset.roomFloor.follow = PartId.None; preset.roomFloor.corners.Clear(); preset.roomFloor.holes.Clear(); preset.roomFloor.rugs?.Clear(); }
+                    break;
+                }
             }
         }
 
         /// <summary>The preset's settings on the part (its place and shape kept), one Undo step; false when it does not fit or would break the plan.</summary>
-        public static bool Apply(BuildingData d, PlanPartPreset preset, PartKind kind, int index)
+        public static bool Apply(BuildingData d, PlanPartPreset preset, PartKind kind, int index, bool renameRoom = false)
         {
             if (d == null || !Fits(preset, d.Plan, kind, index)) return false;
+            if (kind == PartKind.Room)
+            {
+                // M7.9c: the floors following the room take its floor's settings; its name only if asked; its walls, openings and parts as they are
+                var floor = preset.roomFloor != null ? Clone(preset.roomFloor) : null;
+                string name = preset.room?.name;
+                bool done = PlanEdits.Edit(d, "Apply Preset " + preset.name, p =>
+                {
+                    var room = p.rooms[index];
+                    if (renameRoom && !string.IsNullOrEmpty(name)) room.name = name;
+                    if (floor != null)
+                        foreach (var fl in p.floors)
+                            if (fl.source == OutlineSource.FollowRoom && fl.follow == room.id)
+                                foreach (var f in Settings(PartKind.Floor)) f.SetValue(fl, f.GetValue(Clone(floor)));
+                    return true;
+                });
+                if (done) PlanMeshes.Build(d);
+                return done;
+            }
             var src = Clone(preset.Part);
             bool ok = PlanEdits.Edit(d, "Apply Preset " + preset.name, p => Set(p, kind, index, target => { foreach (var f in Settings(kind)) f.SetValue(target, f.GetValue(src)); }));
             if (ok) PlanMeshes.Build(d);

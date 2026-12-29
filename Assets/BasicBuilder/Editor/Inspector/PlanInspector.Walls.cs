@@ -304,6 +304,7 @@ namespace BasicBuilder.EditorTools
             Title("Room");
             PlanFields.Info("Sides", r.sides.Count.ToString());
             if (Fold("Room")) f.Text("Name", r.name, (q, v) => q.rooms[i].name = v);
+            if (Fold("Presets", false)) Presets(d, PartKind.Room, i); // M7.9c: its name and its floor's settings
             if (Fold($"Walls ({r.sides.Select(s => s.wall).Distinct().Count()})", false))
                 foreach (var wid in r.sides.Select(s => s.wall).Distinct())
                 {

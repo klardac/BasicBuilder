@@ -264,5 +264,54 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(1.5f, arr.step.z, 1e-5f);
             CollectionAssert.AreEqual(new[] { cid }, arr.sources, "its sources as they were");
         }
+
+        [Test]
+        public void ARoomPreset_GivesTheFloorFollowingARoomItsSettings_ItsNameOnlyIfAsked()
+        {
+            var a = Room(200f);
+            var b = Room(250f, 10f);
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GetAssetPath(BuilderSystem.DefaultMaterial(null)));
+            Assume.That(a.Plan.rooms.Count, Is.EqualTo(1));
+            var ra = a.Plan.rooms[0].id;
+            Assert.IsTrue(PlanFields.Commit(a, "Set", q =>
+            {
+                q.rooms[0].name = "Kitchen";
+                var fl = q.floors.Find(x => x.source == OutlineSource.FollowRoom && x.follow == ra);
+                fl.topMaterial = mat; fl.autoThickness = false; fl.thickness = 0.33f; fl.uv = new PlanUv { on = true, scale = new Vector2(2f, 2f) };
+            }));
+            var preset = PlanPresets.Save(a.Plan, PartKind.Room, 0, "Kitchen");
+            Assert.IsNotNull(preset.roomFloor);
+            var rb = b.Plan.rooms[0].id;
+            var fb = b.Plan.floors.Find(x => x.follow == rb).id;
+            var rug = PlanInspector.AddRug(b, fb);
+            string outline = string.Join(";", b.Plan.walls[0].corners.Select(c => c.position.ToString("F3")));
+            Assert.IsTrue(PlanPresets.Apply(b, preset, PartKind.Room, 0));
+            var got = BuildingPlanOps.Floor(b.Plan, fb);
+            Assert.AreSame(mat, got.topMaterial);
+            Assert.AreEqual(0.33f, got.thickness, 1e-5f);
+            Assert.IsTrue(got.uv.on);
+            Assert.AreEqual(OutlineSource.FollowRoom, got.source, "still following its room");
+            Assert.AreEqual(rb, got.follow);
+            Assert.AreEqual(1, got.rugs.Count, "its rug kept");
+            Assert.AreNotEqual("Kitchen", b.Plan.rooms[0].name, "its name kept");
+            Assert.AreEqual(outline, string.Join(";", b.Plan.walls[0].corners.Select(c => c.position.ToString("F3"))), "its walls as they were");
+            Assert.IsTrue(PlanPresets.Apply(b, preset, PartKind.Room, 0, renameRoom: true));
+            Assert.AreEqual("Kitchen", b.Plan.rooms[0].name);
+        }
+
+        [Test]
+        public void AWallsMouldings_AndAFloorsRugs_StayWithThem_NotInTheirPresets()
+        {
+            var a = Room(300f);
+            var b = Room(350f);
+            PlanInspector.AddMoulding(a, a.Plan.walls[0].id, MouldingPreset.Skirting);
+            PlanInspector.AddRug(a, a.Plan.floors[0].id);
+            var wp = PlanPresets.Save(a.Plan, PartKind.Wall, 0, "W");
+            var fp = PlanPresets.Save(a.Plan, PartKind.Floor, 0, "F");
+            Assert.IsTrue(PlanPresets.Apply(b, wp, PartKind.Wall, 0), "no moulding id twice");
+            Assert.IsTrue(PlanPresets.Apply(b, fp, PartKind.Floor, 0), "no rug id twice");
+            Assert.AreEqual(0, b.Plan.walls[0].mouldings.Count);
+            Assert.AreEqual(0, b.Plan.floors[0].rugs.Count);
+        }
     }
 }

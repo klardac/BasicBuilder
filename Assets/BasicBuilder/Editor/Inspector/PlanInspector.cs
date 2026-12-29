@@ -143,9 +143,12 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>M6.3: the part's presets: one applied (its place and shape kept), this part saved as one, one updated or duplicated; 2.43's too.</summary>
+        static bool renameRoom; // M7.9c: a room preset gives its name only when asked
+
         internal static void Presets(BuildingData d, PartKind kind, int index)
         {
             if (!PlanPresets.Kinds(kind)) return;
+            if (kind == PartKind.Room) renameRoom = EditorGUILayout.Toggle(new GUIContent("Rename Room", "The preset's room name too (off: only the floor's settings)."), renameRoom);
             var fit = PlanPresets.All(kind).Where(x => PlanPresets.Fits(x, d.Plan, kind, index)).Cast<Object>()
                 .Concat(PresetOps.All().Where(x => PlanPresets.KindOf(x) == kind)).ToList();
             using (new EditorGUILayout.HorizontalScope())
@@ -158,7 +161,7 @@ namespace BasicBuilder.EditorTools
                     {
                         var x = fit[presetPick];
                         presetNote = null;
-                        if (x is PlanPartPreset pp) PlanPresets.Apply(d, pp, kind, index);
+                        if (x is PlanPartPreset pp) PlanPresets.Apply(d, pp, kind, index, renameRoom);
                         else if (PlanPresets.Apply(d, (UnityEditor.Presets.Preset)x, kind, index, out var left) && left.Count > 0)
                             presetNote = $"From {x.name}, left out (no such setting in 3.0): {string.Join(", ", left)}.";
                     }
