@@ -52,8 +52,16 @@ namespace BasicBuilder.EditorTools
             {
                 var v = pk.vertices;
                 var tri = pk.triangles;
-                for (int i = 0; i < tri.Length; i += 3)
-                    if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; piece = pk.partOf[i / 3]; slot = pk.slotIn != null ? pk.slotIn[i / 3] : -1; }
+                var boxes = pk.chunks ??= Chunks(pk);
+                var inv = new Vector3(1f / dir.x, 1f / dir.y, 1f / dir.z);
+                for (int c = 0; c < boxes.Length; c++)
+                {
+                    // M9.4c: a run of triangles whose box the ray misses (or meets only past the nearest hit) is passed over
+                    if (!Meets(boxes[c], o, inv, t)) continue;
+                    int end = Mathf.Min(tri.Length, (c + 1) * Chunk * 3);
+                    for (int i = c * Chunk * 3; i < end; i += 3)
+                        if (Hit(o, dir, v[tri[i]], v[tri[i + 1]], v[tri[i + 2]], out float h) && h < t) { t = h; piece = pk.partOf[i / 3]; slot = pk.slotIn != null ? pk.slotIn[i / 3] : -1; }
+                }
             }
             // M7.3a: a big array's copies, in their cells
             if (PlanMeshes.RaycastCells(d, o, dir, ref t, out var ck, out int ci, out int cs)) { kind = ck; index = ci; slot = cs; local = o + dir * t; return true; }
@@ -61,6 +69,43 @@ namespace BasicBuilder.EditorTools
             kind = pk.kindOf[piece];
             index = pk.indexOf[piece];
             local = o + dir * t;
+            return true;
+        }
+
+        /// <summary>M9.4c: triangles in a run with one box (picking tests the box first).</summary>
+        internal const int Chunk = 32;
+
+        static Bounds[] Chunks(PlanMeshes.Picking pk)
+        {
+            var v = pk.vertices;
+            var tri = pk.triangles;
+            var boxes = new Bounds[(tri.Length / 3 + Chunk - 1) / Chunk];
+            for (int c = 0; c < boxes.Length; c++)
+            {
+                int start = c * Chunk * 3, end = Mathf.Min(tri.Length, start + Chunk * 3);
+                Vector3 lo = v[tri[start]], hi = lo;
+                for (int i = start; i < end; i++) { lo = Vector3.Min(lo, v[tri[i]]); hi = Vector3.Max(hi, v[tri[i]]); }
+                var b = new Bounds();
+                b.SetMinMax(lo - Vector3.one * 1e-4f, hi + Vector3.one * 1e-4f); // a ray along a face still meets its box
+                boxes[c] = b;
+            }
+            return boxes;
+        }
+
+        // the ray (o + d s, inv = 1 / d) meets the box at some s in [0, max]
+        static bool Meets(Bounds b, Vector3 o, Vector3 inv, float max)
+        {
+            Vector3 lo = b.min, hi = b.max;
+            float t0 = 0f, t1 = max;
+            for (int k = 0; k < 3; k++)
+            {
+                float u = (lo[k] - o[k]) * inv[k], w = (hi[k] - o[k]) * inv[k];
+                if (float.IsNaN(u) || float.IsNaN(w)) { if (o[k] < lo[k] || o[k] > hi[k]) return false; continue; } // parallel, on the box's side: 0 * inf
+                if (u > w) (u, w) = (w, u);
+                t0 = Mathf.Max(t0, u);
+                t1 = Mathf.Min(t1, w);
+                if (t0 > t1) return false;
+            }
             return true;
         }
 
@@ -86,21 +131,40 @@ namespace BasicBuilder.EditorTools
         /// <summary>The nearest 3.0 building part under a world ray, among the buildings shown and pickable in this view.</summary>
         public static bool Pick(Ray ray, Camera camera, out BuildingData building, out PlanTarget target, out float distance)
         {
-            building = null; target = default; distance = float.PositiveInfinity;
-            var stage = StageUtility.GetCurrentStageHandle();
-            var vis = SceneVisibilityManager.instance;
-            foreach (var d in PlanMeshes.Buildings)
+            // M9.4c: only the buildings filed in the cells the ray crosses, nearest cells first, until a hit is nearer than the next cell
+            var walk = new PickWalk { ray = ray, camera = camera, stage = StageUtility.GetCurrentStageHandle(), vis = SceneVisibilityManager.instance, distance = float.PositiveInfinity };
+            PlanPickIndex.Walk(ray, ref walk);
+            building = walk.building; target = walk.target; distance = walk.distance;
+            return building != null;
+        }
+
+        struct PickWalk : IRayVisitor<BuildingData>
+        {
+            public Ray ray;
+            public Camera camera;
+            public StageHandle stage;
+            public SceneVisibilityManager vis;
+            public BuildingData building;
+            public PlanTarget target;
+            public float distance;
+            public bool Before(float enter) => distance > enter;
+            public bool Visit(BuildingData d) { Consider(d, ray, camera, stage, vis, ref building, ref target, ref distance); return true; }
+        }
+
+        // one building under the ray: nearer than the hit so far, it is the hit (its part as a target)
+        static void Consider(BuildingData d, Ray ray, Camera camera, StageHandle stage, SceneVisibilityManager vis, ref BuildingData building, ref PlanTarget target, ref float distance)
+        {
             {
                 // the ray against its box first: in a town of thousands, most are passed over here (A6)
-                if (d == null || !d.TryGetComponent(out MeshRenderer r) || !r.bounds.IntersectRay(ray) && !PlanMeshes.CellsMeet(d, ray)) continue;
-                if (!d.isActiveAndEnabled || !d.Usable || !r.enabled || r.forceRenderingOff || !stage.Contains(d.gameObject)) continue;
-                if (camera != null && (camera.cullingMask & (1 << d.gameObject.layer)) == 0) continue;
-                if (vis.IsHidden(d.gameObject, false) || vis.IsPickingDisabled(d.gameObject, false)) continue;
+                if (d == null || !d.TryGetComponent(out MeshRenderer r) || !r.bounds.IntersectRay(ray) && !PlanMeshes.CellsMeet(d, ray)) return;
+                if (!d.isActiveAndEnabled || !d.Usable || !r.enabled || r.forceRenderingOff || !stage.Contains(d.gameObject)) return;
+                if (camera != null && (camera.cullingMask & (1 << d.gameObject.layer)) == 0) return;
+                if (vis.IsHidden(d.gameObject, false) || vis.IsPickingDisabled(d.gameObject, false)) return;
                 bool solid = Raycast(d, ray, out float t, out var kind, out int index, out var local);
                 bool hole = Hole(d, ray, out float th, out int hw, out var hl) && th < t;
                 if (hole) { t = th; kind = PartKind.Wall; index = hw; local = hl; }
                 if (FloorHole(d, ray, out float tf, out int hf, out var lf) && tf < t) { t = tf; kind = PartKind.Floor; index = hf; local = lf; solid = true; }
-                if (!solid && !hole || t >= distance) continue;
+                if (!solid && !hole || t >= distance) return;
                 distance = t;
                 building = d;
                 // M7.2: an array's copy is picked whole (its array is selected)
@@ -113,18 +177,19 @@ namespace BasicBuilder.EditorTools
                         PartKind.Railing => rp.railings[index].id, PartKind.Column => rp.columns[index].id, _ => PartId.None,
                     };
                     target = new PlanTarget { kind = DragKind.Part, part = cid, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1, local = local };
-                    continue;
+                    return;
                 }
                 if (kind == PartKind.Opening)
                 {
                     // a generated window or door: its opening, on its wall
                     var o = d.Plan.openings[index];
-                    int wi = d.Plan.walls.FindIndex(w => w.id == o.wall);
-                    if (wi < 0) continue;
+                    int wi = -1;
+                    for (int k = 0; k < d.Plan.walls.Count && wi < 0; k++) if (d.Plan.walls[k].id == o.wall) wi = k; // M9.4c: no closure made a pick
+                    if (wi < 0) return;
                     target = Classify(d.Plan, wi, local);
                     if (target.opening != index) { target.opening = index; target.kind = DragKind.Opening; }
                     target.hole = false;
-                    continue;
+                    return;
                 }
                 if (kind == PartKind.Moulding)
                 {
@@ -134,7 +199,7 @@ namespace BasicBuilder.EditorTools
                     if (PlanGeometry.MouldingAt(rp, index, out int mw, out int mk))
                         target.part = PlanArrays.CopyOf(d, rp.walls[mw].id, out _) ? rp.walls[mw].id : rp.walls[mw].mouldings[mk].id;
                     target.hole = hole;
-                    continue;
+                    return;
                 }
                 target = kind == PartKind.RoofPart || kind == PartKind.Stairs || kind == PartKind.Railing || kind == PartKind.Column || kind == PartKind.Rug ? Whole(d.Plan, kind, index, local)
                     : kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
@@ -142,7 +207,6 @@ namespace BasicBuilder.EditorTools
                     : Classify(d.Plan, index, local);
                 target.hole = hole;
             }
-            return building != null;
         }
 
         // a part that is selected and moved whole: its id (a roof part's index counts the parts over all roofs, in order)

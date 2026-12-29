@@ -74,6 +74,7 @@ namespace BasicBuilder.Tests
             var pick = new Op("Picking (3000 houses, ray from 20 m)", 1.0);
             var rnd = new System.Random(1);
             int hits = 0;
+            var misses = new List<string>();
             for (int k = 0; k < 400; k++)
             {
                 var d = houses[rnd.Next(n)];
@@ -83,6 +84,12 @@ namespace BasicBuilder.Tests
                 bool hit = false;
                 pick.Time(() => hit = PlanPicking.Pick(ray, null, out _, out _, out _));
                 if (hit) hits++;
+                else
+                {
+                    // M9.4c: a miss checked against every house, by its own geometry and its holes
+                    var by = houses.Find(x => PlanPicking.Raycast(x, ray, out _, out _, out _, out _) || PlanPicking.Hole(x, ray, out _, out _, out _));
+                    misses.Add(by != null ? $"MISSED {by.name} (a surface is there)" : $"nothing there: the ray passes {(at.x < r.min.x + 0.6f || at.x > r.max.x - 0.6f ? "beside the walls, under the roof's overhang" : "through the house")} (x {at.x - r.min.x:0.00} m of {r.size.x:0.00})");
+                }
             }
             ops.Add(pick);
 
@@ -206,7 +213,7 @@ namespace BasicBuilder.Tests
 
             var sb = new StringBuilder("# M9.2 editing in a scene of 3000 houses\n\n");
             sb.Append($"Unity {Application.unityVersion}, {SystemInfo.processorType}, editor batch mode (EditMode test; no Scene View drawing, so each figure is the editing code alone). ");
-            sb.Append($"{n} generated 3.0 houses, 11 x 9 m, 2 storeys, theme {(theme != null ? theme.name : "none")}, built in {built:0.0} s; one in the middle edited. Picking hit {hits} of 400 rays.\n\n");
+            sb.Append($"{n} generated 3.0 houses, 11 x 9 m, 2 storeys, theme {(theme != null ? theme.name : "none")}, built in {built:0.0} s; one in the middle edited. Picking hit {hits} of 400 rays{(misses.Count > 0 ? ": " + string.Join("; ", misses) : "")}.\n\n");
             sb.Append("Managed KB: the mean managed memory a step took, over the steps with no garbage collection (Profiler.GetMonoUsedSizeLong). GC: steps a collection ran in.\n\n");
             sb.Append("| Operation | Steps | Median ms | P95 ms | P99 ms | Max ms | P95 within target | GC | Managed KB a step |\n|---|---:|---:|---:|---:|---:|---|---:|---:|\n");
             foreach (var op in ops) sb.Append(op.Row()).Append('\n');

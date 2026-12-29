@@ -3,6 +3,15 @@ using UnityEngine;
 
 namespace BasicBuilder.EditorTools
 {
+    /// <summary>M9.4c: what <see cref="SpatialGrid{T}.WalkRay"/> asks as it goes (a struct, so a walk makes no garbage).</summary>
+    internal interface IRayVisitor<T>
+    {
+        /// <summary>Whether to go on into a cell the ray enters at <paramref name="enter"/> (its distance along the ray).</summary>
+        bool Before(float enter);
+        /// <summary>A thing filed in that cell, given once a walk; false stops the walk.</summary>
+        bool Visit(T item);
+    }
+
     /// <summary>
     /// Things with world bounds, filed by the square cells of the ground (x, z) they cover, so the ones near a place are
     /// found without looking at all of them. A thing in several cells is given once. A thing that would cover very many cells
@@ -18,6 +27,9 @@ namespace BasicBuilder.EditorTools
         readonly HashSet<T> large = new HashSet<T>();
         // the lowest and highest point ever filed (not shrunk when a thing goes: a cell's box is only ever too tall)
         float yMin = float.MaxValue, yMax = float.MinValue;
+        // the cells ever filed (x, z), not shrunk either: a ray walk is kept inside them
+        Vector2Int lo = new Vector2Int(int.MaxValue, int.MaxValue), hi = new Vector2Int(int.MinValue, int.MinValue);
+        readonly HashSet<T> walked = new HashSet<T>();
 
         public SpatialGrid(float cellSize) => cell = Mathf.Max(0.01f, cellSize);
 
@@ -41,6 +53,8 @@ namespace BasicBuilder.EditorTools
             yMax = Mathf.Max(yMax, b.max.y);
             var (min, max) = Cells(b);
             if (TooMany(min, max)) { large.Add(item); return; }
+            lo = Vector2Int.Min(lo, min);
+            hi = Vector2Int.Max(hi, max);
             for (int x = min.x; x <= max.x; x++)
                 for (int z = min.y; z <= max.y; z++)
                 {
@@ -76,6 +90,50 @@ namespace BasicBuilder.EditorTools
             large.Clear();
             yMin = float.MaxValue;
             yMax = float.MinValue;
+            lo = new Vector2Int(int.MaxValue, int.MaxValue);
+            hi = new Vector2Int(int.MinValue, int.MinValue);
+        }
+
+        // where a ray (o + d t) is between a and b on one axis: [t0, t1] narrowed; false when never
+        static bool Slab(float o, float d, float a, float b, ref float t0, ref float t1)
+        {
+            if (Mathf.Abs(d) < 1e-9f) return o >= a && o <= b;
+            float u = (a - o) / d, v = (b - o) / d;
+            if (u > v) (u, v) = (v, u);
+            t0 = Mathf.Max(t0, u);
+            t1 = Mathf.Min(t1, v);
+            return t0 <= t1;
+        }
+
+        /// <summary>
+        /// M9.4c: the things filed in the cells a ray crosses (x, z), cell by cell from its origin outwards (the large ones
+        /// first), each once; the visitor is asked before each cell whether to go on (a thing first met in a cell is nowhere on
+        /// the ray before that cell's entry) and may stop at any thing. Makes no garbage.
+        /// </summary>
+        public void WalkRay<V>(Ray ray, ref V visitor) where V : struct, IRayVisitor<T>
+        {
+            walked.Clear();
+            foreach (var item in large) if (walked.Add(item) && !visitor.Visit(item)) return;
+            if (cells.Count == 0) return;
+            Vector3 o = ray.origin, d = ray.direction;
+            float t0 = 0f, t1 = float.PositiveInfinity;
+            if (!Slab(o.x, d.x, lo.x * cell, (hi.x + 1) * cell, ref t0, ref t1) || !Slab(o.z, d.z, lo.y * cell, (hi.y + 1) * cell, ref t0, ref t1)) return;
+            var start = o + d * t0;
+            int cx = Mathf.Clamp(Mathf.FloorToInt(start.x / cell), lo.x, hi.x), cz = Mathf.Clamp(Mathf.FloorToInt(start.z / cell), lo.y, hi.y);
+            int sx = d.x > 1e-9f ? 1 : d.x < -1e-9f ? -1 : 0, sz = d.z > 1e-9f ? 1 : d.z < -1e-9f ? -1 : 0;
+            float stepX = sx != 0 ? cell / Mathf.Abs(d.x) : float.PositiveInfinity, stepZ = sz != 0 ? cell / Mathf.Abs(d.z) : float.PositiveInfinity;
+            float nextX = sx > 0 ? ((cx + 1) * cell - o.x) / d.x : sx < 0 ? (cx * cell - o.x) / d.x : float.PositiveInfinity;
+            float nextZ = sz > 0 ? ((cz + 1) * cell - o.z) / d.z : sz < 0 ? (cz * cell - o.z) / d.z : float.PositiveInfinity;
+            float enter = t0;
+            while (true)
+            {
+                if (!visitor.Before(enter)) return;
+                if (cells.TryGetValue(new Vector2Int(cx, cz), out var list))
+                    foreach (var item in list) if (walked.Add(item) && !visitor.Visit(item)) return;
+                if (nextX < nextZ) { enter = nextX; nextX += stepX; cx += sx; }
+                else { enter = nextZ; nextZ += stepZ; cz += sz; }
+                if (float.IsInfinity(enter) || enter > t1 || cx < lo.x || cx > hi.x || cz < lo.y || cz > hi.y) return;
+            }
         }
 
         public void Rebuild(IEnumerable<KeyValuePair<T, Bounds>> items)

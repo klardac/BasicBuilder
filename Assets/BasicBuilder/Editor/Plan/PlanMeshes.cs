@@ -25,6 +25,7 @@ namespace BasicBuilder.EditorTools
             public int[] slotIn;      // per triangle: its submesh in that piece (the part's material slot, M6.2)
             public PartKind[] kindOf; // per piece: Wall or Floor
             public int[] indexOf;     // per piece: its place in the plan's walls or floors
+            public Bounds[] chunks;   // M9.4c: the box of each run of PlanPicking.Chunk triangles (made at the first ray)
         }
 
         sealed class Shared
@@ -116,9 +117,12 @@ namespace BasicBuilder.EditorTools
 
         static Live Track(BuildingData d)
         {
-            if (!live.TryGetValue(d, out var l)) live[d] = l = new Live();
+            if (!live.TryGetValue(d, out var l)) { live[d] = l = new Live(); PlanPickIndex.Dirty(d); }
             return l;
         }
+
+        /// <summary>Whether the building's geometry is kept here (it is enabled in an open scene).</summary>
+        internal static bool Tracked(BuildingData d) => d != null && live.ContainsKey(d);
 
         /// <summary>
         /// A6: the time (ms) the editor gives building geometry each frame; at least one building is made a frame. Those made
@@ -190,6 +194,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Until its geometry is made: a box round the building's plan (shared by those of its size), not pickable.</summary>
         static void Proxy(BuildingData d, MeshFilter mf)
         {
+            PlanPickIndex.Dirty(d);
             var p = d.Plan;
             if (p == null || !d.Usable) return;
             Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = -min;
@@ -253,6 +258,7 @@ namespace BasicBuilder.EditorTools
 
         public static void Build(BuildingData d)
         {
+            PlanPickIndex.Dirty(d); // M9.4c: filed again where its new geometry is
             var l = Track(d);
             l.revision = d.Revision;
             var mf = d.GetComponent<MeshFilter>();
@@ -1356,6 +1362,7 @@ namespace BasicBuilder.EditorTools
 
         static void Drop(BuildingData d)
         {
+            PlanPickIndex.Dirty(d);
             if (previewing.d == d) previewing = default; // gone (its scene closed): a cut landing later shows nothing
             foreach (var k in new List<(BuildingData, PartKind, int)>(lastShown.Keys)) if (k.Item1 == d) { lastShown.Remove(k); flying.Remove(k); }
             if (!live.TryGetValue(d, out var l)) return;
