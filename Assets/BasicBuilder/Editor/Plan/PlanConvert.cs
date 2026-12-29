@@ -541,15 +541,16 @@ namespace BasicBuilder.EditorTools
                 var centre = m.MultiplyPoint3x4(mb.center);
                 float h = ay.magnitude * mb.size.y, y0 = centre.y - h * 0.5f, y1 = centre.y + h * 0.5f;
                 // the levels it reaches (each from its floor's slab up to the next one's; the lowest and highest open): 3.0 cuts its own
-                int reached = 0;
-                bool own = false;
+                int reached = 0, first = -1, last = -1;
                 for (int i = 0; i < stacked.Count; i++)
                 {
                     float lo = i == 0 ? float.NegativeInfinity : stacked[i].elevation - stacked[i].slab;
                     float hi = i == stacked.Count - 1 ? float.PositiveInfinity : stacked[i + 1].elevation - stacked[i + 1].slab;
-                    if (y1 > lo + 1e-3f && y0 < hi - 1e-3f) { reached++; own |= stacked[i].id == level.id; }
+                    if (y1 > lo + 1e-3f && y0 < hi - 1e-3f) { reached++; if (first < 0) first = i; last = i; }
                 }
-                if (reached != 1 || !own) { r.blockers.Add($"{Name(bc)} reaches {(own ? "more levels than its own" : "another level than its own")}: a 3.0 cutter cuts its own level"); continue; }
+                if (reached == 0) { r.blockers.Add($"{Name(bc)} reaches no level of the building"); continue; }
+                // M7.9d: on the lowest level it reaches, up to the highest
+                level = stacked[first];
                 var t = bc.targets;
                 CutTargetMode mode;
                 if (t == CutterTargets.Walls) mode = CutTargetMode.AllWalls;
@@ -570,7 +571,16 @@ namespace BasicBuilder.EditorTools
                     id = PartId.New(), level = level.id, shape = shape == "Cube" ? PlanCutterShape.Box : PlanCutterShape.Cylinder, sides = shape == "Cube" ? 24 : rim.Count,
                     position = new Vector3(centre.x, centre.y - level.elevation, centre.z), size = new Vector3(ax.magnitude * mb.size.x, h, az.magnitude * mb.size.z),
                     targetMode = mode, material = bc.revealMaterial,
+                    toLevel = last != first ? stacked[last].id : PartId.None,
                 };
+                // Span Levels when that is the volume it cut, else its own height (the volume kept)
+                if (last != first)
+                {
+                    var span = new PlanCutter { level = pc.level, toLevel = pc.toLevel, heightMode = CutterHeight.SpanLevels };
+                    PlanCutters.Span(p, span, out float s0, out float s1);
+                    if (Mathf.Abs(s0 - y0) < 2e-3f && Mathf.Abs(s1 - y1) < 2e-3f) pc.heightMode = CutterHeight.SpanLevels;
+                    r.notes.Add($"{Name(bc)} cuts {reached} levels: a 3.0 cutter up to the highest ({(pc.heightMode == CutterHeight.SpanLevels ? "Span Levels" : "Manual Height")})");
+                }
                 // turned as the 2.x one, its first corner where the mesh's is (a cylinder's corners may start elsewhere)
                 float Fit(float turn)
                 {

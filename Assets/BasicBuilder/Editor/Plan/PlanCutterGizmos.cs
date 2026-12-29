@@ -64,7 +64,9 @@ namespace BasicBuilder.EditorTools
                 if (EditorGUI.EndChangeCheck())
                 {
                     if (dragged == null) { dragged = JsonUtility.FromJson<PlanCutter>(JsonUtility.ToJson(sel)); draggedOn = d; }
-                    dragged.position += to - at;
+                    var by = to - at;
+                    if (dragged.heightMode == CutterHeight.SpanLevels) by.y = 0f; // M7.9d: its height follows its levels
+                    dragged.position += by;
                     dragged.rotation = Mathf.DeltaAngle(0f, turned.eulerAngles.y);
                     PlanMeshes.PreviewCutter(d, dragged);
                 }
@@ -101,7 +103,7 @@ namespace BasicBuilder.EditorTools
         static void Draw(BuildingPlan p, PlanCutter c)
         {
             var m = PlanCutters.Centre(p, c);
-            float y0 = m.y - c.size.y * 0.5f, y1 = m.y + c.size.y * 0.5f;
+            PlanCutters.Span(p, c, out float y0, out float y1);
             var o = PlanCutters.Outline(c);
             for (int i = 0; i < o.Count; i++)
             {

@@ -394,6 +394,12 @@ namespace BasicBuilder
     public enum CutTargetMode { SelectedParts = 0, AllWalls = 1, AllFloors = 2, EntireLevel = 3 }
 
     /// <summary>
+    /// How tall a cutter is (M7.9d): its own height about its middle (Manual Height), or from its level's floor to the top of
+    /// the clear space of its <see cref="PlanCutter.toLevel"/> (Span Levels: both levels in it, following their heights).
+    /// </summary>
+    public enum CutterHeight { Manual = 0, SpanLevels = 1 }
+
+    /// <summary>
     /// A boolean cutter (M7.3): a box, a cylinder or a prism of <see cref="sides"/> taken out of the parts it targets (walls,
     /// floors, roofs, columns, stairs; an array's copy too, by its id), after the arrays are made. Not an object: drawn and
     /// moved in the Scene view. <see cref="position"/> is its middle: plan x, height above its level's floor, plan z.
@@ -413,6 +419,12 @@ namespace BasicBuilder
         public List<PartId> targets = new List<PartId>();
         /// <summary>The faces the cut opens (empty: the material of the part it cuts).</summary>
         public Material material;
+        /// <summary>
+        /// M7.9d: the level it cuts up (or down) to, both levels and those between them in its reach (none: its own level
+        /// only, as before). What it cuts there is still what its box meets.
+        /// </summary>
+        public PartId toLevel;
+        public CutterHeight heightMode;
     }
 
     /// <summary>A copy an array does not make (M7.2c: removed, or made a part of its own).</summary>

@@ -979,7 +979,7 @@ namespace BasicBuilder.EditorTools
         /// to another level unasked: <paramref name="relink"/> null asks (tie them to the next level up, delete them, or
         /// cancel). Null when deleted, else why not.
         /// </summary>
-        internal static string DeleteLevel(BuildingData d, PartId level, bool? relink = null)
+        internal static string DeleteLevel(BuildingData d, PartId level, bool? relink = null, bool? freezeCutters = null)
         {
             var p = d.Plan;
             if (p.levels.Count < 2) return "A building keeps at least one level.";
@@ -994,7 +994,21 @@ namespace BasicBuilder.EditorTools
                 if (c == 1) return "Cancelled: nothing was deleted.";
                 relink = c == 0;
             }
-            if (!PlanEdits.Edit(d, "Delete Level", q => BuildingPlanOps.RemoveLevel(q, level, relink ?? true))) return "That would break the building's plan, so nothing was deleted.";
+            // M7.9d: cutters up to it: up to the next level on the way back to theirs, or Manual Height as tall as they cut
+            var cutters = BuildingPlanOps.CuttersUpTo(p, level);
+            if (cutters.Count > 0 && freezeCutters == null)
+            {
+                int c = EditorUtility.DisplayDialogComplex("Delete Level",
+                    $"{cutters.Count} cutter(s) cut up to Level {n + 1}. Tie them to the next level towards their own, or keep the volume they cut now as Manual Height?",
+                    "Tie to Next Level", "Cancel", "Manual Height");
+                if (c == 1) return "Cancelled: nothing was deleted.";
+                freezeCutters = c == 2;
+            }
+            if (!PlanEdits.Edit(d, "Delete Level", q =>
+                {
+                    if (freezeCutters == true) foreach (var c in BuildingPlanOps.CuttersUpTo(q, level)) PlanCutters.Freeze(q, c);
+                    return BuildingPlanOps.RemoveLevel(q, level, relink ?? true);
+                })) return "That would break the building's plan, so nothing was deleted.";
             ClearSelection();
             PlanMeshes.Build(d);
             return null;

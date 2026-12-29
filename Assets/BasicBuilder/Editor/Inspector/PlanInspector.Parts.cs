@@ -328,16 +328,38 @@ namespace BasicBuilder.EditorTools
                 if (c.shape == PlanCutterShape.Prism) f.Int("Sides", c.sides, (q, v) => q.cutters[i].sides = v, 3, 64);
                 if (c.shape == PlanCutterShape.Cylinder) f.Int("Segments", c.sides, (q, v) => q.cutters[i].sides = v, 8, 64);
                 f.Length("Width", c.size.x, (q, v) => q.cutters[i].size.x = v, 0.01f, 50f);
-                f.Length("Height", c.size.y, (q, v) => q.cutters[i].size.y = v, 0.01f, 50f);
+                bool span = c.heightMode == CutterHeight.SpanLevels;
+                if (span) PlanFields.ReadOnly("Height", Units.Length(PlanCutters.Height(f.plan, c)), "From its level's floor to the top of its Up To level: it follows their heights.");
+                else f.Length("Height", c.size.y, (q, v) => q.cutters[i].size.y = v, 0.01f, 50f);
                 f.Length("Depth", c.size.z, (q, v) => q.cutters[i].size.z = v, 0.01f, 50f);
                 f.Length("X", c.position.x, (q, v) => q.cutters[i].position.x = v, -1000f, 1000f);
-                f.Length("Height Above Floor", c.position.y, (q, v) => q.cutters[i].position.y = v, -50f, 100f, "Its middle, above its level's floor.");
+                if (!span) f.Length("Height Above Floor", c.position.y, (q, v) => q.cutters[i].position.y = v, -50f, 100f, "Its middle, above its level's floor.");
                 f.Length("Z", c.position.z, (q, v) => q.cutters[i].position.z = v, -1000f, 1000f);
                 f.Angle("Rotation", c.rotation, (q, v) => q.cutters[i].rotation = v, -180f, 180f);
             }
+            if (Fold("Levels"))
+            {
+                // M7.9d: the level it cuts up (or down) to, and whether its height follows the levels
+                var levels = f.plan.levels.OrderBy(l => l.elevation).ToList();
+                var names = new List<string> { "Its Own Level Only" };
+                names.AddRange(levels.Where(l => l.id != c.level).Select(l => $"Level {f.plan.levels.IndexOf(l) + 1} ({Units.Length(l.elevation)})"));
+                var ids = new List<PartId> { PartId.None };
+                ids.AddRange(levels.Where(l => l.id != c.level).Select(l => l.id));
+                int at = Mathf.Max(0, ids.IndexOf(c.toLevel));
+                int to = EditorGUILayout.Popup(new GUIContent("Up To", "It cuts the parts of its level, this one and those between (what its box meets)."), at, names.ToArray());
+                if (to != at) { var lid = ids[to]; PlanFields.Commit(d, "Cutter Up To", q => q.cutters[i].toLevel = lid); }
+                var mode = (CutterHeight)EditorGUILayout.EnumPopup(new GUIContent("Height", "Manual: its own height. Span Levels: its levels' (from its level's floor to the top of Up To), following them."), c.heightMode);
+                if (mode != c.heightMode)
+                    PlanFields.Commit(d, "Cutter Height", q =>
+                    {
+                        var x = q.cutters[i];
+                        if (mode == CutterHeight.Manual) PlanCutters.Freeze(q, x); // as tall as it cut
+                        else x.heightMode = mode;
+                    });
+            }
             if (Fold("Targets"))
             {
-                f.Enum("Target Mode", c.targetMode, (q, v) => q.cutters[i].targetMode = v, "Selected Parts: those listed (none: nothing is cut). The others: on its level.");
+                f.Enum("Target Mode", c.targetMode, (q, v) => q.cutters[i].targetMode = v, "Selected Parts: those listed (none: nothing is cut). The others: on its levels.");
                 if (c.targetMode == CutTargetMode.SelectedParts)
                 {
                     if (c.targets.Count == 0) EditorGUILayout.HelpBox("No part listed: it cuts nothing.", MessageType.Info);

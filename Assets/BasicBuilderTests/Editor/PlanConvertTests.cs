@@ -483,7 +483,7 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void A243Cutter_Tilted_OnTwoLevels_OrOutsideTheBuilding_Blocks_WithWhy()
+        public void A243Cutter_Tilted_OrOutsideTheBuilding_Blocks_WithWhy_OnTwoLevels_IsCutUpToTheNext()
         {
             var o = OldHouse("Bad Cutters", 400f);
             var level = o.b.GetLevels()[0].transform;
@@ -496,12 +496,20 @@ namespace BasicBuilder.Tests
             var outside = OldCutter(null, PrimitiveType.Cube, new Vector3(400f + 3f, 1.2f, 0f), Vector3.one, Vector3.zero);
             try { StringAssert.Contains("from outside it", string.Join("\n", PlanConvert.Analyze(o.b).blockers)); }
             finally { Object.DestroyImmediate(outside.gameObject); }
-            // up through the next level's floor: 3.0 cuts its own level only
+            // up through the next level's floor (M7.9d): a 3.0 cutter up to it, its volume kept (Manual Height: not the levels' span)
             var two = OldHouse("Tall Cutter", 420f);
             LevelOps.AddLevel(two.b, true);
             OldCutter(two.b.GetLevels()[0].transform, PrimitiveType.Cube, new Vector3(5f, 2.5f, 3f), new Vector3(1f, 1.5f, 1f), Vector3.zero);
             var r2 = PlanConvert.Analyze(two.b);
-            StringAssert.Contains("more levels than its own", string.Join("\n", r2.blockers));
+            Assert.IsFalse(string.Join("\n", r2.blockers).Contains("cutter"), string.Join("\n", r2.blockers));
+            var d2 = Convert(two.b);
+            var tall = d2.Plan.cutters.Single();
+            var up = d2.Plan.levels.OrderBy(l => l.elevation).ToList();
+            Assert.AreEqual(up[0].id, tall.level);
+            Assert.AreEqual(up[1].id, tall.toLevel);
+            Assert.AreEqual(CutterHeight.Manual, tall.heightMode);
+            PlanCutters.Span(d2.Plan, tall, out float y0, out float y1);
+            Assert.AreEqual(2.5f - 0.75f, y0, 1e-3f); Assert.AreEqual(2.5f + 0.75f, y1, 1e-3f);
         }
 
         [Test]

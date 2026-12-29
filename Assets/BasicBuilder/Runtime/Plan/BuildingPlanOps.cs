@@ -215,6 +215,8 @@ namespace BasicBuilder
                     if (c == null || c.targets == null) { Bad("a cutter is missing"); continue; }
                     Id(c.id, "cutter");
                     if (!levels.Contains(c.level)) Bad("cutter " + c.id + " is on no level");
+                    if (!c.toLevel.IsNone && !levels.Contains(c.toLevel)) Bad("cutter " + c.id + " cuts up to a level that is gone"); // M7.9d
+                    if ((int)c.heightMode < 0 || (int)c.heightMode > 1) Bad("cutter " + c.id + " has a bad height mode");
                     if (!(c.size.x > 0f) || !(c.size.y > 0f) || !(c.size.z > 0f) || !Finite(c.size.x) || !Finite(c.size.y) || !Finite(c.size.z)
                         || !Finite(c.position.x) || !Finite(c.position.y) || !Finite(c.position.z) || !Finite(c.rotation) || c.sides < 3 || c.sides > 64
                         || (int)c.shape < 0 || (int)c.shape > 2 || (int)c.targetMode < 0 || (int)c.targetMode > 3) Bad("cutter " + c.id + " has a bad size");
@@ -667,6 +669,32 @@ namespace BasicBuilder
 
         public static PlanCutter Cutter(BuildingPlan p, PartId id) => p.cutters?.Find(c => c.id == id);
 
+        /// <summary>
+        /// M7.9d: where a cutter on <paramref name="own"/> cutting up (or down) to <paramref name="gone"/> reaches once that level
+        /// is deleted: the next level from it towards its own (its own: none).
+        /// </summary>
+        public static PartId CutterRelink(BuildingPlan p, PartId own, PartId gone)
+        {
+            int a = p.levels.FindIndex(l => l.id == own), g = p.levels.FindIndex(l => l.id == gone);
+            if (a < 0 || g < 0) return PartId.None;
+            float from = p.levels[a].elevation, to = p.levels[g].elevation;
+            PartId best = PartId.None;
+            float near = float.MaxValue;
+            foreach (var l in p.levels)
+            {
+                if (l.id == gone || l.id == own) continue;
+                bool between = to > from ? l.elevation > from && l.elevation < to : l.elevation < from && l.elevation > to;
+                if (!between) continue;
+                float dz = Mathf.Abs(l.elevation - to);
+                if (dz < near) { near = dz; best = l.id; }
+            }
+            return best;
+        }
+
+        /// <summary>The cutters that cut up (or down) to a level (M7.9d).</summary>
+        public static List<PlanCutter> CuttersUpTo(BuildingPlan p, PartId level) =>
+            p.cutters == null ? new List<PlanCutter>() : p.cutters.FindAll(c => c.toLevel == level && c.level != level);
+
         public static bool RemoveCutter(BuildingPlan p, PartId id) => p.cutters != null && p.cutters.RemoveAll(c => c.id == id) > 0;
 
         public static bool RemoveArray(BuildingPlan p, PartId id) => p.arrays != null && p.arrays.RemoveAll(a => a.id == id) > 0;
@@ -803,6 +831,10 @@ namespace BasicBuilder
             p.railings.RemoveAll(r => r.level == level);
             p.columns?.RemoveAll(c => c.level == level);
             p.cutters?.RemoveAll(c => c.level == level);
+            // M7.9d: a cutter up to it: up to the next level on the way back to its own (its own: none)
+            if (p.cutters != null)
+                foreach (var c in p.cutters)
+                    if (c.toLevel == level) c.toLevel = CutterRelink(p, c.level, level);
             p.levels.RemoveAll(l => l.id == level);
             foreach (var st in arriving)
             {

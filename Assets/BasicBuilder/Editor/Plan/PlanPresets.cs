@@ -43,7 +43,7 @@ namespace BasicBuilder.EditorTools
             // M7.8: what each hangs on (a moulding's sides, a cutter's parts, an array's sources and copies taken out) stays
             [PartKind.Moulding] = new[] { "id", "edges" },
             [PartKind.Rug] = new[] { "id", "at", "rotation" },
-            [PartKind.Cutter] = new[] { "id", "level", "position", "rotation", "targetMode", "targets" },
+            [PartKind.Cutter] = new[] { "id", "level", "position", "rotation", "targetMode", "targets", "toLevel" }, // M7.9d: its reach is its place's
             [PartKind.Array] = new[] { "id", "sources", "type", "mirrorPoint", "mirrorNormal", "excluded" },
             [PartKind.Room] = new[] { "id", "level", "sides", "name" }, // M7.9c: its name only if asked
         };

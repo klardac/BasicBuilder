@@ -50,7 +50,7 @@ namespace BasicBuilder.EditorTools
             var id = IdOf(p, kind, index);
             foreach (var c in p.cutters)
             {
-                if (c.level != level || !Targets(c, kind, id)) continue;
+                if (!Reaches(p, c, level) || !Targets(c, kind, id)) continue;
                 if (!Bounds(p, c).Intersects(bounds)) continue;
                 (r ??= new List<PlanCutter>()).Add(c);
             }
@@ -63,8 +63,63 @@ namespace BasicBuilder.EditorTools
             return 0f;
         }
 
+        // M7.9d: its level and its toLevel (the same when it has none), lower first
+        static bool Ends(BuildingPlan p, PlanCutter c, out PlanLevel lo, out PlanLevel hi)
+        {
+            int a = p.levels.FindIndex(l => l.id == c.level), b = c.toLevel.IsNone ? a : p.levels.FindIndex(l => l.id == c.toLevel);
+            if (b < 0) b = a;
+            lo = hi = default;
+            if (a < 0) return false;
+            lo = p.levels[a]; hi = p.levels[b];
+            if (hi.elevation < lo.elevation) (lo, hi) = (hi, lo);
+            return true;
+        }
+
+        /// <summary>Whether a cutter reaches parts of a level (M7.9d): its own, else those from it to its toLevel, both in.</summary>
+        public static bool Reaches(BuildingPlan p, PlanCutter c, PartId level)
+        {
+            if (c.level == level) return true;
+            if (c.toLevel.IsNone || !Ends(p, c, out var lo, out var hi)) return false;
+            int k = p.levels.FindIndex(l => l.id == level);
+            if (k < 0) return false;
+            float y = p.levels[k].elevation;
+            return y >= lo.elevation - 1e-4f && y <= hi.elevation + 1e-4f;
+        }
+
+        /// <summary>
+        /// Its bottom and top in the building's space (M7.9d): Manual Height about its middle; Span Levels from the lower
+        /// level's floor to the underside of the slab over the higher one (a millimetre past both, so no face lies on a cut's).
+        /// </summary>
+        public static void Span(BuildingPlan p, PlanCutter c, out float y0, out float y1)
+        {
+            if (c.heightMode == CutterHeight.SpanLevels && Ends(p, c, out var lo, out var hi))
+            {
+                y0 = lo.elevation - 1e-3f;
+                y1 = hi.elevation + PlanGeometry.ClearHeight(p, hi) + 1e-3f;
+                return;
+            }
+            float m = Elevation(p, c.level) + c.position.y, h = Mathf.Max(1e-3f, c.size.y) * 0.5f;
+            y0 = m - h; y1 = m + h;
+        }
+
+        /// <summary>How tall it cuts (M7.9d: a Span Levels cutter as its levels are).</summary>
+        public static float Height(BuildingPlan p, PlanCutter c) { Span(p, c, out float y0, out float y1); return y1 - y0; }
+
+        /// <summary>
+        /// A Span Levels cutter made Manual Height as tall as it cuts now, the same volume (M7.9d: its level up to it deleted,
+        /// or its levels to change without it).
+        /// </summary>
+        public static void Freeze(BuildingPlan p, PlanCutter c)
+        {
+            if (c.heightMode != CutterHeight.SpanLevels) return;
+            Span(p, c, out float y0, out float y1);
+            c.position.y = (y0 + y1) * 0.5f - Elevation(p, c.level);
+            c.size.y = y1 - y0;
+            c.heightMode = CutterHeight.Manual;
+        }
+
         /// <summary>The cutter's middle in the building's space.</summary>
-        public static Vector3 Centre(BuildingPlan p, PlanCutter c) => new Vector3(c.position.x, Elevation(p, c.level) + c.position.y, c.position.z);
+        public static Vector3 Centre(BuildingPlan p, PlanCutter c) { Span(p, c, out float y0, out float y1); return new Vector3(c.position.x, (y0 + y1) * 0.5f, c.position.z); }
 
         /// <summary>The cutter's outline (x, z about its middle, turned) and its bottom and top heights in the building's space.</summary>
         public static List<Vector2> Outline(PlanCutter c)
@@ -89,7 +144,7 @@ namespace BasicBuilder.EditorTools
         public static Bounds Bounds(BuildingPlan p, PlanCutter c)
         {
             var m = Centre(p, c);
-            var b = new Bounds(m, new Vector3(0f, Mathf.Max(1e-3f, c.size.y), 0f));
+            var b = new Bounds(m, new Vector3(0f, Height(p, c), 0f));
             foreach (var q in Outline(c)) b.Encapsulate(new Vector3(m.x + q.x, m.y, m.z + q.y));
             return b;
         }
@@ -98,7 +153,7 @@ namespace BasicBuilder.EditorTools
         public static List<(Vector3 a, Vector3 b, Vector3 c)> Solid(BuildingPlan p, PlanCutter c)
         {
             var m = Centre(p, c);
-            float y0 = m.y - c.size.y * 0.5f, y1 = m.y + c.size.y * 0.5f;
+            Span(p, c, out float y0, out float y1);
             var o = Outline(c);
             var t = new List<(Vector3, Vector3, Vector3)>();
             Vector3 B(int i) => new Vector3(m.x + o[i].x, y0, m.z + o[i].y);
@@ -133,7 +188,7 @@ namespace BasicBuilder.EditorTools
             {
                 var m = Centre(p, c);
                 sb.Append(p.cutters.IndexOf(c)).Append(':').Append((int)c.shape).Append(',').Append(c.sides).Append(',');
-                F(m.x); F(m.y); F(m.z); F(c.rotation); F(c.size.x); F(c.size.y); F(c.size.z);
+                F(m.x); F(m.y); F(m.z); F(c.rotation); F(c.size.x); F(Height(p, c)); F(c.size.z);
                 sb.Append(c.material != null ? c.material.GetInstanceID() : 0).Append(';');
             }
             return sb.ToString();
