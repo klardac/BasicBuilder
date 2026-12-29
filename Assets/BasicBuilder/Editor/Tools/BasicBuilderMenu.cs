@@ -48,8 +48,10 @@ namespace BasicBuilder.EditorTools
         [MenuItem(Root + "Add Plan Image", false, 23)]
         static void AddPlanImage()
         {
+            var tex = Selection.activeObject as Texture2D;
+            if (BuilderContext.ActiveBuilding is BuildingData pd && pd.Plan != null) { PlanImageOps.Create(pd, BuilderContext.ActiveLevelId, tex); return; } // M7.5: a 3.0 building's level
             var b = LevelOps.FindBuilding();
-            PlanImageOps.Create(b != null ? b.ActiveLevel : null, Selection.activeObject as Texture2D);
+            PlanImageOps.Create(b != null ? b.ActiveLevel : null, tex);
         }
 
         [MenuItem(Root + "Move Selection To Active Level", false, 22)]

@@ -26,6 +26,46 @@ namespace BasicBuilder.EditorTools
             return img;
         }
 
+        /// <summary>
+        /// A plan image on a 3.0 building's level (M7.5): beside the building (left out of its mesh, colliders, bakes and
+        /// builds), its corner on the building's origin, just above that level's floor wherever the level moves.
+        /// </summary>
+        public static BuilderPlanImage Create(BuildingData d, PartId level, Texture2D image = null)
+        {
+            var go = new GameObject("Plan Image (Basic Builder)") { tag = "EditorOnly" };
+            Undo.RegisterCreatedObjectUndo(go, "Add Plan Image");
+            if (d != null && d.transform.parent != null) go.transform.SetParent(d.transform.parent, false);
+            else if (d != null) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, d.gameObject.scene);
+            var img = go.AddComponent<BuilderPlanImage>();
+            img.image = image;
+            img.building = d;
+            img.planLevel = level;
+            if (d != null) go.transform.SetPositionAndRotation(d.transform.position, d.transform.rotation);
+            Apply(img);
+            SceneVisibilityManager.instance.DisablePicking(go, true);
+            Selection.activeGameObject = go;
+            return img;
+        }
+
+        /// <summary>The images on a 3.0 building's levels put where the levels are now (after it is built).</summary>
+        public static void Follow(BuildingData d)
+        {
+            if (BuilderPlanImage.All.Count == 0) return;
+            foreach (var img in BuilderPlanImage.All) if (img != null && img.building == d) Apply(img);
+        }
+
+        // the height of a 3.0 building's level floor, in the world, under the image
+        static bool PlanFloor(BuilderPlanImage img, out float y)
+        {
+            y = 0f;
+            var d = img.building;
+            if (d == null || d.Plan == null) return false;
+            int i = d.Plan.levels.FindIndex(l => l.id == img.planLevel);
+            if (i < 0) return false;
+            y = d.transform.TransformPoint(new Vector3(0f, d.Plan.levels[i].elevation, 0f)).y;
+            return true;
+        }
+
         /// <summary>Puts the image's quad and material in line with its settings.</summary>
         public static void Apply(BuilderPlanImage img)
         {
@@ -56,7 +96,12 @@ namespace BasicBuilder.EditorTools
             if (m.HasProperty("_MainTex")) m.SetTexture("_MainTex", img.image);
             if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", tint);
             if (m.HasProperty("_Color")) m.SetColor("_Color", tint);
-            if (img.level != null)
+            if (PlanFloor(img, out float floor))
+            {
+                var p = go.transform.position;
+                if (Mathf.Abs(p.y - floor) > 1e-4f) go.transform.position = new Vector3(p.x, floor, p.z);
+            }
+            else if (img.level != null)
             {
                 // just above the level's floor, wherever the level is
                 var p = go.transform.position;
@@ -118,7 +163,17 @@ namespace BasicBuilder.EditorTools
             {
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("image"), InspectorUI.Tip(serializedObject.FindProperty("image"), "Image"));
                 EditorGUILayout.PropertyField(serializedObject.FindProperty("opacity"), InspectorUI.Tip(serializedObject.FindProperty("opacity"), "Opacity"));
-                EditorGUILayout.PropertyField(serializedObject.FindProperty("level"), InspectorUI.Tip(serializedObject.FindProperty("level"), "Level"));
+                if (img.building != null)
+                {
+                    // M7.5: on a 3.0 building's level
+                    EditorGUILayout.PropertyField(serializedObject.FindProperty("building"), new GUIContent("Building", "The 3.0 building it lies in."));
+                    var levels = img.building.Plan != null ? img.building.Plan.levels : new System.Collections.Generic.List<PlanLevel>();
+                    int at = levels.FindIndex(l => l.id == img.planLevel);
+                    var names = levels.ConvertAll(l => $"Level {levels.IndexOf(l) + 1} ({Units.Length(l.elevation)})").ToArray();
+                    int to = EditorGUILayout.Popup(new GUIContent("Level", "It stays just above this level's floor."), at, names);
+                    if (to != at && to >= 0) { Undo.RecordObject(img, "Plan Image Level"); img.planLevel = levels[to].id; PlanImageOps.Apply(img); }
+                }
+                else EditorGUILayout.PropertyField(serializedObject.FindProperty("level"), InspectorUI.Tip(serializedObject.FindProperty("level"), "Level"));
                 InspectorUI.Length(serializedObject.FindProperty("width"), "Width", 0.1f, 200f);
             }
             if (serializedObject.ApplyModifiedProperties()) PlanImageOps.Apply(img);

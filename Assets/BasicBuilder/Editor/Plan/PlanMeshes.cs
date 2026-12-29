@@ -254,6 +254,7 @@ namespace BasicBuilder.EditorTools
                 Show(mf, mr, same.mesh, l.materials);
                 using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key + arrays, same.mesh);
                 using (PlanTiming.Time("build: doors")) PlanDoors.Sync(d);
+                PlanImageOps.Follow(d); // M7.5: the plan images on its levels
                 return;
             }
             if (!shared.TryGetValue(key, out var s))
@@ -269,6 +270,7 @@ namespace BasicBuilder.EditorTools
             Show(mf, mr, s.mesh, l.materials);
             using (PlanTiming.Time("build: colliders")) PlanColliders.Sync(d, key + arrays, s.mesh);
             using (PlanTiming.Time("build: doors")) PlanDoors.Sync(d);
+            PlanImageOps.Follow(d);
         }
 
         /// <summary>The picking data of the building's shared mesh; none while it is dragged or not built.</summary>

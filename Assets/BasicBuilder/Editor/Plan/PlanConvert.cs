@@ -69,6 +69,7 @@ namespace BasicBuilder.EditorTools
             public readonly List<(BuilderOpening opening, PartId part)> anchored = new List<(BuilderOpening, PartId)>();
             public readonly List<GameObject> kept = new List<GameObject>();
             public readonly HashSet<Object> going = new HashSet<Object>(); // what the conversion removes
+            public readonly Dictionary<BuildingLevel, PartId> levels = new Dictionary<BuildingLevel, PartId>(); // M7.5: plan images follow them
             public Bounds bounds;
             public bool hasBounds;
         }
@@ -149,6 +150,7 @@ namespace BasicBuilder.EditorTools
                 if (c == null) { r.blockers.Add("a missing script on the building"); return; }
                 var type = c.GetType();
                 if (c is BuilderArray ba && ArrayBlocks(ba) is string why) { r.blockers.Add($"{Name(c)}: {why}"); return; }
+                if (c is BuilderPlanImage) { r.blockers.Add($"{Name(c)} is inside the building: move it out (a plan image lies beside it, on its level)"); return; }
                 if (c is BuilderMoulding bm && bm.Wall == null) { r.blockers.Add($"{Name(c)} is on no wall: 3.0 mouldings are on their walls"); return; }
                 if (type == typeof(Transform) || Parts.Contains(type)) return;
                 if (Blocking.Contains(type)) { r.blockers.Add($"{Name(c)}: 3.0 has no {type.Name.Replace("Builder", "").ToLowerInvariant()} yet"); return; }
@@ -195,6 +197,7 @@ namespace BasicBuilder.EditorTools
                 int at = p.levels.FindIndex(x => x.id == id);
                 var pl = p.levels[at]; pl.manualElevation = !l.autoElevation; p.levels[at] = pl;
                 levelOf[l] = pl;
+                f.levels[l] = pl.id;
             }
             r.levels = levels.Count;
             if (levels.Count == 0) { r.blockers.Add("the building has no level"); return f; }
@@ -557,6 +560,7 @@ namespace BasicBuilder.EditorTools
                     {
                         if (it.propertyType != SerializedPropertyType.ObjectReference) continue;
                         var v = it.objectReferenceValue;
+                        if (c is BuilderPlanImage && v is BuildingLevel bl && bl.GetComponentInParent<Building>(true) == b) continue; // M7.5: put on its 3.0 level
                         if (v != null && f.going.Contains(v))
                             r.blockers.Add($"{c.name} ({c.GetType().Name}).{it.displayName} refers to {v.name} ({v.GetType().Name}), which the conversion removes");
                     }
@@ -593,6 +597,14 @@ namespace BasicBuilder.EditorTools
                 if (f.hasBounds && (Vector3.Distance(now.min, f.bounds.min) > 0.03f || Vector3.Distance(now.max, f.bounds.max) > 0.03f))
                     throw new Exception($"the 3.0 building is not where the old one was (its bounds {now} against {f.bounds})");
 
+                // M7.5: plan images on its levels lie on the 3.0 levels now
+                foreach (var img in Object.FindObjectsByType<BuilderPlanImage>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    if (img.level == null || !f.levels.TryGetValue(img.level, out var lid)) continue;
+                    Undo.RecordObject(img, label);
+                    img.level = null; img.building = d; img.planLevel = lid;
+                    PlanImageOps.Apply(img);
+                }
                 foreach (var go in f.kept) Undo.SetTransformParent(go.transform, root.transform, true, label);
                 foreach (var (o, part) in f.anchored)
                 {

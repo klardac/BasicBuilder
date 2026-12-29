@@ -9,6 +9,7 @@ namespace BasicBuilder
     /// </summary>
     [DisallowMultipleComponent]
     [AddComponentMenu("Basic Builder/Plan Image")]
+    [ExecuteAlways] // OnEnable in the editor too: the registry the 3.0 buildings move their images with
     public sealed class BuilderPlanImage : MonoBehaviour
     {
         [SerializeField, Tooltip("The plan to trace (a scan, a PDF page saved as PNG, a sketch).")]
@@ -22,5 +23,18 @@ namespace BasicBuilder
 
         [SerializeField, Tooltip("The level the image lies on: it stays just above that level's floor.")]
         internal BuildingLevel level;
+
+        [SerializeField, Tooltip("A 3.0 building the image lies in (M7.5), on its level below.")]
+        internal BuildingData building;
+
+        [SerializeField, Tooltip("The 3.0 building's level the image lies on: it stays just above its floor.")]
+        internal PartId planLevel;
+
+#if UNITY_EDITOR
+        /// <summary>The images open, so a 3.0 building's change can move those on its levels.</summary>
+        internal static readonly System.Collections.Generic.HashSet<BuilderPlanImage> All = new System.Collections.Generic.HashSet<BuilderPlanImage>();
+        void OnEnable() => All.Add(this);
+        void OnDisable() => All.Remove(this);
+#endif
     }
 }
