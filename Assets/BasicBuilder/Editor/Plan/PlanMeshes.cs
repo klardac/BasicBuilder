@@ -121,6 +121,54 @@ namespace BasicBuilder.EditorTools
             return l;
         }
 
+        /// <summary>Whether the building shows a drag's preview (its own mesh).</summary>
+        internal static bool Dragged(BuildingData d) => live.TryGetValue(d, out var l) && l.own != null;
+
+        /// <summary>
+        /// M9.4e prototype: the building's geometry at a lower detail level, into <paramref name="into"/>; its materials, submesh
+        /// by submesh (null: not built). 1: its closed (outer) walls, openings, roofs and roof parts (no inner walls, floors,
+        /// mouldings, rugs, stairs, railings or columns); 2: the outline of its biggest closed wall as a box from the lowest
+        /// level to the highest's top, in that wall's outer material, and its roofs.
+        /// </summary>
+        internal static Material[] LodMesh(BuildingData d, int level, Mesh into)
+        {
+            if (!live.TryGetValue(d, out var l) || l.resolved == null || l.order.Count == 0) return null;
+            var p = l.resolved;
+            var pick = new List<Piece>();
+            Piece Copy(Piece x) => new Piece { kind = x.kind, index = x.index, mb = x.mb, mats = x.mats, uv = x.uv }; // its slots laid out for this mesh alone
+            int outer = -1; float area = -1f;
+            for (int i = 0; i < p.walls.Count; i++)
+            {
+                if (!p.walls[i].closed || p.walls[i].corners.Count < 3) continue;
+                float a = 0f;
+                var c = p.walls[i].corners;
+                for (int k = 0; k < c.Count; k++) { var u = c[k].position; var v = c[(k + 1) % c.Count].position; a += u.x * v.y - v.x * u.y; }
+                if (Mathf.Abs(a) > area) { area = Mathf.Abs(a); outer = i; }
+            }
+            Material wallMat = null;
+            foreach (var x in l.order)
+            {
+                bool closedWall = x.kind == PartKind.Wall && x.index >= 0 && x.index < p.walls.Count && p.walls[x.index].closed;
+                if (closedWall && x.index == outer && x.mats.Length > 0) wallMat = x.mats[0];
+                bool keep = level == 1
+                    ? closedWall || x.kind == PartKind.Opening || x.kind == PartKind.Roof || x.kind == PartKind.RoofPart
+                    : x.kind == PartKind.Roof;
+                if (keep) pick.Add(Copy(x));
+            }
+            if (level == 2 && outer >= 0)
+            {
+                float bottom = float.MaxValue, top = float.MinValue;
+                foreach (var lv in p.levels) { bottom = Mathf.Min(bottom, lv.elevation); top = Mathf.Max(top, lv.elevation + lv.height); }
+                var outline = new List<Node2>();
+                foreach (var c in p.walls[outer].corners) outline.Add(new Node2(c.position));
+                var mb = new MeshBuilder { keepPrimitives = false };
+                Shapes.Slab(mb, outline, new List<List<Node2>>(), bottom, top, 0, 0, 0);
+                pick.Add(new Piece { kind = PartKind.Wall, index = outer, mb = mb, mats = new[] { wallMat } });
+            }
+            if (pick.Count == 0) return null;
+            return Combine(pick, into).ToArray();
+        }
+
         /// <summary>Whether the building's geometry is kept here (it is enabled in an open scene).</summary>
         internal static bool Tracked(BuildingData d) => d != null && live.ContainsKey(d);
 
@@ -259,6 +307,7 @@ namespace BasicBuilder.EditorTools
         public static void Build(BuildingData d)
         {
             PlanPickIndex.Dirty(d); // M9.4c: filed again where its new geometry is
+            PlanLod.Dirty(d); // M9.4e prototype
             var l = Track(d);
             l.revision = d.Revision;
             var mf = d.GetComponent<MeshFilter>();

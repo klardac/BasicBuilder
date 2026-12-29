@@ -323,6 +323,18 @@ namespace BasicBuilder.Tests
             int k = Mathf.Min(10, houses);
             notes.AppendLine($"- Adding a house to the neighbourhood: the first {k} took {each.Take(k).Average():N0} ms each, " +
                              $"the last {k} {each.Skip(houses - k).Average():N0} ms each.");
+            // M9.4e: BB_STRESS_LOD=1 gives the 3.0 houses the LOD prototype's levels (BB_STRESS_LOD1 / BB_STRESS_LOD2: their screen heights)
+            if (plan3 && Environment.GetEnvironmentVariable("BB_STRESS_LOD") == "1")
+            {
+                if (float.TryParse(Environment.GetEnvironmentVariable("BB_STRESS_LOD1"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float l1)) PlanLod.Lod1 = l1;
+                if (float.TryParse(Environment.GetEnvironmentVariable("BB_STRESS_LOD2"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float l2)) PlanLod.Lod2 = l2;
+                var sw = Stopwatch.StartNew();
+                PlanLod.On = true;
+                PlanLod.Flush();
+                var (meshes, t0, t1, t2, kb) = PlanLod.Stats();
+                notes.AppendLine($"- M9.4e LOD prototype on (LOD1 below {PlanLod.Lod1:0.###}, LOD2 below {PlanLod.Lod2:0.###} of the screen's height): levels made in {sw.Elapsed.TotalSeconds:0.0} s, " +
+                                 $"{meshes} distinct meshes, triangles LOD0 / LOD1 / LOD2 {t0:N0} / {t1:N0} / {t2:N0} (the distinct meshes'), LOD meshes {kb / 1024.0:0.0} MB.");
+            }
             return list;
         }
 

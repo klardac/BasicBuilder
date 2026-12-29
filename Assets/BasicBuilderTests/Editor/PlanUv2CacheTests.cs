@@ -78,7 +78,7 @@ namespace BasicBuilder.Tests
             LightmapUvs.CacheFolder = "Temp/BBUv2Bench";
             if (Directory.Exists(LightmapUvs.CacheFolder)) Directory.Delete(LightmapUvs.CacheFolder, true);
             PlanBake.UndoBudget = int.MaxValue; // the time alone (one Undo of 3000 is refused in use)
-            var sb = new StringBuilder("# M9.4b bake, lightmap UV modes, 3000 varied houses (As Copy)\n\nHouses: 8-14 x 7-11 m, 1-2 storeys, seed = index, all Contribute GI; Lightmap UVs (Project Settings) off so the editor makes none itself. With it on, a Contribute GI building already has its lightmap UVs from the editor and Auto bakes them as they are.\n\n| Mode | Bake (s) | Unwraps | Cache reads | Editor meshes with UV2 before |\n|---|---:|---:|---:|---:|\n");
+            var sb = new StringBuilder("# M9.4b bake, lightmap UV modes, 3000 varied houses (As Copy)\n\nHouses: 8-14 x 7-11 m, 1-2 storeys, seed = index, none Contribute GI, so the editor makes no lightmap UVs for them (it makes them at edit time for a Contribute GI building, from the cache since M9.4b, and the bake then keeps them): Always makes them in the bake, Auto makes none.\n\n| Mode | Bake (s) | Unwraps | Cache reads | Editor meshes with UV2 before |\n|---|---:|---:|---:|---:|\n");
             try
             {
                 EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
@@ -90,7 +90,6 @@ namespace BasicBuilder.Tests
                 for (int i = 0; i < 3000; i++)
                 {
                     var d = PlanHouse.Create(new Vector3(i % 55 * 25f, 0f, i / 55 * 25f), HouseOptions.Box(8f + i % 7, 7f + i % 5, 1 + i / 7 % 2, null, HouseSide.MinusZ, i), "House " + i);
-                    GameObjectUtility.SetStaticEditorFlags(d.gameObject, StaticEditorFlags.ContributeGI);
                     houses.Add(d);
                 }
                 foreach (var d in houses) PlanMeshes.Build(d);
@@ -114,7 +113,7 @@ namespace BasicBuilder.Tests
                 Run("Disabled", BakeUv2.Disabled);
                 Run("Always, cache empty", BakeUv2.Always);
                 Run("Always, cache warm", BakeUv2.Always);
-                Run("Auto, Lightmap UVs off", BakeUv2.Auto);
+                Run("Auto (no Contribute GI)", BakeUv2.Auto);
                 BuilderSettings.instance.lightmapUvs = lit;
             }
             finally
