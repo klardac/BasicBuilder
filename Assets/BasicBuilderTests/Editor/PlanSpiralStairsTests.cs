@@ -239,5 +239,17 @@ namespace BasicBuilder.Tests
 
         // a refused edit may log why
         static void LogAssertAny() => UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
+
+        [Test]
+        public void TheBuildingsCollidersOff_TheyMakeNone()
+        {
+            var d = PlanStairsTests.House(made, 540f, 8f, 8f, 2);
+            Spiral(d, new Vector2(4f, 4f), 360f, false);
+            Assert.AreEqual(SpiralCollider.Ramp, d.Plan.stairs[0].spiral.collider, "a ramp by default");
+            Assert.IsTrue(PlanFields.Commit(d, "No Colliders", q => q.colliders = PartCollider.None));
+            Assert.AreEqual(0, d.GetComponentsInChildren<Collider>(true).Length);
+            Assert.IsTrue(PlanFields.Commit(d, "Simple Colliders", q => q.colliders = PartCollider.Simple));
+            Assert.IsNotNull(d.transform.Find(PlanColliders.HolderName + "/Roofs and Stairs"));
+        }
     }
 }

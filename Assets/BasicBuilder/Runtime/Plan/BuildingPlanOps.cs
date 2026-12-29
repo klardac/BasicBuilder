@@ -93,6 +93,9 @@ namespace BasicBuilder
                     else if (!c.edge.IsNone) Bad("the open end of wall " + w.id + " has an edge");
                 }
             }
+            // M7.6a: a moulding's and a rug's ids are parts' ids too (picked, selected, kept over edits)
+            foreach (var w in p.walls) if (w?.mouldings != null) foreach (var m in w.mouldings) if (m != null) Id(m.id, "moulding");
+            if (p.floors != null) foreach (var f in p.floors) if (f?.rugs != null) foreach (var r in f.rugs) if (r != null) Id(r.id, "rug");
             foreach (var o in p.openings)
             {
                 Id(o.id, "opening");

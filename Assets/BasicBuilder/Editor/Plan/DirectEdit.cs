@@ -930,17 +930,22 @@ namespace BasicBuilder.EditorTools
         internal static PartId AddSpiralStairs(BuildingData d, PartId level, Vector2 at)
         {
             var id = PartId.None;
+            string why = null;
             PlanEdits.Edit(d, "Add Spiral Stairs", p =>
             {
                 id = BuildingPlanOps.AddSpiralStairs(p, level, at);
                 var st = BuildingPlanOps.Stairs(p, id);
                 if (st == null) return false;
+                // new stairs a person cannot walk up are not made (M7.6a); stairs made so later only show why
+                var walk = PlanGeometry.SpiralWalk(p, st);
+                if (walk.Count > 0) { why = walk[0]; id = PartId.None; return false; }
                 var rl = BuildingPlanOps.Railing(p, BuildingPlanOps.AddRailing(p, level, null, false, id));
                 if (rl == null) return false;
                 rl.side = PlanGeometry.SpiralSide(st, true);
                 rl.inset = 0.04f; // 2.43's
                 return true;
             });
+            if (why != null) { BuilderToolRouter.Refuse(why); return PartId.None; }
             PlanMeshes.Build(d);
             if (!id.IsNone) SelectId(d, id);
             return id;

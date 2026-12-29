@@ -409,6 +409,8 @@ namespace BasicBuilder.EditorTools
                     rl.postCap = d0.postCap; rl.turnedBalusters = d0.turned;
                     rl.railMaterial = sp.railingMaterial != null ? sp.railingMaterial : sp.columnMaterial != null ? sp.columnMaterial : sp.stepMaterial;
                 }
+                // stairs a person cannot walk up are kept as they were, and said (M7.6a)
+                foreach (var why in PlanGeometry.SpiralWalk(p, ps)) r.notes.Add($"{Name(sp)}: {why} Kept as it was.");
                 sources[sp.gameObject] = id;
                 r.stairs++;
             }

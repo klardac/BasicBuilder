@@ -89,5 +89,27 @@ namespace BasicBuilder.Tests
             UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true;
             Assert.IsFalse(PlanFields.Commit(d, "Bad", q => BuildingPlanOps.Rug(q, id, out _).width = -1f), "refused");
         }
+
+        [Test]
+        public void ItsId_IsKept_OverSavesAndMoves_AndIsAPartsIdOfItsOwn()
+        {
+            var d = PlanStairsTests.House(made, 760f, 6f, 4f, 2);
+            var floor = d.Plan.floors[0].id;
+            var id = PlanInspector.AddRug(d, floor);
+            Assert.IsFalse(id.IsNone);
+            var saved = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(d.Plan));
+            Assert.IsNotNull(BuildingPlanOps.Rug(saved, id, out _), "the same id after a save");
+            Assert.IsTrue(PlanFields.Commit(d, "Move", q => BuildingPlanOps.Rug(q, id, out _).at += new Vector2(0.5f, 0.2f)));
+            Assert.IsNotNull(BuildingPlanOps.Rug(d.Plan, id, out _), "and after a move");
+            Assert.IsTrue(d.TryFind(id, out var part));
+            Assert.AreEqual(PartKind.Rug, part.kind);
+            // an id taken twice, or none, is refused
+            var twice = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(d.Plan));
+            BuildingPlanOps.Rug(twice, id, out _).id = twice.walls[0].id;
+            Assert.IsFalse(BuildingPlanOps.Validate(twice));
+            var none = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(d.Plan));
+            BuildingPlanOps.Rug(none, id, out _).id = PartId.None;
+            Assert.IsFalse(BuildingPlanOps.Validate(none));
+        }
     }
 }

@@ -431,6 +431,21 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void A243SpiralStairs_NoOneCanWalkUp_AreKeptAsTheyWere_AndSaidSo()
+        {
+            var o = OldHouse("Steep Spiral", 360f);
+            var level = o.b.GetLevels()[0];
+            var sp = StairOps.CreateSpiral(level.transform, new Vector3(5f, 0f, 4f));
+            sp.turn = 720f; // two turns up one level: too little headroom
+            BuilderSystem.Refresh(sp, true);
+            var r = PlanConvert.Analyze(o.b);
+            Assert.IsTrue(r.Supported, r.ToMarkdown());
+            StringAssert.Contains("headroom", string.Join("\n", r.notes));
+            var d = Convert(o.b);
+            Assert.AreEqual(720f, d.Plan.stairs.Single(x => x.kind == StairsKind.Spiral).spiral.totalAngle, "kept");
+        }
+
+        [Test]
         public void A243Rug_OnItsFloor_IsConverted_Within0_1Mm()
         {
             var o = OldHouse("Rug", 340f);
