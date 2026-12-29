@@ -381,6 +381,23 @@ namespace BasicBuilder.EditorTools
                     piece.kind = PartKind.Column; piece.index = i;
                     l.order.Add(piece);
                 }
+            // M7.5: a wall's mouldings are made again with it
+            int mouldingAt = 0;
+            for (int i = 0; i < preview.walls.Count; i++)
+                if (preview.walls[i].mouldings != null)
+                    foreach (var m in preview.walls[i].mouldings)
+                    {
+                        int at = mouldingAt++;
+                        bool remake = kind == PartKind.None || kind == PartKind.Wall && Reaches(preview, d.Plan, index, i);
+                        if (!remake && !l.parts.ContainsKey(m.id)) continue; // not shown before either (nothing to show)
+                        var spec = remake ? PlanGeometry.Moulding(preview, i, m) : null;
+                        if (remake && spec == null) continue;
+                        var piece = Dragged(l, m.id, remake, out bool fresh);
+                        if (piece.mats == null) piece.mats = PlanGeometry.MouldingMaterials(preview, m);
+                        if (fresh) PlanGeometry.MeshMoulding(piece.mb, spec);
+                        piece.kind = PartKind.Moulding; piece.index = at;
+                        l.order.Add(piece);
+                    }
             Mapped(preview, l.order, null);
             // shortcut: the arrays' copies stay as last made while a part is dragged (made again on letting go), until drags need them live
             foreach (var copy in PlanArrays.Copies(d).Keys)
@@ -536,6 +553,18 @@ namespace BasicBuilder.EditorTools
                     var mats = PlanGeometry.ColumnMaterials(p, c);
                     Extra(l, kept, sb, c.id, PartKind.Column, i, PlanGeometry.ColumnSignature(p, c, mats), mats, mb => PlanGeometry.MeshColumn(mb, p, c));
                 }
+            // M7.5: the walls' mouldings, counted wall after wall (see PlanPicking)
+            int moulding = 0;
+            for (int i = 0; i < p.walls.Count; i++)
+                if (p.walls[i].mouldings != null)
+                    foreach (var m in p.walls[i].mouldings)
+                    {
+                        int at = moulding++;
+                        var spec = PlanGeometry.Moulding(p, i, m);
+                        if (spec == null) continue;
+                        var mats = PlanGeometry.MouldingMaterials(p, m);
+                        Extra(l, kept, sb, m.id, PartKind.Moulding, at, PlanGeometry.MouldingSignature(spec, m, mats), mats, mb => PlanGeometry.MeshMoulding(mb, spec));
+                    }
             using (PlanTiming.Time("build: cuts")) Cuts(p, l, sb);
             Mapped(p, l.order, sb);
             l.parts = kept;

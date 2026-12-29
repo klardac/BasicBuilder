@@ -400,6 +400,29 @@ namespace BasicBuilder
         public PlanUv uv;
     }
 
+    /// <summary>
+    /// A moulding on a wall (M7.5, 2.43's BuilderMoulding): a profile swept along the wall's faces, at a height over its
+    /// bottom or under its top; mitred at corners, broken where an opening crosses it. Made with the building, a piece of
+    /// its own in its mesh (no object), selected and painted as a part.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanMoulding
+    {
+        public PartId id;
+        public MouldingAnchor anchor;
+        /// <summary>The profile's base over the wall's bottom (Bottom) or under its top (Top), m.</summary>
+        public float heightOffset;
+        /// <summary>The profile: x out from the wall's face, y up; closed against the wall.</summary>
+        public List<MouldingPoint> profile = new List<MouldingPoint>();
+        public MouldingSides sides;
+        /// <summary>Its material; none: the wall's top and ends material.</summary>
+        public Material material;
+        /// <summary>The wall's edges it runs along; empty: all of them.</summary>
+        public List<PartId> edges = new List<PartId>();
+        public bool stopAtOpenings = true;
+        public bool generateCollider;
+    }
+
     /// <summary>A wall along a line of corners on a level, open or closed.</summary>
     [Serializable]
     public sealed class PlanWall
@@ -407,6 +430,8 @@ namespace BasicBuilder
         public PartId id;
         /// <summary>Its UV override (M7.5); a face's own wins on that face.</summary>
         public PlanUv uv;
+        /// <summary>Profiles swept along its faces (M7.5, 2.43's mouldings): skirtings, chair rails, cornices.</summary>
+        public List<PlanMoulding> mouldings = new List<PlanMoulding>();
         public PartId level;
         public List<PlanCorner> corners = new List<PlanCorner>();
         public bool closed;

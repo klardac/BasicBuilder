@@ -295,6 +295,18 @@ namespace BasicBuilder.EditorTools
                 for (int i = 0; i < p.floors.Count; i++) if (!cut.ContainsKey((PartKind.Floor, i))) Floor(holder, PlanGeometry.Floor(p, i), MeshOf);
                 foreach (var rl in p.railings) Railing(holder, PlanGeometry.Railing(p, rl, out var turn, out var at), turn, at);
                 if (p.columns != null) for (int i = 0; i < p.columns.Count; i++) if (!cut.ContainsKey((PartKind.Column, i))) Column(holder, p, p.columns[i]);
+                // M7.5: a moulding with Generate Collider: its mesh (off by default, as in 2.43)
+                if (p.walls.Exists(w => w.mouldings != null && w.mouldings.Exists(m => m.generateCollider)))
+                {
+                    var mm = MeshOf(mb =>
+                    {
+                        for (int i = 0; i < p.walls.Count; i++)
+                            if (p.walls[i].mouldings != null)
+                                foreach (var m in p.walls[i].mouldings)
+                                    if (m.generateCollider && PlanGeometry.Moulding(p, i, m) is PlanGeometry.MouldingSpec ms) PlanGeometry.MeshMoulding(mb, ms);
+                    });
+                    if (mm != null && mm.vertexCount > 0) Add<MeshCollider>(holder, "Mouldings").sharedMesh = mm;
+                }
                 if (cut.Count > 0)
                 {
                     var cm = MeshOf(mb => { foreach (var kv in cut) if (kv.Key.Item1 != PartKind.Roof && kv.Key.Item1 != PartKind.Stairs) mb.Append(kv.Value, new int[kv.Value.SubmeshCount]); });

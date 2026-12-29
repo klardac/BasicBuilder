@@ -48,12 +48,13 @@ namespace BasicBuilder.EditorTools
             typeof(BuilderColumn), // M7.1
             typeof(BuilderArray), typeof(BuilderArrayCopy), // M7.2c: Line, Fit and Grid arrays of columns, walls, stairs and railings
             typeof(BuilderUv), // M7.5: on the building, a wall, a floor or a roof (else a blocker)
+            typeof(BuilderMoulding), // M7.5: on its wall
         };
         // generators and bake hints: their parts are converted, their settings go (said in the report)
         static readonly HashSet<Type> Dropped = new HashSet<Type> { typeof(BuilderHouse), typeof(BuilderRoom), typeof(BuilderBakeScope) };
         static readonly HashSet<Type> Blocking = new HashSet<Type>
         {
-            typeof(BuilderMoulding), typeof(BuilderBooleanCutter),
+            typeof(BuilderBooleanCutter),
             typeof(BuilderCutTarget), typeof(BuilderRug), typeof(BuilderSpiralStairs), typeof(BuilderPlanImage),
         };
 
@@ -147,6 +148,7 @@ namespace BasicBuilder.EditorTools
                 if (c == null) { r.blockers.Add("a missing script on the building"); return; }
                 var type = c.GetType();
                 if (c is BuilderArray ba && ArrayBlocks(ba) is string why) { r.blockers.Add($"{Name(c)}: {why}"); return; }
+                if (c is BuilderMoulding bm && bm.Wall == null) { r.blockers.Add($"{Name(c)} is on no wall: 3.0 mouldings are on their walls"); return; }
                 if (type == typeof(Transform) || Parts.Contains(type)) return;
                 if (Blocking.Contains(type)) { r.blockers.Add($"{Name(c)}: 3.0 has no {type.Name.Replace("Builder", "").ToLowerInvariant()} yet"); return; }
                 if (Dropped.Contains(type)) { dropped[type] = dropped.TryGetValue(type, out int n) ? n + 1 : 1; f.going.Add(c); return; }
@@ -242,6 +244,17 @@ namespace BasicBuilder.EditorTools
                 pw.frontMaterial = w.frontMaterial; pw.backMaterial = w.backMaterial; pw.edgeMaterial = w.edgeMaterial; pw.jambMaterial = w.jambMaterial;
                 pw.wainscotMaterial = w.wainscotMaterial; pw.wainscotHeight = w.wainscotHeight; pw.wainscotSides = w.wainscotSides;
                 pw.zones = new List<MaterialZone>(w.zones);
+                foreach (var md in w.GetComponentsInChildren<BuilderMoulding>(true))
+                {
+                    if (md.Wall != w) continue;
+                    if (!md.isActiveAndEnabled) { r.notes.Add($"{Name(md)} is turned off: it goes"); continue; }
+                    if (md.profile.Count < 3) { r.notes.Add($"{Name(md)} has no profile: it goes"); continue; }
+                    pw.mouldings.Add(new PlanMoulding
+                    {
+                        id = PartId.New(), anchor = md.anchor, heightOffset = md.height, profile = new List<MouldingPoint>(md.profile), sides = md.sides,
+                        material = md.material, stopAtOpenings = md.stopAtOpenings, generateCollider = md.generateCollider,
+                    });
+                }
                 wallIds[w] = id;
                 r.walls++;
 

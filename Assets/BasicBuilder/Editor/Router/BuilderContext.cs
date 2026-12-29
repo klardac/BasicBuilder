@@ -194,7 +194,7 @@ namespace BasicBuilder.EditorTools
             {
                 case PartKind.Level: return id;
                 case PartKind.Wall: return p.walls[part.index].level;
-                case PartKind.Corner: case PartKind.Edge: return p.walls[part.wall].level;
+                case PartKind.Corner: case PartKind.Edge: case PartKind.Moulding: return p.walls[part.wall].level;
                 case PartKind.Opening: return d.TryFind(p.openings[part.index].wall, out var w) ? p.walls[w.index].level : PartId.None;
                 case PartKind.Floor: return p.floors[part.index].level;
                 case PartKind.FloorCorner: case PartKind.FloorEdge: case PartKind.Hole: return p.floors[part.wall].level;

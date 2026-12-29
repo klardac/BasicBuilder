@@ -126,6 +126,16 @@ namespace BasicBuilder.EditorTools
                     target.hole = false;
                     continue;
                 }
+                if (kind == PartKind.Moulding)
+                {
+                    // M7.5: on a copied wall, the wall (its array is selected)
+                    var rp = PlanArrays.Resolved(d);
+                    target = new PlanTarget { kind = DragKind.Part, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1, local = local };
+                    if (PlanGeometry.MouldingAt(rp, index, out int mw, out int mk))
+                        target.part = PlanArrays.CopyOf(d, rp.walls[mw].id, out _) ? rp.walls[mw].id : rp.walls[mw].mouldings[mk].id;
+                    target.hole = hole;
+                    continue;
+                }
                 target = kind == PartKind.RoofPart || kind == PartKind.Stairs || kind == PartKind.Railing || kind == PartKind.Column ? Whole(d.Plan, kind, index, local)
                     : kind == PartKind.Floor ? ClassifyFloor(d.Plan, index, local)
                     : kind == PartKind.Roof ? ClassifyRoof(d.Plan, index, local)

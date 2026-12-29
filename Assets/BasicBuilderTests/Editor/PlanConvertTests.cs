@@ -147,7 +147,7 @@ namespace BasicBuilder.Tests
             var o = OldHouse();
             var mo = new GameObject("Moulding");
             mo.transform.SetParent(o.b.GetLevels()[0].transform, false);
-            mo.AddComponent<BuilderMoulding>(); // M7.1: columns convert now
+            mo.AddComponent<BuilderMoulding>(); // M7.5: a moulding converts on its wall; on no wall it blocks
             int before = o.b.GetComponentsInChildren<Component>(true).Length;
             var report = PlanConvert.Analyze(o.b);
             Assert.IsFalse(report.Supported);
@@ -380,6 +380,22 @@ namespace BasicBuilder.Tests
             Assert.AreEqual((true, new Vector2(2f, 1f), 90f, new Vector2(0.5f, 0f)), (w.on, w.scale, w.rotation, w.offset));
             Assert.AreEqual(new Vector2(3f, 3f), d.Plan.roofs[0].uv.scale);
             Assert.IsFalse(d.Plan.floors.Exists(f => f.uv.on));
+        }
+
+        [Test]
+        public void A243Moulding_OnItsWall_IsConverted_WithItsProfileHeightAndSides()
+        {
+            var o = OldHouse("Moulding", 300f);
+            var md = MouldingOps.Add(o.wall, MouldingPreset.Cornice, MouldingSides.Both);
+            md.stopAtOpenings = false;
+            int points = md.profile.Count;
+            Assert.IsTrue(PlanConvert.Analyze(o.b).Supported, PlanConvert.Analyze(o.b).ToMarkdown());
+            var d = Convert(o.b);
+            var m = d.Plan.walls[0].mouldings;
+            Assert.AreEqual(1, m.Count);
+            Assert.AreEqual((MouldingAnchor.Top, 0f, MouldingSides.Both, false, points), (m[0].anchor, m[0].heightOffset, m[0].sides, m[0].stopAtOpenings, m[0].profile.Count));
+            Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
+            Assert.IsNotNull(PlanGeometry.Moulding(d.Plan, 0, m[0]), "made");
         }
 
         static int CountOf(Transform root, string holder)

@@ -201,6 +201,8 @@ namespace BasicBuilder.EditorTools
                                 c.corners[k] = q;
                             }
                             for (int k = 0; k < c.faces.Count; k++) { var f = c.faces[k]; f.edge = D(f.edge); c.faces[k] = f; }
+                            // shortcut: a copy's moulding is picked as its wall (selects the array), until mouldings are copies noted of their own
+                            if (c.mouldings != null) foreach (var mc in c.mouldings) { mc.id = D(mc.id); for (int k = 0; k < mc.edges.Count; k++) mc.edges[k] = D(mc.edges[k]); }
                             // mirrored: its corners the other way round, so its front stays the side it was (outside stays outside)
                             if (mirror)
                             {

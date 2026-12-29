@@ -159,6 +159,7 @@ namespace BasicBuilder.EditorTools
         public bool Move(Vector2 want, bool snap)
         {
             if (target.kind == DragKind.Floor || target.kind == DragKind.Roof) return false; // selected, not dragged (what follows a wall moves with it)
+            if (target.kind == DragKind.Part && partStart.Length == 0) return false; // a moulding (on its wall), a stairs' railing: selected only
             if (snap) want = new Vector2(Snap(want.x), Snap(want.y));
             if (!Planar(target.kind)) want.y = 0f;
             if (want == Delta) return false;

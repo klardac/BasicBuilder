@@ -338,6 +338,7 @@ namespace BasicBuilder.EditorTools
                 PartKind.Floor => p => BuildingPlanOps.RemoveFloor(p, id),
                 PartKind.Roof => p => BuildingPlanOps.RemoveRoof(p, id),
                 PartKind.RoofPart => p => BuildingPlanOps.RemoveRoofPart(p, id),
+                PartKind.Moulding => p => BuildingPlanOps.RemoveMoulding(p, id),
                 PartKind.Stairs => p => BuildingPlanOps.RemoveStairs(p, id),
                 PartKind.Railing => p => BuildingPlanOps.RemoveRailing(p, id),
                 PartKind.Column => p => BuildingPlanOps.RemoveColumn(p, id),
@@ -391,6 +392,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.RoofPart: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; t.roof = part.wall; return true;
                 case PartKind.Stairs:
                 case PartKind.Column:
+                case PartKind.Moulding:
                 case PartKind.Railing: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; return true;
                 case PartKind.RoofCorner: t.kind = DragKind.RoofCorner; t.wall = -1; t.roof = part.wall; t.corner = part.index; return true;
                 case PartKind.RoofEdge: t.kind = DragKind.RoofEdge; t.wall = -1; t.roof = part.wall; t.edge = part.index; return true;
@@ -1015,7 +1017,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>
         internal static bool RemovePart(BuildingData d, PartId id)
         {
-            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id));
+            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id) || BuildingPlanOps.RemoveMoulding(p, id));
             PlanMeshes.Build(d);
             return ok;
         }

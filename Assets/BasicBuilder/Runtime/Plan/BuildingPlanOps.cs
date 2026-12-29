@@ -33,6 +33,7 @@ namespace BasicBuilder
             p.arrays ??= new List<PlanArray>(); // M7.2
             p.cutters ??= new List<PlanCutter>(); // M7.3
             foreach (var w in p.walls) if (w != null) w.faces ??= new List<PlanFace>(); // M6.5a
+            foreach (var w in p.walls) if (w != null) w.mouldings ??= new List<PlanMoulding>(); // M7.5
             foreach (var r in p.roofs) if (r != null) r.parts ??= new List<PlanRoofPart>();
             return true;
         }
@@ -48,6 +49,14 @@ namespace BasicBuilder
             if (p.building.IsNone) Bad("the building has no id");
             if (p.levels == null || p.walls == null || p.openings == null) { Bad("a part list is missing"); return false; }
             if (!(p.foundationDepth >= 0f && p.foundationDepth <= 100f)) Bad("the foundation depth " + p.foundationDepth + " is not 0..100 m");
+            if (p.walls != null)
+                foreach (var w in p.walls)
+                    if (w?.mouldings != null)
+                        foreach (var m in w.mouldings)
+                        {
+                            if (m == null || m.profile == null || m.profile.Count < 3 || !Finite(m.heightOffset) || m.edges == null) { Bad("a moulding of wall " + w.id + " is missing its profile or height"); continue; }
+                            foreach (var e in m.edges) if (!w.corners.Exists(c => c.edge == e)) Bad("a moulding of wall " + w.id + " runs along an edge it does not have");
+                        }
             bool UvBad(PlanUv u) => u.on && !(u.scale.x > 1e-3f && u.scale.y > 1e-3f && u.scale.x < 1e4f && u.scale.y < 1e4f && Finite(u.rotation) && Finite(u.offset.x) && Finite(u.offset.y));
             if (UvBad(p.uv) || p.walls != null && p.walls.Exists(w => UvBad(w.uv) || w.faces != null && w.faces.Exists(f => UvBad(f.uv))) || p.floors != null && p.floors.Exists(f => UvBad(f.uv)) || p.roofs != null && p.roofs.Exists(r => UvBad(r.uv)))
                 Bad("a UV override's scale is not above 0, or it is not a number");
@@ -608,6 +617,34 @@ namespace BasicBuilder
         public static bool RemoveRailing(BuildingPlan p, PartId id) => p.railings.RemoveAll(r => r.id == id) > 0;
 
         /// <summary>A roof that follows something gets its outline now as corners of its own (and its walls' thickness for its gables).</summary>
+        /// <summary>A moulding on a wall (its profile, anchor and height given), on all its edges; its id.</summary>
+        public static PartId AddMoulding(BuildingPlan p, PartId wall, MouldingAnchor anchor, float height, IList<MouldingPoint> profile, MouldingSides sides = MouldingSides.Front)
+        {
+            var w = Wall(p, wall);
+            if (w == null || profile == null || profile.Count < 3) return PartId.None;
+            w.mouldings ??= new List<PlanMoulding>();
+            var m = new PlanMoulding { id = PartId.New(), anchor = anchor, heightOffset = height, profile = new List<MouldingPoint>(profile), sides = sides };
+            w.mouldings.Add(m);
+            return m.id;
+        }
+
+        /// <summary>A moulding by its id, and the wall it is on.</summary>
+        public static PlanMoulding Moulding(BuildingPlan p, PartId id, out PlanWall wall)
+        {
+            foreach (var w in p.walls)
+                if (w.mouldings != null)
+                    foreach (var m in w.mouldings)
+                        if (m.id == id) { wall = w; return m; }
+            wall = null;
+            return null;
+        }
+
+        public static bool RemoveMoulding(BuildingPlan p, PartId id)
+        {
+            var m = Moulding(p, id, out var w);
+            return m != null && w.mouldings.Remove(m);
+        }
+
         /// <summary>An independent roof made to follow a closed wall (2.43's Follow The Wall Under It): its outline, level and top the wall's.</summary>
         public static bool FollowWall(BuildingPlan p, PartId roof, PartId wall)
         {
@@ -813,6 +850,7 @@ namespace BasicBuilder
             if (w.faces != null)
                 for (int f = w.faces.Count - 1; f >= 0; f--)
                     if (w.faces[f].edge == edge) { var copy = w.faces[f]; copy.edge = c.edge; w.faces.Add(copy); }
+            if (w.mouldings != null) foreach (var m in w.mouldings) if (m.edges.Contains(edge)) m.edges.Add(c.edge);
             for (int k = 0; k < p.openings.Count; k++)
             {
                 var o = p.openings[k];
@@ -846,6 +884,9 @@ namespace BasicBuilder
                 var gone = k == 0 ? w.corners[0].edge : w.corners[n - 2].edge;
                 if (p.openings.Exists(o => o.edge == gone) || p.rooms.Exists(r => r.sides.Exists(s => s.edge == gone))) return false;
                 w.faces?.RemoveAll(f => f.edge == gone);
+                // a moulding on that edge alone goes with it (an empty list would mean the whole wall)
+                w.mouldings?.RemoveAll(m => m.edges.Count == 1 && m.edges[0] == gone);
+                if (w.mouldings != null) foreach (var m in w.mouldings) m.edges.Remove(gone);
                 w.corners.RemoveAt(k);
                 if (k == n - 1) { var last = w.corners[n - 2]; last.edge = PartId.None; w.corners[n - 2] = last; }
                 return true;
@@ -865,6 +906,10 @@ namespace BasicBuilder
                 o.edge = keep; o.along = Mathf.Clamp(Vector2.Dot(at - a, dir), 0f, len);
                 p.openings[q] = o;
             }
+            // a moulding on the dropped edge runs on the merged one
+            if (w.mouldings != null)
+                foreach (var m in w.mouldings)
+                    if (m.edges.Remove(drop) && !m.edges.Contains(keep)) m.edges.Add(keep);
             // a painted face of the dropped edge goes onto the merged one where that side is not painted already
             if (w.faces != null)
                 for (int f = w.faces.Count - 1; f >= 0; f--)
@@ -926,9 +971,11 @@ namespace BasicBuilder
             foreach (var r in p.rooms)
                 for (int s = 0; s < r.sides.Count; s++)
                     if (r.sides[s].wall == wall) { var side = r.sides[s]; side.left = !side.left; r.sides[s] = side; }
-            // a painted face stays on the side it was: the edge's other side now
+            // a painted face stays on the side it was: the edge's other side now; a moulding too
             if (w.faces != null)
                 for (int f = 0; f < w.faces.Count; f++) { var face = w.faces[f]; face.back = !face.back; w.faces[f] = face; }
+            if (w.mouldings != null)
+                foreach (var m in w.mouldings) if (m.sides != MouldingSides.Both) m.sides = m.sides == MouldingSides.Front ? MouldingSides.Back : MouldingSides.Front;
             return true;
         }
     }
