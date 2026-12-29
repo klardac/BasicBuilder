@@ -89,7 +89,9 @@ namespace BasicBuilder.EditorTools
         static string ArrayBlocks(BuilderArray a)
         {
             if (a.GetComponentInParent<BuilderArrayCopy>(true) != null) return null;
-            if (a.mode == ArrayMode.Path || a.mode == ArrayMode.FillWall) return $"3.0 has no {(a.mode == ArrayMode.Path ? "path" : "fill-wall")} arrays yet";
+            if (a.mode == ArrayMode.FillWall) return "3.0 has no fill-wall arrays yet";
+            // M7.9a: a path on the level (no gap spacing, nothing up or down): a 3.0 path array
+            if (a.mode == ArrayMode.Path && (a.gap || a.path.Exists(q => Mathf.Abs(q.y) > 1e-4f))) return "its path goes up or down, or is spaced by the gap between copies";
             var go = a.gameObject;
             bool ok = go.GetComponent<BuilderColumn>() != null || go.GetComponent<BuilderWall>() != null || go.GetComponent<BuilderStairs>() != null
                       || go.TryGetComponent(out BuilderRailing rl) && rl.stairs == null;
@@ -486,6 +488,22 @@ namespace BasicBuilder.EditorTools
                 var toPlan = root.worldToLocalMatrix * (parent != null ? parent.localToWorldMatrix : Matrix4x4.identity);
                 var offsets = ArrayOps.Offsets(ba, ArrayOps.Axis(ba.axis), ArrayOps.Axis(ba.axisB));
                 var pa = new PlanArray { id = PartId.New(), sources = new List<PartId> { sid } };
+                if (ba.mode == ArrayMode.Path)
+                {
+                    // M7.9a: from the original's pivot along its corners, spaced as 2.43 did (a corner reached: on the side ending there)
+                    pa.type = ArrayType.Path;
+                    var start = ba.transform.localPosition;
+                    Vector2 P(Vector3 local) { var w = toPlan.MultiplyPoint3x4(local); return new Vector2(w.x, w.z); }
+                    pa.path = new List<Vector2> { P(start) };
+                    foreach (var q in ba.path) pa.path.Add(P(start + q));
+                    pa.fitByCount = false;
+                    pa.spacing = Mathf.Max(0.05f, ba.spacing);
+                    pa.alongPath = ba.followPath;
+                    pa.countX = offsets.Count + 1;
+                    p.arrays.Add(pa);
+                    r.arrays++;
+                    continue;
+                }
                 if (ba.mode == ArrayMode.Grid)
                 {
                     pa.type = ArrayType.Grid;

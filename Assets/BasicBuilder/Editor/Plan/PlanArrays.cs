@@ -154,7 +154,7 @@ namespace BasicBuilder.EditorTools
                     }
                     float Yaw(float degrees)
                     {
-                        if (!mirror) return degrees;
+                        if (!mirror && a.type != ArrayType.Path) return degrees; // a path's copies turn with it (M7.9a)
                         var dir = new Vector2(Mathf.Sin(degrees * Mathf.Deg2Rad), Mathf.Cos(degrees * Mathf.Deg2Rad));
                         var m = move(dir) - move(Vector2.zero);
                         return Mathf.Atan2(m.x, m.y) * Mathf.Rad2Deg;
@@ -274,6 +274,25 @@ namespace BasicBuilder.EditorTools
         /// <summary>Where an array's copies are: (x, y), how a plan point moves, how far up, whether mirrored.</summary>
         internal static IEnumerable<(int x, int y, System.Func<Vector2, Vector2> move, float up, bool mirror)> Slots(PlanArray a)
         {
+            if (a.type == ArrayType.Path)
+            {
+                // M7.9a: the k-th along the path, from where the source stands (at its start), turned with it if asked
+                var along = PathPlaces(a);
+                if (along.Count == 0) yield break;
+                PathAt(a.path, a.closed, along[0], out var p0, out float yaw0);
+                var skipped = new HashSet<int>();
+                foreach (var e in a.excluded) if (e.y == 0) skipped.Add(e.x);
+                for (int k = 1; k < along.Count; k++)
+                {
+                    if (skipped.Contains(k)) continue;
+                    PathAt(a.path, a.closed, along[k], out var pk, out float yawk);
+                    float turn = a.alongPath ? (yawk - yaw0) * Mathf.Deg2Rad : 0f;
+                    float cos = Mathf.Cos(turn), sin = Mathf.Sin(turn);
+                    var from = p0; var to = pk;
+                    yield return (k, 0, q => { var v = q - from; return to + new Vector2(v.x * cos + v.y * sin, -v.x * sin + v.y * cos); }, 0f, false);
+                }
+                yield break;
+            }
             if (a.type == ArrayType.Mirror)
             {
                 // M7.2b: one copy, mirrored in the plan about the line through mirrorPoint across mirrorNormal (no negative scale)
@@ -295,6 +314,72 @@ namespace BasicBuilder.EditorTools
                     var flat = new Vector2(off.x, off.z);
                     yield return (x, y, q => q + flat, off.y, false);
                 }
+        }
+
+        /// <summary>A path's length (corners on top of each other count for nothing; a closed one back to its start).</summary>
+        internal static float PathLength(List<Vector2> path, bool closed)
+        {
+            float l = 0f;
+            int n = path.Count, segs = closed ? n : n - 1;
+            for (int i = 0; i < segs; i++) l += (path[(i + 1) % n] - path[i]).magnitude;
+            return l;
+        }
+
+        /// <summary>
+        /// The point <paramref name="s"/> along the path and its heading (degrees, as a part's yaw: 0 along +z). A point on a
+        /// corner takes the side that ends there (the first corner: the first side), as 2.43 did.
+        /// </summary>
+        internal static bool PathAt(List<Vector2> path, bool closed, float s, out Vector2 at, out float yaw)
+        {
+            at = path.Count > 0 ? path[0] : Vector2.zero;
+            yaw = 0f;
+            int n = path.Count, segs = closed ? n : n - 1;
+            float total = PathLength(path, closed);
+            if (segs < 1 || total < 1e-6f) return false;
+            if (closed) { s %= total; if (s < 0f) s += total; } else s = Mathf.Clamp(s, 0f, total);
+            float run = 0f;
+            int last = -1;
+            for (int i = 0; i < segs; i++)
+            {
+                Vector2 a = path[i], b = path[(i + 1) % n];
+                float len = (b - a).magnitude;
+                if (len < 1e-5f) continue;
+                last = i;
+                if (s <= run + len + 1e-6f)
+                {
+                    var d = (b - a) / len;
+                    at = a + d * Mathf.Clamp(s - run, 0f, len);
+                    yaw = Mathf.Atan2(d.x, d.y) * Mathf.Rad2Deg;
+                    return true;
+                }
+                run += len;
+            }
+            if (last < 0) return false;
+            Vector2 la = path[last], lb = path[(last + 1) % n];
+            var ld = (lb - la).normalized;
+            at = lb;
+            yaw = Mathf.Atan2(ld.x, ld.y) * Mathf.Rad2Deg;
+            return true;
+        }
+
+        /// <summary>
+        /// Where along its path a Path array's elements are (the source's first): countX spread between its margins, or as
+        /// many as fit its spacing apart; a closed path's never twice on its start. At most 10000.
+        /// </summary>
+        internal static List<float> PathPlaces(PlanArray a)
+        {
+            var r = new List<float>();
+            if (a.path == null || a.path.Count < 2) return r;
+            float total = PathLength(a.path, a.closed);
+            if (total < 1e-5f) return r;
+            float s0 = a.startMargin, usable = a.closed ? total : Mathf.Max(0f, total - a.startMargin - a.endMargin);
+            int n;
+            if (a.fitByCount) n = Mathf.Max(1, a.countX);
+            else n = a.closed ? Mathf.Max(1, Mathf.FloorToInt(total / Mathf.Max(0.01f, a.spacing) + 1e-4f)) : Mathf.FloorToInt(usable / Mathf.Max(0.01f, a.spacing) + 1e-4f) + 1;
+            n = Mathf.Min(n, 10000);
+            float step = a.fitByCount ? (a.closed ? total / n : n > 1 ? usable / (n - 1) : 0f) : a.spacing;
+            for (int k = 0; k < n; k++) r.Add(s0 + k * step);
+            return r;
         }
 
         static StairTurn Turned(StairTurn t) => t switch

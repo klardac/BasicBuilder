@@ -49,7 +49,7 @@ namespace BasicBuilder.EditorTools
             var menu = new GenericMenu();
             PlanMirror.Items(menu, "", at.building, at.id); // M7.8: a part of its own
             menu.AddSeparator("");
-            foreach (var (name, type) in new[] { ("Mirror Array", ArrayType.Mirror), ("Linear Array", ArrayType.Linear), ("Grid Array", ArrayType.Grid) })
+            foreach (var (name, type) in new[] { ("Mirror Array", ArrayType.Mirror), ("Linear Array", ArrayType.Linear), ("Grid Array", ArrayType.Grid), ("Path Array", ArrayType.Path) })
                 menu.AddItem(new GUIContent(name), false, () =>
                 {
                     var arr = PlanInspector.MakeArray(at.building, at.id, type);

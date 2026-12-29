@@ -374,6 +374,7 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button(new GUIContent("Make Linear Array", "Copies of it in a row: made from it, so they change with it."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Linear);
                 if (GUILayout.Button(new GUIContent("Make Grid Array", "Copies of it in rows and columns."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Grid);
                 if (GUILayout.Button(new GUIContent("Make Mirror", "A mirrored copy of it: doors hinged the other side, stairs turning the other way."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Mirror);
+                if (GUILayout.Button(new GUIContent("Make Path Array", "Copies of it along a line of corners (drag them in the Scene view)."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Path); // M7.9a
             }
             // M7.8: mirrored as a part of its own (not an array)
             if (GUILayout.Button(new GUIContent("Mirror...", "A mirrored part of its own: a copy beside it, or this one mirrored in its place."), EditorStyles.miniButton))
@@ -395,6 +396,8 @@ namespace BasicBuilder.EditorTools
                     a.type = type;
                     if (type == ArrayType.Grid) { a.countY = 2; a.secondStep = new Vector3(0f, 0f, step); }
                     if (type == ArrayType.Mirror) { a.countX = 2; a.mirrorPoint = new Vector3(hi.x + Mathf.Min(step, 2f) * 0.5f, 0f, (lo.y + hi.y) * 0.5f); a.mirrorNormal = Vector3.right; }
+                    // M7.9a: from where it stands, along x and on round a corner
+                    if (type == ArrayType.Path) { var o = (lo + hi) * 0.5f; a.path = new List<Vector2> { o, o + new Vector2(step * 2f, 0f), o + new Vector2(step * 2f, step * 2f) }; a.fitByCount = false; a.spacing = step; }
                 })) return PartId.None;
             Select(d, made);
             return made;
@@ -428,8 +431,9 @@ namespace BasicBuilder.EditorTools
                     float angle = Mathf.Atan2(a.mirrorNormal.z, a.mirrorNormal.x) * Mathf.Rad2Deg;
                     f.Angle("Mirror Angle", angle, (q, v) => q.arrays[i].mirrorNormal = new Vector3(Mathf.Cos(v * Mathf.Deg2Rad), 0f, Mathf.Sin(v * Mathf.Deg2Rad)), -180f, 180f, "0: mirrored across X (the line runs along Z).");
                 }
+                else if (a.type == ArrayType.Path) PathFields(d, f, i, a); // M7.9a
                 else f.Int(a.type == ArrayType.Grid ? "Count X" : "Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 1000, "How many, the source counted.");
-                if (a.type != ArrayType.Mirror)
+                if (a.type != ArrayType.Mirror && a.type != ArrayType.Path)
                 {
                     f.Length("Step X", a.step.x, (q, v) => q.arrays[i].step.x = v, -100f, 100f);
                     f.Length("Step Z", a.step.z, (q, v) => q.arrays[i].step.z = v, -100f, 100f);
@@ -450,6 +454,34 @@ namespace BasicBuilder.EditorTools
                     if (GUILayout.Button(live ? "Select " + sp.kind : "(deleted)", EditorStyles.miniButton) && live) Select(d, s);
                 }
             Buttons(("Delete Array", true, () => { if (PlanFields.Commit(d, "Delete Array", q => BuildingPlanOps.RemoveArray(q, id))) SelectBuilding(d); }), ("Select Building", true, () => SelectBuilding(d)));
+        }
+
+        // M7.9a: a Path array's settings and its corners (moved in the Scene view; added, removed and the path turned round here)
+        static void PathFields(BuildingData d, PlanFields f, int i, PlanArray a)
+        {
+            PlanFields.Info("Elements", $"{PlanArrays.PathPlaces(a).Count} (the source included)");
+            PlanFields.Info("Path Length", Units.Length(PlanArrays.PathLength(a.path, a.closed)));
+            f.Toggle("Fit By Count", a.fitByCount, (q, v) => q.arrays[i].fitByCount = v, "This many spread along it; else as many as fit the spacing apart.");
+            if (a.fitByCount) f.Int("Count", a.countX, (q, v) => q.arrays[i].countX = v, 1, 10000, "How many, the source counted.");
+            else f.Length("Spacing", a.spacing, (q, v) => q.arrays[i].spacing = v, 0.01f, 100f, "Along the path, from one to the next.");
+            f.Length("Start Margin", a.startMargin, (q, v) => q.arrays[i].startMargin = v, 0f, 100f, "From the path's start to the source's place on it.");
+            if (!a.closed) f.Length("End Margin", a.endMargin, (q, v) => q.arrays[i].endMargin = v, 0f, 100f);
+            f.Toggle("Closed", a.closed, (q, v) => q.arrays[i].closed = v, "Back round to its start (never two on the start).");
+            f.Toggle("Turn With The Path", a.alongPath, (q, v) => q.arrays[i].alongPath = v, "Each copy turns as the path does.");
+            for (int k = 0; k < a.path.Count; k++)
+            {
+                int at = k;
+                using (new EditorGUILayout.HorizontalScope())
+                {
+                    EditorGUILayout.LabelField($"Corner {k + 1}", $"{Units.Length(a.path[k].x)}, {Units.Length(a.path[k].y)}");
+                    if (GUILayout.Button(new GUIContent("+", "A corner after this one, halfway to the next."), EditorStyles.miniButton, GUILayout.Width(22f)))
+                        PlanFields.Commit(d, "Add Path Corner", q => { var pts = q.arrays[i].path; var next = at + 1 < pts.Count ? pts[at + 1] : pts[at] + (pts[at] - pts[Mathf.Max(0, at - 1)]); pts.Insert(at + 1, (pts[at] + next) * 0.5f); });
+                    using (new EditorGUI.DisabledScope(a.path.Count <= (a.closed ? 3 : 2)))
+                        if (GUILayout.Button(new GUIContent("-", "This corner removed."), EditorStyles.miniButton, GUILayout.Width(22f)))
+                            PlanFields.Commit(d, "Remove Path Corner", q => q.arrays[i].path.RemoveAt(at));
+                }
+            }
+            if (GUILayout.Button(new GUIContent("Reverse Path", "From its end to its start."), EditorStyles.miniButton)) PlanFields.Commit(d, "Reverse Path", q => q.arrays[i].path.Reverse());
         }
 
         static ColumnPreset columnPreset = ColumnPreset.Classical;

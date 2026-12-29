@@ -505,7 +505,7 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
-        public void A243FillWallAndPathArrays_TheirCopiesBecomePartsOfTheirOwn_Said()
+        public void A243FillWallArrays_TheirCopiesBecomePartsOfTheirOwn_PathArraysArePathArrays()
         {
             var o = OldHouse("Fill", 440f);
             var fill = o.window.gameObject.AddComponent<BuilderArray>();
@@ -521,10 +521,16 @@ namespace BasicBuilder.Tests
             var r = PlanConvert.Analyze(o.b);
             Assert.IsTrue(r.Supported, r.ToMarkdown());
             StringAssert.Contains("become parts of their own", string.Join("\n", r.notes));
+            // M7.9a: the path array is a 3.0 path array, its copies where 2.43 put them
+            var where = o.b.GetComponentsInChildren<BuilderColumn>(true).Select(c => { var w = o.b.transform.InverseTransformPoint(c.transform.position); return new Vector2(w.x, w.z); }).OrderBy(v => v.x).ThenBy(v => v.y).ToList();
             var d = Convert(o.b);
             Assert.AreEqual(openings, d.Plan.openings.Count, "every opening, the copies too");
-            Assert.AreEqual(columns, d.Plan.columns.Count, "every column, the copies too");
-            Assert.AreEqual(0, d.Plan.arrays.Count, "no 3.0 array");
+            Assert.AreEqual(1, d.Plan.columns.Count, "the column, its copies made by its array");
+            Assert.AreEqual(1, d.Plan.arrays.Count);
+            Assert.AreEqual(ArrayType.Path, d.Plan.arrays[0].type);
+            var got = PlanArrays.Resolved(d).columns.Select(c => c.position).OrderBy(v => v.x).ThenBy(v => v.y).ToList();
+            Assert.AreEqual(where.Count, got.Count, "every column, the copies too");
+            for (int i = 0; i < got.Count; i++) Assert.Less((where[i] - got[i]).magnitude, 1e-3f, $"copy {i}: {where[i]} / {got[i]}");
             Assert.IsTrue(BuildingPlanOps.Validate(d.Plan));
         }
 

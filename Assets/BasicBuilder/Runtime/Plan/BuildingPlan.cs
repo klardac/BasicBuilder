@@ -386,7 +386,7 @@ namespace BasicBuilder
         public Material material, trimMaterial, capMaterial;
     }
 
-    public enum ArrayType { Linear = 0, Grid = 1, Mirror = 2 }
+    public enum ArrayType { Linear = 0, Grid = 1, Mirror = 2, Path = 3 }
 
     public enum PlanCutterShape { Box = 0, Cylinder = 1, Prism = 2 }
 
@@ -442,6 +442,15 @@ namespace BasicBuilder
         [Min(1)] public int countX = 3, countY = 1;
         public Vector3 mirrorPoint, mirrorNormal = Vector3.right;
         public List<ArrayInstance> excluded = new List<ArrayInstance>();
+        // M7.9a: a Path array's line of corners (plan points; the source stands at its start, so its copies stand along it)
+        public List<Vector2> path = new List<Vector2>();
+        public bool closed;
+        /// <summary>countX elements (the source included) spread along it; else as many as fit <see cref="spacing"/> apart.</summary>
+        public bool fitByCount = true;
+        [Min(0.01f)] public float spacing = 2f;
+        [Min(0f)] public float startMargin, endMargin;
+        /// <summary>Each copy turned with the path (the source's way along its start kept).</summary>
+        public bool alongPath = true;
     }
 
     /// <summary>

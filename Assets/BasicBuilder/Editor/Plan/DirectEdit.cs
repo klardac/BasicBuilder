@@ -1071,7 +1071,7 @@ namespace BasicBuilder.EditorTools
         static void Extras(GenericMenu menu, BuildingData d, PartId part)
         {
             menu.AddItem(new GUIContent("Add Cutter"), false, () => { var c = PlanInspector.AddCutter(d, part); if (!c.IsNone) SelectId(d, c); });
-            foreach (var (name, type) in new[] { ("Mirror", ArrayType.Mirror), ("Linear", ArrayType.Linear), ("Grid", ArrayType.Grid) })
+            foreach (var (name, type) in new[] { ("Mirror", ArrayType.Mirror), ("Linear", ArrayType.Linear), ("Grid", ArrayType.Grid), ("Path", ArrayType.Path) })
                 menu.AddItem(new GUIContent("Make Array/" + name), false, () => { var a = PlanInspector.MakeArray(d, part, type); if (!a.IsNone) SelectId(d, a); });
             PlanMirror.Items(menu, "Mirror/", d, part); // M7.8
         }

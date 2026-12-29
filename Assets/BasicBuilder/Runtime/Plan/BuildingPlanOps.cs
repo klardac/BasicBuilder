@@ -224,7 +224,8 @@ namespace BasicBuilder
                 {
                     if (a == null || a.sources == null || a.excluded == null) { Bad("an array is missing"); continue; }
                     Id(a.id, "array");
-                    if (a.countX < 1 || a.countY < 1 || a.countX * (long)a.countY > 100000 || (int)a.type < 0 || (int)a.type > 2
+                    if (a.type == ArrayType.Path && PathBad(a)) Bad("array " + a.id + " has a bad path");
+                    if (a.countX < 1 || a.countY < 1 || a.countX * (long)a.countY > 100000 || (int)a.type < 0 || (int)a.type > 3
                         || !Finite(a.step.x) || !Finite(a.step.y) || !Finite(a.step.z) || !Finite(a.secondStep.x) || !Finite(a.secondStep.y) || !Finite(a.secondStep.z)
                         || !Finite(a.mirrorPoint.x) || !Finite(a.mirrorPoint.z) || !Finite(a.mirrorNormal.x) || !Finite(a.mirrorNormal.z)) Bad("array " + a.id + " has a bad size");
                 }
@@ -232,6 +233,19 @@ namespace BasicBuilder
         }
 
         static bool Finite(float x) => !float.IsNaN(x) && !float.IsInfinity(x);
+
+        // M7.9a: an open path needs two corners apart, a closed one three; a spacing and margins that make sense
+        static bool PathBad(PlanArray a)
+        {
+            if (a.path == null || !Finite(a.spacing) || !Finite(a.startMargin) || !Finite(a.endMargin) || a.startMargin < 0f || a.endMargin < 0f || !a.fitByCount && a.spacing < 0.01f) return true;
+            var distinct = new List<Vector2>();
+            foreach (var q in a.path)
+            {
+                if (!Finite(q.x) || !Finite(q.y)) return true;
+                if (!distinct.Exists(x => (x - q).sqrMagnitude < 1e-8f)) distinct.Add(q);
+            }
+            return distinct.Count < (a.closed ? 3 : 2);
+        }
 
         public static PartId AddLevel(BuildingPlan p, int index, float elevation, float height = 3f, float slab = 0.2f)
         {
