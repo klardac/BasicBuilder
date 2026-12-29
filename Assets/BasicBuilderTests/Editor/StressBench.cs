@@ -345,9 +345,21 @@ namespace BasicBuilder.Tests
             return b.gameObject;
         }
 
+        // M9.1: BB_STRESS_SYSTEM=3 builds the neighbourhood of 3.0 houses (BuildingData); BB_STRESS_VARIED=1 gives each its own size and seed
+        internal static readonly bool plan3 = Environment.GetEnvironmentVariable("BB_STRESS_SYSTEM") == "3";
+        static readonly bool varied = Environment.GetEnvironmentVariable("BB_STRESS_VARIED") == "1";
+
         static GameObject House(Vector3 at, int i)
         {
             string[] themes = { "Brick", "Modern", "Rustic" };
+            if (plan3)
+            {
+                var theme = Library.Theme(themes[i % 3], LibraryFolder);
+                var o = varied ? HouseOptions.Box(8f + i % 7, 7f + i % 5, 1 + i / 7 % 2, theme, HouseSide.MinusZ, i) : HouseOptions.Box(11f, 9f, 2, theme, HouseSide.MinusZ);
+                var d = PlanHouse.Create(at, o, "House " + i);
+                PlanMeshes.Build(d);
+                return d.gameObject;
+            }
             var outline = i % 2 == 0 ? HouseOps.Rectangle(11f, 9f) : LShape();
             return HouseOps.Create(at, outline, 2, 0.2f, Library.Theme(themes[i % 3], LibraryFolder), HouseSide.MinusZ).gameObject;
         }

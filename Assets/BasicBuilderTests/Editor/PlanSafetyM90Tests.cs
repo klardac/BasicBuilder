@@ -115,6 +115,42 @@ namespace BasicBuilder.Tests
         }
     }
 
+    /// <summary>M9.0 (run by name): where a baked mesh's time goes, lightmap UVs or the asset write, over 30 varied houses.</summary>
+    [Explicit]
+    public class PlanBakeCostSplit
+    {
+        [Test]
+        public void LightmapUvs_Versus_AssetWrite()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            const string folder = "Assets/__BBBakeSplit";
+            System.IO.Directory.CreateDirectory(folder);
+            var meshes = new List<Mesh>();
+            for (int i = 0; i < 30; i++)
+            {
+                var d = PlanHouse.Create(new Vector3(i * 25f, 0f, 0f), HouseOptions.Box(8f + i % 7, 7f + i % 5, 1 + i / 7 % 2, null, HouseSide.MinusZ, i), "House " + i);
+                PlanMeshes.Build(d);
+                meshes.Add(d.GetComponent<MeshFilter>().sharedMesh);
+            }
+            var copies = meshes.Select(m => { var c = Object.Instantiate(m); c.hideFlags = HideFlags.None; return c; }).ToList();
+            var w = Stopwatch.StartNew();
+            foreach (var c in copies) Unwrapping.GenerateSecondaryUVSet(c);
+            double uv = w.Elapsed.TotalMilliseconds;
+            w.Restart();
+            for (int i = 0; i < copies.Count; i++) AssetDatabase.CreateAsset(copies[i], $"{folder}/m{i}.asset");
+            double write = w.Elapsed.TotalMilliseconds;
+            w.Restart();
+            AssetDatabase.SaveAssets();
+            double save = w.Elapsed.TotalMilliseconds;
+            int verts = meshes.Sum(m => m.vertexCount), tris = meshes.Sum(m => m.triangles.Length / 3);
+            string line = $"30 varied houses ({verts / 30} vertices, {tris / 30} triangles a mesh on average): lightmap UVs {uv / 30:0} ms a mesh, CreateAsset {write / 30:0} ms, SaveAssets {save / 30:0} ms.";
+            Debug.Log(line);
+            File.WriteAllText(System.Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/m90-bake-split.md", "# M9.0 bake cost split\n\n" + line + "\n");
+            AssetDatabase.DeleteAsset(folder);
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        }
+    }
+
     /// <summary>M9.0 bench (run by name): baking 100, 1000 and 3000 generated houses of different sizes and seeds.</summary>
     [Explicit]
     public class PlanBakeBenchVaried
@@ -151,6 +187,7 @@ namespace BasicBuilder.Tests
                 double undo = watch.Elapsed.TotalSeconds;
                 AssetDatabase.DeleteAsset(folder);
                 watch.Restart();
+                UnityEngine.TestTools.LogAssert.ignoreFailingMessages = true; // 3000 varied: Unity's undo stack overflows (reported)
                 var placed = PlanBake.Bake(houses, BakeMode.InPlace, folder);
                 double inPlace = watch.Elapsed.TotalSeconds;
                 Assert.AreEqual(houses.Count, placed.Count);

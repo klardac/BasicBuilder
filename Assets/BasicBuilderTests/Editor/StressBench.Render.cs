@@ -393,7 +393,7 @@ namespace BasicBuilder.Tests
             public Action<float> move;
         }
 
-        static List<Shot> Shots(SceneView view, List<Building> buildings, Bounds all)
+        static List<Shot> Shots(SceneView view, List<GameObject> buildings, Bounds all)
         {
             var turn = Quaternion.Euler(35f, 30f, 0f);
             var centre = buildings.OrderBy(b => (b.transform.position - all.center).sqrMagnitude).First();
@@ -435,7 +435,7 @@ namespace BasicBuilder.Tests
         }
 
         /// <summary>The renderers that would be drawn (on, not switched off) whose bounds the camera sees, and their buildings.</summary>
-        static (int renderers, int buildings) InView(SceneView view, Renderer[] renderers, List<Building> buildings)
+        static (int renderers, int buildings) InView(SceneView view, Renderer[] renderers, List<GameObject> buildings)
         {
             var planes = GeometryUtility.CalculateFrustumPlanes(view.camera);
             int n = 0;
@@ -608,7 +608,13 @@ namespace BasicBuilder.Tests
             yield return null;
             notes.AppendLine($"- First refresh after it: {sw.Elapsed.TotalSeconds:N1} s.");
 
-            var buildings = Object.FindObjectsByType<Building>(FindObjectsSortMode.InstanceID).ToList();
+            var buildings = plan3
+                ? Object.FindObjectsByType<BuildingData>(FindObjectsSortMode.InstanceID).Select(b => b.gameObject).ToList()
+                : Object.FindObjectsByType<Building>(FindObjectsSortMode.InstanceID).Select(b => b.gameObject).ToList();
+            // M9.1: BB_STRESS_INSPECTOR=0 closes every Inspector before counting (the editing camera with and without one)
+            if (Environment.GetEnvironmentVariable("BB_STRESS_INSPECTOR") == "0")
+                foreach (var w in Resources.FindObjectsOfTypeAll<EditorWindow>().Where(w => w.GetType().Name == "InspectorWindow").ToList()) w.Close();
+            notes.AppendLine($"- System {(plan3 ? "3.0 (BuildingData)" : "2.x")}{(Environment.GetEnvironmentVariable("BB_STRESS_VARIED") == "1" ? ", varied houses" : "")}; Inspector {(Environment.GetEnvironmentVariable("BB_STRESS_INSPECTOR") == "0" ? "closed" : "open")}.");
             var renderers = buildings.SelectMany(b => b.GetComponentsInChildren<Renderer>(true)).ToArray();
             var all = BoundsOf(buildings[0].gameObject);
             foreach (var b in buildings) all.Encapsulate(BoundsOf(b.gameObject));
@@ -954,7 +960,7 @@ namespace BasicBuilder.Tests
                 md.AppendLine($"| {r.setup} | {r.camera} | {r.variant} | " + string.Join(" | ", Columns.Select(c => r.v.TryGetValue(c, out var s) ? s : "")) + " |");
             md.AppendLine().Append(notes);
             Directory.CreateDirectory("Logs");
-            File.WriteAllText($"Logs/stress_render_{houses}.md", md.ToString());
+            File.WriteAllText(Environment.GetEnvironmentVariable("BB_STRESS_OUT") ?? $"Logs/stress_render_{houses}.md", md.ToString());
             Debug.Log("[Stress]\n" + md);
         }
     }
