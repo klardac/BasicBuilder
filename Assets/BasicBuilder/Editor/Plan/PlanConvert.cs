@@ -13,7 +13,7 @@ namespace BasicBuilder.EditorTools
         public string building;
         public readonly List<string> blockers = new List<string>();
         public readonly List<string> notes = new List<string>();
-        public int levels, walls, openings, floors, holes, roofs, roofParts, stairs, railings, columns, arrays, anchored, kept;
+        public int levels, walls, openings, floors, holes, roofs, roofParts, stairs, railings, columns, arrays, cutters, anchored, kept;
         public string backup;
         public bool converted;
 
@@ -23,7 +23,7 @@ namespace BasicBuilder.EditorTools
         {
             var sb = new StringBuilder();
             sb.Append("## ").Append(building).Append(converted ? ": converted" : Supported ? ": can be converted" : ": not converted").Append('\n');
-            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s), {columns} column(s), {arrays} array(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
+            sb.Append($"{levels} level(s), {walls} wall(s), {openings} opening(s), {floors} floor(s) with {holes} hole(s), {roofs} roof(s) with {roofParts} part(s), {stairs} stairs, {railings} railing(s), {columns} column(s), {cutters} cutter(s), column(s), {arrays} array(s); {anchored} object(s) anchored to their opening, {kept} kept as they are.\n");
             if (backup != null) sb.Append("Backup: ").Append(backup).Append('\n');
             foreach (var b in blockers) sb.Append("- blocks: ").Append(b).Append('\n');
             foreach (var n in notes) sb.Append("- note: ").Append(n).Append('\n');
@@ -50,13 +50,13 @@ namespace BasicBuilder.EditorTools
             typeof(BuilderUv), // M7.5: on the building, a wall, a floor or a roof (else a blocker)
             typeof(BuilderMoulding), // M7.5: on its wall
             typeof(BuilderSpiralStairs), // M7.5: 3.0 spiral stairs, their railing a plan railing
+            typeof(BuilderBooleanCutter), // M7.6c: upright boxes and cylinders on one level (else a blocker)
             typeof(BuilderRug), // M7.5: on its floor
         };
         // generators and bake hints: their parts are converted, their settings go (said in the report)
         static readonly HashSet<Type> Dropped = new HashSet<Type> { typeof(BuilderHouse), typeof(BuilderRoom), typeof(BuilderBakeScope) };
         static readonly HashSet<Type> Blocking = new HashSet<Type>
         {
-            typeof(BuilderBooleanCutter),
             typeof(BuilderCutTarget), typeof(BuilderPlanImage),
         };
 
@@ -101,6 +101,7 @@ namespace BasicBuilder.EditorTools
             var f = new Found();
             var root = b.transform;
             if (b.GetComponent<MeshRenderer>() != null || b.GetComponent<BuildingData>() != null) r.blockers.Add("the building's own object already has a mesh renderer or a 3.0 plan");
+            if (PrefabUtility.IsPartOfPrefabInstance(b.gameObject)) r.blockers.Add("the building is in a prefab instance: unpack it, or convert it in its prefab"); // M7.6c
             if (Mathf.Abs(root.lossyScale.x - 1f) > 1e-4f || Mathf.Abs(root.lossyScale.y - 1f) > 1e-4f || Mathf.Abs(root.lossyScale.z - 1f) > 1e-4f) r.notes.Add("the building is scaled: its 3.0 plan is in its own (scaled) space");
 
             // ------------------------------------------------------------------ what is in it
@@ -150,7 +151,8 @@ namespace BasicBuilder.EditorTools
             {
                 if (c == null) { r.blockers.Add("a missing script on the building"); return; }
                 var type = c.GetType();
-                if (c is BuilderArray ba && ArrayBlocks(ba) is string why) { r.blockers.Add($"{Name(c)}: {why}"); return; }
+                if (c is BuilderArray ba && ArrayBlocks(ba) is string why) { r.notes.Add($"{Name(c)}: {why}, so its copies become parts of their own"); return; }
+                if (c is BuilderCutTarget) { r.blockers.Add($"{Name(c)} is an imported mesh cut by cutters: 3.0 cutters cut the building's own parts only"); return; }
                 if (c is BuilderPlanImage) { r.blockers.Add($"{Name(c)} is inside the building: move it out (a plan image lies beside it, on its level)"); return; }
                 if (c is BuilderRug ru0 && ru0.Floor == null) { r.blockers.Add($"{Name(c)} is on no floor: 3.0 rugs lie on their floors"); return; }
                 if (c is BuilderMoulding bm && bm.Wall == null) { r.blockers.Add($"{Name(c)} is on no wall: 3.0 mouldings are on their walls"); return; }
@@ -173,6 +175,12 @@ namespace BasicBuilder.EditorTools
             }
 
             foreach (var kv in dropped) r.notes.Add($"{kv.Value} {kv.Key.Name}: the settings go (the parts they made are converted)");
+            // M7.6c: a cutter outside the building that cuts it: its cut would be lost
+            const CutterTargets parts = CutterTargets.Walls | CutterTargets.Floors | CutterTargets.Roofs | CutterTargets.OtherParts;
+            if (f.hasBounds)
+                foreach (var (c, cb) in BooleanOps.Current())
+                    if (!c.transform.IsChildOf(root) && (c.targets & parts) != 0 && cb.Intersects(f.bounds))
+                        r.blockers.Add($"{Name(c)} cuts the building from outside it: put it under the level it cuts to convert it");
             if (f.kept.Count > 0) r.notes.Add("kept as they are: " + string.Join(", ", f.kept.ConvertAll(k => k.name).GetRange(0, Math.Min(8, f.kept.Count))) + (f.kept.Count > 8 ? ", ..." : ""));
             f.going.Add(b);
             References(b, f, r);
@@ -224,7 +232,8 @@ namespace BasicBuilder.EditorTools
 
             var wallIds = new Dictionary<BuilderWall, PartId>();
             var sources = new Dictionary<GameObject, PartId>(); // what a 2.x array may be on
-            static bool Copied(Component c) => c.GetComponentInParent<BuilderArrayCopy>(true) != null;
+            // a 2.x array's copy, made again by a 3.0 array (one 3.0 cannot make: a part of its own, as one with no array)
+            static bool Copied(Component c) { var k = c.GetComponentInParent<BuilderArrayCopy>(true); return k != null && k.Source != null && ArrayBlocks(k.Source) == null; }
             foreach (var w in b.GetComponentsInChildren<BuilderWall>(true))
             {
                 if (Copied(w)) continue; // a 2.x array's copy: made again from its array
@@ -467,7 +476,7 @@ namespace BasicBuilder.EditorTools
             // M7.2c: a 2.x array's copies are made again by a 3.0 array of its part (its offsets in the building's plan)
             foreach (var ba in b.GetComponentsInChildren<BuilderArray>(true))
             {
-                if (Copied(ba) || !sources.TryGetValue(ba.gameObject, out var sid)) continue;
+                if (Copied(ba) || ArrayBlocks(ba) != null || !sources.TryGetValue(ba.gameObject, out var sid)) continue;
                 var parent = ba.transform.parent;
                 var toPlan = root.worldToLocalMatrix * (parent != null ? parent.localToWorldMatrix : Matrix4x4.identity);
                 var offsets = ArrayOps.Offsets(ba, ArrayOps.Axis(ba.axis), ArrayOps.Axis(ba.axisB));
@@ -487,6 +496,76 @@ namespace BasicBuilder.EditorTools
                 }
                 p.arrays.Add(pa);
                 r.arrays++;
+            }
+
+            // M7.6c: 2.x boolean cutters, upright boxes and cylinders on one level: 3.0 cutters, matched corner for corner
+            var stacked = new List<PlanLevel>(p.levels);
+            stacked.Sort((x, y) => x.elevation.CompareTo(y.elevation));
+            foreach (var bc in b.GetComponentsInChildren<BuilderBooleanCutter>(true))
+            {
+                if (Copied(bc)) continue;
+                if (!bc.isActiveAndEnabled) { r.notes.Add($"{Name(bc)} is turned off: it goes"); continue; }
+                var cm = BooleanOps.Mesh(bc);
+                string shape = cm != null && AssetDatabase.GetAssetPath(cm) == "Library/unity default resources" ? cm.name : null;
+                if (shape != "Cube" && shape != "Cylinder") { r.blockers.Add($"{Name(bc)} cuts with {(cm == null ? "no mesh" : cm.name)}: 3.0 cutters are boxes, cylinders and prisms"); continue; }
+                var level = LevelOf(bc, out bool lok);
+                if (!lok) continue;
+                var m = root.worldToLocalMatrix * bc.transform.localToWorldMatrix;
+                Vector3 ax = m.GetColumn(0), ay = m.GetColumn(1), az = m.GetColumn(2);
+                if (ay.normalized.y < 0.9999f || Mathf.Abs(ax.y) > 1e-4f || Mathf.Abs(az.y) > 1e-4f || Mathf.Abs(Vector3.Dot(ax.normalized, az.normalized)) > 1e-4f)
+                { r.blockers.Add($"{Name(bc)} is tilted: 3.0 cutters stand upright"); continue; }
+                var mb = cm.bounds;
+                var centre = m.MultiplyPoint3x4(mb.center);
+                float h = ay.magnitude * mb.size.y, y0 = centre.y - h * 0.5f, y1 = centre.y + h * 0.5f;
+                // the levels it reaches (each from its floor's slab up to the next one's; the lowest and highest open): 3.0 cuts its own
+                int reached = 0;
+                bool own = false;
+                for (int i = 0; i < stacked.Count; i++)
+                {
+                    float lo = i == 0 ? float.NegativeInfinity : stacked[i].elevation - stacked[i].slab;
+                    float hi = i == stacked.Count - 1 ? float.PositiveInfinity : stacked[i + 1].elevation - stacked[i + 1].slab;
+                    if (y1 > lo + 1e-3f && y0 < hi - 1e-3f) { reached++; own |= stacked[i].id == level.id; }
+                }
+                if (reached != 1 || !own) { r.blockers.Add($"{Name(bc)} reaches {(own ? "more levels than its own" : "another level than its own")}: a 3.0 cutter cuts its own level"); continue; }
+                var t = bc.targets;
+                CutTargetMode mode;
+                if (t == CutterTargets.Walls) mode = CutTargetMode.AllWalls;
+                else if (t == CutterTargets.Floors) mode = CutTargetMode.AllFloors;
+                else if ((t & parts) == parts) mode = CutTargetMode.EntireLevel;
+                else { r.blockers.Add($"{Name(bc)} cuts {t} only: a 3.0 cutter cuts the walls, the floors or every part of its level"); continue; }
+                // its outline: the mesh's top corners in the building's plan, about its middle
+                var rim = new List<Vector2>();
+                foreach (var v in cm.vertices)
+                {
+                    if (v.y < mb.max.y - 1e-4f || new Vector2(v.x - mb.center.x, v.z - mb.center.z).sqrMagnitude < 1e-6f) continue;
+                    var w = m.MultiplyPoint3x4(v) - centre;
+                    var q = new Vector2(w.x, w.z);
+                    if (!rim.Exists(x => (x - q).sqrMagnitude < 1e-8f)) rim.Add(q);
+                }
+                var pc = new PlanCutter
+                {
+                    id = PartId.New(), level = level.id, shape = shape == "Cube" ? PlanCutterShape.Box : PlanCutterShape.Cylinder, sides = shape == "Cube" ? 24 : rim.Count,
+                    position = new Vector3(centre.x, centre.y - level.elevation, centre.z), size = new Vector3(ax.magnitude * mb.size.x, h, az.magnitude * mb.size.z),
+                    targetMode = mode, material = bc.revealMaterial,
+                };
+                // turned as the 2.x one, its first corner where the mesh's is (a cylinder's corners may start elsewhere)
+                float Fit(float turn)
+                {
+                    pc.rotation = turn;
+                    var o = PlanCutters.Outline(pc);
+                    if (o.Count != rim.Count) return float.MaxValue;
+                    float worst = 0f;
+                    foreach (var q in rim) { float near = float.MaxValue; foreach (var x in o) near = Mathf.Min(near, (x - q).sqrMagnitude); worst = Mathf.Max(worst, near); }
+                    return worst;
+                }
+                float yaw = Yaw(m, Vector3.forward), turned = yaw, best = Fit(yaw);
+                if (pc.shape == PlanCutterShape.Cylinder)
+                    for (int i = 1; i < 128 && best > 1e-8f; i++) { float at = yaw + 360f / pc.sides * i / 128f, e = Fit(at); if (e < best) { best = e; turned = at; } }
+                pc.rotation = turned;
+                if (best > 1e-6f) { r.blockers.Add($"{Name(bc)}: its shape could not be matched by a 3.0 cutter"); continue; }
+                if (bc.Mode != CutterMode.Boolean) r.notes.Add($"{Name(bc)}: its woven cut becomes a 3.0 cut (the same hole)");
+                p.cutters.Add(pc);
+                r.cutters++;
             }
 
             foreach (var rf in b.GetComponentsInChildren<BuilderRoof>(true))
