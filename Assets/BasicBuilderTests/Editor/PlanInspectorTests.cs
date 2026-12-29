@@ -122,14 +122,22 @@ namespace BasicBuilder.Tests
             var id = d.Plan.walls[0].id;
             var times = new List<double>();
             var sw = new System.Diagnostics.Stopwatch();
+            // M9.0: which steps a garbage collection ran in, and how much managed memory each step took
+            var collected = new List<int>();
+            long heap = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong(), grew = 0;
             for (int k = 1; k <= 40; k++)
             {
                 float v = was + k * 0.005f;
+                int gc = System.GC.CollectionCount(0);
+                long before = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong();
                 sw.Restart();
                 PlanFields.Drag.Move(d, "Thickness", q => q.walls[0].thickness = v, PartKind.Wall, 0, id);
                 sw.Stop();
                 times.Add(sw.Elapsed.TotalMilliseconds);
+                if (System.GC.CollectionCount(0) != gc) collected.Add(k - 1);
+                else grew += System.Math.Max(0, UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() - before);
             }
+            var steps = new List<double>(times);
             Assert.AreEqual(was, d.Plan.walls[0].thickness, 1e-5f, "the plan is unchanged while dragging");
             Assert.AreEqual(rev, d.Revision, "and no change was made");
             Assert.AreEqual(was + 0.2f, PlanFields.Drag.plan.walls[0].thickness, 1e-4f, "the preview follows the slider");
@@ -143,7 +151,8 @@ namespace BasicBuilder.Tests
 
             times.Sort();
             double p95 = times[(int)(times.Count * 0.95)];
-            System.IO.File.WriteAllText("Logs/inspector_drag_timing.md", $"# Inspector drag (wall thickness, roofed sample)\nP50 {times[times.Count / 2]:0.000} ms, P95 {p95:0.000} ms\n");
+            string slow = string.Join(", ", Enumerable.Range(0, steps.Count).Where(i => steps[i] >= p95).Select(i => $"step {i + 1} {steps[i]:0.000} ms{(collected.Contains(i) ? " (GC)" : "")}"));
+            System.IO.File.AppendAllText("Logs/inspector_drag_timing.md", $"{System.DateTime.Now:yyyy-MM-dd HH:mm:ss} wall thickness drag, roofed sample: P50 {times[times.Count / 2]:0.000} ms, P95 {p95:0.000} ms, max {times[times.Count - 1]:0.000} ms; GC in {collected.Count} of 40 steps; {grew / 40 / 1024.0:0.0} KB managed per step without GC; slowest: {slow}\n");
             Assert.LessOrEqual(p95, 5.0, "a drag step within 5 ms");
         }
 
