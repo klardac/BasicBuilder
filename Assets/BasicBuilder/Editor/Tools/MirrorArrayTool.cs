@@ -47,7 +47,9 @@ namespace BasicBuilder.EditorTools
                 return;
             }
             var menu = new GenericMenu();
-            foreach (var (name, type) in new[] { ("Mirror", ArrayType.Mirror), ("Linear Array", ArrayType.Linear), ("Grid Array", ArrayType.Grid) })
+            PlanMirror.Items(menu, "", at.building, at.id); // M7.8: a part of its own
+            menu.AddSeparator("");
+            foreach (var (name, type) in new[] { ("Mirror Array", ArrayType.Mirror), ("Linear Array", ArrayType.Linear), ("Grid Array", ArrayType.Grid) })
                 menu.AddItem(new GUIContent(name), false, () =>
                 {
                     var arr = PlanInspector.MakeArray(at.building, at.id, type);

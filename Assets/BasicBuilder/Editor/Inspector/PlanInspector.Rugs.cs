@@ -29,6 +29,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Rug", r.material, (q, v) => Of(q).material = v, "Empty: the default material.");
                 f.Material("Border", r.borderMaterial, (q, v) => Of(q).borderMaterial = v, "Empty: the rug's.");
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Rug, PlanPresets.IndexOf(f.plan, PartKind.Rug, id)); // M7.8
             var floor = f.plan.floors[fi].id;
             Buttons(("Select Floor", true, () => Select(d, floor)), ("Delete", true, () => { if (DirectEdit.RemovePart(d, id)) SelectBuilding(d); }));
         }

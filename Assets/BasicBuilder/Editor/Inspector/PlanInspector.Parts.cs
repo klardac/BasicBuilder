@@ -229,6 +229,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Sides", st.sideMaterial, (q, v) => q.stairs[i].sideMaterial = v);
                 f.Material("Underside", st.undersideMaterial, (q, v) => q.stairs[i].undersideMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Stairs, i), q => PlanPaint.ResetOverrides(q, PartKind.Stairs, i));
+                UvFields(f, "UV Override", st.uv, q => q.stairs[i].uv, (q, u) => q.stairs[i].uv = u, "the building's");
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Stairs, i);
             ArrayFold(d, id);
@@ -355,6 +356,7 @@ namespace BasicBuilder.EditorTools
                     EditorGUILayout.HelpBox("Stairs it cuts keep their ramp collider.", MessageType.None);
             }
             if (Fold("Surfaces")) f.Material("Cut Faces", c.material, (q, v) => q.cutters[i].material = v, "The faces the cut opens. Empty: the material of the part it cuts.");
+            if (Fold("Presets", false)) Presets(d, PartKind.Cutter, i); // M7.8
             Buttons(("Delete Cutter", true, () => { if (PlanFields.Commit(d, "Delete Cutter", q => BuildingPlanOps.RemoveCutter(q, id))) SelectBuilding(d); }), ("Select Building", true, () => SelectBuilding(d)));
         }
 
@@ -373,26 +375,19 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button(new GUIContent("Make Grid Array", "Copies of it in rows and columns."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Grid);
                 if (GUILayout.Button(new GUIContent("Make Mirror", "A mirrored copy of it: doors hinged the other side, stairs turning the other way."), EditorStyles.miniButton)) MakeArray(d, id, ArrayType.Mirror);
             }
+            // M7.8: mirrored as a part of its own (not an array)
+            if (GUILayout.Button(new GUIContent("Mirror...", "A mirrored part of its own: a copy beside it, or this one mirrored in its place."), EditorStyles.miniButton))
+            {
+                var menu = new GenericMenu();
+                PlanMirror.Items(menu, "", d, id);
+                menu.ShowAsContext();
+            }
         }
 
         internal static PartId MakeArray(BuildingData d, PartId source, ArrayType type)
         {
             var made = PartId.None;
-            float step = 2f;
-            Vector2 lo = Vector2.zero, hi = Vector2.zero; // its plan extent: a mirror goes just past it
-            if (BuildingPlanOps.Column(d.Plan, source) is PlanColumn c) { step = Mathf.Max(c.width, c.depth) + 1.6f; lo = hi = c.position; }
-            else if (BuildingPlanOps.Stairs(d.Plan, source) is PlanStairs st) { step = st.width + 1f; lo = hi = st.position; }
-            else if (BuildingPlanOps.Wall(d.Plan, source) is PlanWall w)
-            {
-                lo = new Vector2(float.MaxValue, float.MaxValue); hi = -lo;
-                foreach (var q in w.corners) { lo = Vector2.Min(lo, q.position); hi = Vector2.Max(hi, q.position); }
-                step = Mathf.Max(1f, hi.x - lo.x + 1f);
-            }
-            else if (BuildingPlanOps.Railing(d.Plan, source) is PlanRailing rl && rl.points.Count > 0)
-            {
-                lo = new Vector2(float.MaxValue, float.MaxValue); hi = -lo;
-                foreach (var q in rl.points) { lo = Vector2.Min(lo, q); hi = Vector2.Max(hi, q); }
-            }
+            PlanMirror.Extent(d.Plan, source, out var lo, out var hi, out float step); // its plan extent: a mirror goes just past it
             if (!PlanFields.Commit(d, "Make Array", q =>
                 {
                     made = BuildingPlanOps.AddArray(q, new[] { source }, 3, new Vector3(step, 0f, 0f));
@@ -447,6 +442,7 @@ namespace BasicBuilder.EditorTools
                     f.Length("Row Step Z", a.secondStep.z, (q, v) => q.arrays[i].secondStep.z = v, -100f, 100f);
                 }
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Array, i); // M7.8
             if (Fold("Sources"))
                 foreach (var s in a.sources)
                 {
@@ -513,6 +509,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Base and Capital", c.trimMaterial, (q, v) => q.columns[i].trimMaterial = v, "Empty: the shaft's.");
                 f.Material("Top and Bottom", c.capMaterial, (q, v) => q.columns[i].capMaterial = v, "Empty: the base and capital's.");
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Column, i), q => PlanPaint.ResetOverrides(q, PartKind.Column, i));
+                UvFields(f, "UV Override", c.uv, q => q.columns[i].uv, (q, u) => q.columns[i].uv = u, "the building's");
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Column, i);
             ArrayFold(d, id);
@@ -569,6 +566,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Posts", r.postMaterial, (q, v) => q.railings[i].postMaterial = v);
                 f.Material("Infill", r.infillMaterial, (q, v) => q.railings[i].infillMaterial = v);
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Railing, i), q => PlanPaint.ResetOverrides(q, PartKind.Railing, i));
+                UvFields(f, "UV Override", r.uv, q => q.railings[i].uv, (q, u) => q.railings[i].uv = u, "the building's");
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Railing, i);
             ArrayFold(d, id);

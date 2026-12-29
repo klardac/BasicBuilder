@@ -192,8 +192,9 @@ namespace BasicBuilder.EditorTools
             p.theme = b.theme;
             p.uv = Uv(b);
             foreach (var u in b.GetComponentsInChildren<BuilderUv>(true))
-                if (!(u.TryGetComponent<Building>(out _) || u.TryGetComponent<BuilderWall>(out _) || u.TryGetComponent<BuilderFloor>(out _) || u.TryGetComponent<BuilderRoof>(out _)))
-                    r.blockers.Add($"{Name(u)} has a UV override: 3.0 has them on the building, walls, floors and roofs");
+                if (!(u.TryGetComponent<Building>(out _) || u.TryGetComponent<BuilderWall>(out _) || u.TryGetComponent<BuilderFloor>(out _) || u.TryGetComponent<BuilderRoof>(out _)
+                    || u.TryGetComponent<BuilderStairs>(out _) || u.TryGetComponent<BuilderSpiralStairs>(out _) || u.TryGetComponent<BuilderRailing>(out _) || u.TryGetComponent<BuilderColumn>(out _)))
+                    r.blockers.Add($"{Name(u)} has a UV override: 3.0 has them on the building, walls, floors, roofs, stairs, railings and columns");
             p.foundationDepth = b.foundationDepth;
             p.foundationMaterial = b.foundationMaterial;
             p.defaultLevelHeight = b.DefaultLevelHeight;
@@ -382,6 +383,7 @@ namespace BasicBuilder.EditorTools
                 ps.width = st.width; ps.going = st.going; ps.autoRise = st.autoRise; ps.rise = st.rise; ps.autoSteps = st.autoSteps; ps.targetRiser = st.targetRiser;
                 ps.style = st.style; ps.slabThickness = st.slabThickness; ps.nosing = st.nosing; ps.nosingThickness = st.nosingThickness; ps.uTurnGap = st.uTurnGap;
                 ps.stepMaterial = st.stepMaterial; ps.sideMaterial = st.sideMaterial; ps.undersideMaterial = st.undersideMaterial;
+                ps.uv = Uv(st);
                 if (st.colliderMode != StairCollider.Ramp) r.notes.Add($"{Name(st)}: its collider becomes 3.0's ramp");
                 stairIds[st] = id;
                 sources[st.gameObject] = id;
@@ -406,6 +408,7 @@ namespace BasicBuilder.EditorTools
                         : sp.colliderMode == StairCollider.Ramp ? SpiralCollider.Ramp : SpiralCollider.Mesh,
                 };
                 ps.stepMaterial = sp.stepMaterial; ps.sideMaterial = sp.columnMaterial;
+                ps.uv = Uv(sp);
                 if (sp.railing)
                 {
                     // 2.43's railing round the outside, as its mesher made it
@@ -437,6 +440,7 @@ namespace BasicBuilder.EditorTools
                     autoHeight = c.autoHeight, height = c.height, taper = c.taper, entasis = c.entasis, shaftSegments = c.shaftSegments,
                     rings = new List<ColumnRing>(c.rings), capBottom = c.capBottom,
                     material = c.material, trimMaterial = c.trimMaterial, capMaterial = c.capMaterial,
+                    uv = Uv(c),
                 };
                 var cid = BuildingPlanOps.AddColumn(p, level.id, new Vector2(o.x, o.z), pc);
                 if (!cid.IsNone) { r.columns++; sources[c.gameObject] = cid; }
@@ -464,6 +468,7 @@ namespace BasicBuilder.EditorTools
                     r.notes.Add($"{Name(rl)}: its corners are kept in the building's space (its UVs start at the building's origin)");
                 }
                 var x = BuildingPlanOps.Railing(p, id);
+                x.uv = Uv(rl);
                 x.inset = rl.inset; x.height = rl.height; x.railShape = rl.railShape; x.railWidth = rl.railWidth; x.railHeight = rl.railHeight;
                 x.bottomRail = rl.bottomRail; x.bottomRailHeight = rl.bottomRailHeight; x.postSize = rl.postSize; x.postCap = rl.postCap;
                 x.turnedBalusters = rl.turnedBalusters; x.postSpacing = rl.postSpacing; x.infill = rl.infill; x.balusterShape = rl.balusterShape;

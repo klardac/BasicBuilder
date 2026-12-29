@@ -40,12 +40,18 @@ namespace BasicBuilder.EditorTools
             [PartKind.Stairs] = new[] { "id", "level", "toLevel", "position", "rotation" },
             [PartKind.Railing] = new[] { "id", "level", "points", "closed", "stairs", "heights", "going", "side" },
             [PartKind.Column] = new[] { "id", "level", "position", "rotation" },
+            // M7.8: what each hangs on (a moulding's sides, a cutter's parts, an array's sources and copies taken out) stays
+            [PartKind.Moulding] = new[] { "id", "edges" },
+            [PartKind.Rug] = new[] { "id", "at", "rotation" },
+            [PartKind.Cutter] = new[] { "id", "level", "position", "rotation", "targetMode", "targets" },
+            [PartKind.Array] = new[] { "id", "sources", "type", "mirrorPoint", "mirrorNormal", "excluded" },
         };
 
         static Type TypeOf(PartKind kind) => kind switch
         {
             PartKind.Wall => typeof(PlanWall), PartKind.Opening => typeof(PlanOpening), PartKind.Floor => typeof(PlanFloor),
-            PartKind.Roof => typeof(PlanRoof), PartKind.Stairs => typeof(PlanStairs), PartKind.Railing => typeof(PlanRailing), PartKind.Column => typeof(PlanColumn), _ => null,
+            PartKind.Roof => typeof(PlanRoof), PartKind.Stairs => typeof(PlanStairs), PartKind.Railing => typeof(PlanRailing), PartKind.Column => typeof(PlanColumn),
+            PartKind.Moulding => typeof(PlanMoulding), PartKind.Rug => typeof(PlanRug), PartKind.Cutter => typeof(PlanCutter), PartKind.Array => typeof(PlanArray), _ => null,
         };
 
         public static bool Kinds(PartKind kind) => Kept.ContainsKey(kind);
@@ -53,7 +59,22 @@ namespace BasicBuilder.EditorTools
         static object Part(BuildingPlan p, PartKind kind, int index) => kind switch
         {
             PartKind.Wall => p.walls[index], PartKind.Opening => p.openings[index], PartKind.Floor => p.floors[index],
-            PartKind.Roof => p.roofs[index], PartKind.Stairs => p.stairs[index], PartKind.Railing => p.railings[index], PartKind.Column => p.columns[index], _ => null,
+            PartKind.Roof => p.roofs[index], PartKind.Stairs => p.stairs[index], PartKind.Railing => p.railings[index], PartKind.Column => p.columns[index],
+            PartKind.Moulding => Mouldings(p)[index], PartKind.Rug => Rugs(p)[index], PartKind.Cutter => p.cutters[index], PartKind.Array => p.arrays[index], _ => null,
+        };
+
+        // M7.8: a wall's mouldings and a floor's rugs counted through the building, walls (floors) in order: a preset's index
+        static List<PlanMoulding> Mouldings(BuildingPlan p) => p.walls.SelectMany(w => w.mouldings ?? new List<PlanMoulding>()).ToList();
+        static List<PlanRug> Rugs(BuildingPlan p) => p.floors.SelectMany(f => f.rugs ?? new List<PlanRug>()).ToList();
+
+        /// <summary>A part's index as presets count it: its list's, or a moulding's (rug's) through all the walls (floors); -1: none.</summary>
+        public static int IndexOf(BuildingPlan p, PartKind kind, PartId id) => kind switch
+        {
+            PartKind.Moulding => Mouldings(p).FindIndex(m => m.id == id),
+            PartKind.Rug => Rugs(p).FindIndex(r => r.id == id),
+            PartKind.Cutter => p.cutters.FindIndex(c => c.id == id),
+            PartKind.Array => p.arrays.FindIndex(a => a.id == id),
+            _ => -1,
         };
 
         static object Clone(object part) => part == null ? null : JsonUtility.FromJson(JsonUtility.ToJson(part), part.GetType());
@@ -70,7 +91,8 @@ namespace BasicBuilder.EditorTools
         /// <summary>Whether the preset is for this part (its kind; an opening's of the same kind: a door's for a door).</summary>
         public static bool Fits(PlanPartPreset preset, BuildingPlan p, PartKind kind, int index) =>
             preset != null && preset.kind == kind && (kind != PartKind.Opening || preset.opening.kind == p.openings[index].kind)
-            && (kind != PartKind.Stairs || preset.stairs.kind == p.stairs[index].kind); // M7.7: spiral presets on spiral stairs only
+            && (kind != PartKind.Stairs || preset.stairs.kind == p.stairs[index].kind) // M7.7: spiral presets on spiral stairs only
+            && (kind != PartKind.Array || preset.array.type == p.arrays[index].type); // M7.8: a mirror's on a mirror
 
         // ------------------------------------------------------------------ materials that are not assets (M6.5c)
 
@@ -182,6 +204,10 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Stairs: preset.stairs = (PlanStairs)copy; preset.stairs.position = Vector2.zero; break;
                 case PartKind.Railing: preset.railing = (PlanRailing)copy; preset.railing.points.Clear(); preset.railing.heights.Clear(); break;
                 case PartKind.Column: preset.column = (PlanColumn)copy; preset.column.position = Vector2.zero; break;
+                case PartKind.Moulding: preset.moulding = (PlanMoulding)copy; preset.moulding.edges.Clear(); break;
+                case PartKind.Rug: preset.rug = (PlanRug)copy; preset.rug.at = Vector2.zero; break;
+                case PartKind.Cutter: preset.cutter = (PlanCutter)copy; preset.cutter.targets.Clear(); preset.cutter.position = Vector3.zero; break;
+                case PartKind.Array: preset.array = (PlanArray)copy; preset.array.sources.Clear(); preset.array.excluded.Clear(); break;
             }
         }
 

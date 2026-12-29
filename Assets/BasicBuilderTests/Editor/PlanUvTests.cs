@@ -102,5 +102,22 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(PlanFields.Commit(b, "UV", q => q.walls[0].uv = new PlanUv { on = true, scale = new Vector2(2f, 1f) }));
             Assert.AreSame(a.GetComponent<MeshFilter>().sharedMesh, b.GetComponent<MeshFilter>().sharedMesh);
         }
+
+        [Test]
+        public void StairsRailingsAndColumns_HaveTheirOwnUvOverride()
+        {
+            var d = PlanStairsTests.House(made, 280f, 8f, 8f, 2);
+            var step = Colour("Step"); var post = Colour("Post");
+            DirectEdit.AddStairs(d, d.Plan.levels[0].id, new Vector2(2f, 2f));
+            Assert.IsTrue(PlanFields.Commit(d, "Col", q => BuildingPlanOps.AddColumn(q, q.levels[0].id, new Vector2(6f, 6f), new PlanColumn { material = post })));
+            Assert.IsTrue(PlanFields.Commit(d, "Paint", q => q.stairs[0].stepMaterial = step));
+            Rect s0 = Extent(d, step), c0 = Extent(d, post);
+            Assert.IsTrue(PlanFields.Commit(d, "UV", q => q.stairs[0].uv = new PlanUv { on = true, scale = new Vector2(2f, 2f) }));
+            Near(new Rect(s0.x / 2f, s0.y / 2f, s0.width / 2f, s0.height / 2f), Extent(d, step), "the stairs at their own");
+            Near(c0, Extent(d, post), "the column as it was");
+            Assert.IsTrue(PlanFields.Commit(d, "UV", q => q.columns[0].uv = new PlanUv { on = true, scale = new Vector2(4f, 4f) }));
+            Near(new Rect(c0.x / 4f, c0.y / 4f, c0.width / 4f, c0.height / 4f), Extent(d, post), "the column at its own");
+            Assert.IsFalse(PlanFields.Commit(d, "Bad", q => q.columns[0].uv = new PlanUv { on = true, scale = Vector2.zero }), "a zero scale refused");
+        }
     }
 }

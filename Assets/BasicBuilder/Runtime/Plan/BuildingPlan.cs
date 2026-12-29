@@ -171,6 +171,8 @@ namespace BasicBuilder
     public sealed class PlanStairs
     {
         public PartId id;
+        /// <summary>Its UV override (M7.8); off: the building's.</summary>
+        public PlanUv uv;
         /// <summary>Straight (its <see cref="modules"/>) or spiral (its <see cref="spiral"/>); the level, rise, riser and materials are shared.</summary>
         public StairsKind kind;
         public PlanSpiralSettings spiral = PlanSpiralSettings.Default;
@@ -204,6 +206,8 @@ namespace BasicBuilder
     public sealed class PlanRailing
     {
         public PartId id;
+        /// <summary>Its UV override (M7.8); off: the building's.</summary>
+        public PlanUv uv;
         public PartId level;
         public List<Vector2> points = new List<Vector2>();
         public bool closed;
@@ -361,6 +365,8 @@ namespace BasicBuilder
     public sealed class PlanColumn
     {
         public PartId id;
+        /// <summary>Its UV override (M7.8); off: the building's.</summary>
+        public PlanUv uv;
         public PartId level;
         public Vector2 position;
         public float rotation;

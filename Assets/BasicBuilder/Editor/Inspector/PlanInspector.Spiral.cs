@@ -43,6 +43,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Steps", st.stepMaterial, (q, v) => q.stairs[i].stepMaterial = v);
                 f.Material("Post", st.sideMaterial, (q, v) => q.stairs[i].sideMaterial = v, "Empty: the steps'.");
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Stairs, i), q => PlanPaint.ResetOverrides(q, PartKind.Stairs, i));
+                UvFields(f, "UV Override", st.uv, q => q.stairs[i].uv, (q, u) => q.stairs[i].uv = u, "the building's");
             }
             if (Fold("Presets", false)) Presets(d, PartKind.Stairs, i); // M7.7
             ArrayFold(d, id);

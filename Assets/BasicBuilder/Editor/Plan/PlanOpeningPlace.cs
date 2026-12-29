@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using UnityEditor;
 using UnityEngine;
@@ -110,6 +111,57 @@ namespace BasicBuilder.EditorTools
             PlanMeshes.Build(d);
             DirectEdit.SelectId(d, id);
             return id;
+        }
+
+        /// <summary>
+        /// M7.8: where a row of openings goes along the hovered side: <paramref name="count"/> from <paramref name="along"/>,
+        /// <paramref name="spacing"/> apart (row), or spread evenly <paramref name="margin"/> in from its ends (fill).
+        /// </summary>
+        public static List<float> Row(PlanHover h, bool fill, int count, float along, float spacing, float margin, float width)
+        {
+            var r = new List<float>();
+            count = Mathf.Max(1, count);
+            var w = h.data.Plan.walls[h.wall];
+            float length = (w.corners[(h.edge + 1) % w.corners.Count].position - w.corners[h.edge].position).magnitude;
+            if (!fill) { for (int k = 0; k < count; k++) r.Add(along + k * spacing); return r; }
+            float s0 = margin + width * 0.5f, s1 = length - margin - width * 0.5f;
+            if (count == 1 || s1 <= s0) { r.Add((s0 + s1) * 0.5f); return r; }
+            for (int k = 0; k < count; k++) r.Add(Mathf.Lerp(s0, s1, k / (float)(count - 1)));
+            return r;
+        }
+
+        /// <summary>M7.8: the openings, each its own (not an array), one Undo step; none when any is refused. The first is selected.</summary>
+        public static List<PartId> Place(PlanHover h, OpeningKind kind, List<float> alongs, float width, float height, float bottom, Func<PlanOpening, PlanOpening> setup = null)
+        {
+            var d = h.data;
+            var ids = new List<PartId>();
+            string label = kind == OpeningKind.Door ? "Place Doors" : kind == OpeningKind.Niche ? "Place Niches" : "Place Windows";
+            bool back = h.back;
+            int wall = h.wall, edge = h.edge;
+            Undo.IncrementCurrentGroup();
+            bool ok = PlanEdits.Edit(d, label, q =>
+            {
+                ids.Clear();
+                var w = q.walls[wall];
+                foreach (float along in alongs)
+                {
+                    // each clear of the others placed before it
+                    if (PlanOpeningRules.Clash(q, new PlanOpening { wall = w.id, edge = w.corners[edge].edge, along = along, width = width, height = height, bottom = bottom }) != null) return false;
+                    var id = BuildingPlanOps.AddOpening(q, w.id, w.corners[edge].edge, along, width, height, bottom, kind);
+                    if (id.IsNone) return false;
+                    int i = q.openings.Count - 1;
+                    var o = q.openings[i];
+                    o.faceBack = back;
+                    if (setup != null) o = setup(o);
+                    q.openings[i] = o;
+                    ids.Add(id);
+                }
+                return true;
+            });
+            if (!ok) { ids.Clear(); return ids; }
+            PlanMeshes.Build(d);
+            if (ids.Count > 0) DirectEdit.SelectId(d, ids[0]);
+            return ids;
         }
 
         /// <summary>A 2.x opening's settings (a Library window or door, a dropped prefab) on a new 3.0 opening.</summary>

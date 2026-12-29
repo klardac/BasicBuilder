@@ -205,5 +205,64 @@ namespace BasicBuilder.Tests
             Assert.IsFalse(left.Contains("Thickness"));
             TestContext.WriteLine("left out: " + string.Join(", ", left));
         }
+
+        [Test]
+        public void MouldingRugCutterAndArrayPresets_CarryTheirSettings_NotWhatTheyHangOn()
+        {
+            var a = Room(100f);
+            var mat = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GetAssetPath(BuilderSystem.DefaultMaterial(null)));
+            var wall = a.Plan.walls[0].id;
+            var m1 = PlanInspector.AddMoulding(a, wall, MouldingPreset.Skirting);
+            var m2 = PlanInspector.AddMoulding(a, wall, MouldingPreset.Cornice);
+            Assert.IsTrue(PlanFields.Commit(a, "Set", q => { var m = q.walls[0].mouldings[0]; m.heightOffset = 0.3f; m.material = mat; m.edges.Add(q.walls[0].corners[0].edge); }));
+            var mp = PlanPresets.Save(a.Plan, PartKind.Moulding, PlanPresets.IndexOf(a.Plan, PartKind.Moulding, m1), "Skirt");
+            Assert.AreEqual(0, mp.moulding.edges.Count, "not the sides it ran on");
+            int i2 = PlanPresets.IndexOf(a.Plan, PartKind.Moulding, m2);
+            Assert.AreEqual(1, i2);
+            Assert.IsTrue(PlanPresets.Apply(a, mp, PartKind.Moulding, i2));
+            var got = BuildingPlanOps.Moulding(a.Plan, m2, out _);
+            Assert.AreEqual(0.3f, got.heightOffset, 1e-5f);
+            Assert.AreSame(mat, got.material);
+            Assert.AreEqual(m2, got.id, "its id kept");
+            Assert.AreEqual(0, got.edges.Count, "its sides as they were (all)");
+
+            // a rug's size, not its place
+            var fl = a.Plan.floors[0].id;
+            var r1 = PlanInspector.AddRug(a, fl, new Vector2(2f, 2f));
+            var r2 = PlanInspector.AddRug(a, fl, new Vector2(5f, 2f));
+            Assert.IsTrue(PlanFields.Commit(a, "Rug", q => { q.floors[0].rugs[0].width = 3f; q.floors[0].rugs[0].border = 0.3f; }));
+            var rp = PlanPresets.Save(a.Plan, PartKind.Rug, PlanPresets.IndexOf(a.Plan, PartKind.Rug, r1), "Big");
+            Assert.IsTrue(PlanPresets.Apply(a, rp, PartKind.Rug, PlanPresets.IndexOf(a.Plan, PartKind.Rug, r2)));
+            var rug = BuildingPlanOps.Rug(a.Plan, r2, out _);
+            Assert.AreEqual((3f, 0.3f), (rug.width, rug.border));
+            Assert.AreEqual(5f, rug.at.x, 1e-4f, "where it was");
+
+            // a cutter's shape and size, not its parts or place
+            PlanInspector.AddCutter(a, wall);
+            PlanInspector.AddCutter(a, wall);
+            Assert.IsTrue(PlanFields.Commit(a, "Cut", q => { q.cutters[0].shape = PlanCutterShape.Cylinder; q.cutters[0].size = new Vector3(0.6f, 0.6f, 1f); q.cutters[1].position = new Vector3(3f, 1f, 0f); }));
+            var cp = PlanPresets.Save(a.Plan, PartKind.Cutter, 0, "Round");
+            Assert.AreEqual(0, cp.cutter.targets.Count);
+            Assert.IsTrue(PlanPresets.Apply(a, cp, PartKind.Cutter, 1));
+            Assert.AreEqual(PlanCutterShape.Cylinder, a.Plan.cutters[1].shape);
+            Assert.AreEqual(3f, a.Plan.cutters[1].position.x, 1e-4f);
+            Assert.Contains(wall, a.Plan.cutters[1].targets);
+
+            // an array's layout, on arrays of its type
+            Assert.IsTrue(PlanFields.Commit(a, "Cols", q => { for (int k = 0; k < 3; k++) BuildingPlanOps.AddColumn(q, q.levels[0].id, new Vector2(1f + k, 1f), new PlanColumn()); }));
+            var cid = a.Plan.columns[1].id;
+            PlanInspector.MakeArray(a, a.Plan.columns[0].id, ArrayType.Linear);
+            var a2 = PlanInspector.MakeArray(a, cid, ArrayType.Linear);
+            var a3 = PlanInspector.MakeArray(a, a.Plan.columns[2].id, ArrayType.Mirror);
+            Assert.IsTrue(PlanFields.Commit(a, "Count", q => { q.arrays[0].countX = 5; q.arrays[0].step = new Vector3(0f, 0f, 1.5f); }));
+            var ap = PlanPresets.Save(a.Plan, PartKind.Array, 0, "Row");
+            Assert.IsTrue(PlanPresets.Fits(ap, a.Plan, PartKind.Array, PlanPresets.IndexOf(a.Plan, PartKind.Array, a2)));
+            Assert.IsFalse(PlanPresets.Fits(ap, a.Plan, PartKind.Array, PlanPresets.IndexOf(a.Plan, PartKind.Array, a3)), "not on a mirror");
+            Assert.IsTrue(PlanPresets.Apply(a, ap, PartKind.Array, PlanPresets.IndexOf(a.Plan, PartKind.Array, a2)));
+            var arr = BuildingPlanOps.Array(a.Plan, a2);
+            Assert.AreEqual(5, arr.countX);
+            Assert.AreEqual(1.5f, arr.step.z, 1e-5f);
+            CollectionAssert.AreEqual(new[] { cid }, arr.sources, "its sources as they were");
+        }
     }
 }

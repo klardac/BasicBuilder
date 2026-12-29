@@ -684,5 +684,17 @@ namespace BasicBuilder.Tests
             Assert.AreNotEqual(before.size, b.wall.GetComponent<MeshFilter>().sharedMesh.bounds.size, "the 2.x one is still made by 2.x");
             Assert.IsNotNull(b.b.GetComponent<Building>());
         }
+
+        [Test]
+        public void A243TextureTiling_OnAColumn_IsItsUvOverride()
+        {
+            var o = OldHouse("Column Uv", 1340f);
+            var c = ColumnOps.Create(ColumnSection.Round, ColumnPreset.Plain, o.b.ActiveLevel.transform, new Vector3(2f, 0f, 2f));
+            var u = c.gameObject.AddComponent<BuilderUv>(); u.scale = new Vector2(2f, 3f);
+            Assert.IsTrue(PlanConvert.Analyze(o.b).Supported, PlanConvert.Analyze(o.b).ToMarkdown());
+            var d = Convert(o.b);
+            Assert.AreEqual(1, d.Plan.columns.Count);
+            Assert.AreEqual((true, new Vector2(2f, 3f)), (d.Plan.columns[0].uv.on, d.Plan.columns[0].uv.scale));
+        }
     }
 }

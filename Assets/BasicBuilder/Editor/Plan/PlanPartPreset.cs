@@ -16,11 +16,17 @@ namespace BasicBuilder.EditorTools
         public PlanStairs stairs;
         public PlanRailing railing;
         public PlanColumn column;
+        // M7.8
+        public PlanMoulding moulding;
+        public PlanRug rug;
+        public PlanCutter cutter;
+        public PlanArray array;
 
         public object Part => kind switch
         {
             PartKind.Wall => wall, PartKind.Opening => opening, PartKind.Floor => floor, PartKind.Roof => roof,
-            PartKind.Stairs => stairs, PartKind.Railing => railing, PartKind.Column => column, _ => null,
+            PartKind.Stairs => stairs, PartKind.Railing => railing, PartKind.Column => column,
+            PartKind.Moulding => moulding, PartKind.Rug => rug, PartKind.Cutter => cutter, PartKind.Array => array, _ => null,
         };
     }
 }

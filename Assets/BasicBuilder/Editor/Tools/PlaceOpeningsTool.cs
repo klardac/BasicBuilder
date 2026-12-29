@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEditor.EditorTools;
 using UnityEngine;
@@ -159,15 +160,21 @@ namespace BasicBuilder.EditorTools
                 PlanOpeningPlace.Pose(h, kind, w, sill, Step, out along, out bottom);
                 why = PlanOpeningPlace.Check(h, along, w, ht, bottom);
             }
-            if (why == null && Repeat != 0) why = "Rows of openings are not available on 3.0 walls yet.";
-            if (e.type == EventType.Repaint) PlanOpeningPlace.Preview(h, along, bottom, w, ht, why);
+            // M7.8: a row (or the side filled): ordinary openings, each checked
+            var alongs = Repeat == 0 ? new List<float> { along } : PlanOpeningPlace.Row(h, Repeat == 2, RepeatCount, along, RepeatSpacing, RepeatMargin, w);
+            if (why == null) foreach (float s in alongs) if ((why = PlanOpeningPlace.Check(h, s, w, ht, bottom)) != null) break;
+            if (why == null && Repeat != 0)
+                for (int a = 0; a < alongs.Count && why == null; a++)
+                    for (int b = a + 1; b < alongs.Count; b++)
+                        if (Mathf.Abs(alongs[a] - alongs[b]) < w) { why = "The openings would overlap: more spacing, or fewer."; break; }
+            if (e.type == EventType.Repaint) foreach (float s in alongs) PlanOpeningPlace.Preview(h, s, bottom, w, ht, why);
             if (e.type != EventType.MouseDown || e.button != 0 || e.alt) return;
             GUIUtility.hotControl = 0;
             e.Use();
             if (why != null) { BuilderToolRouter.Refuse(why); return; }
             if (!BuilderToolRouter.Confirm(h.data, Capability.PlaceOpening, "Openings")) return;
             bool trim = Trim, addSill = AddSill, model = GenerateModel;
-            var made = PlanOpeningPlace.Place(h, kind, along, w, ht, bottom, o =>
+            var made = PlanOpeningPlace.Place(h, kind, alongs, w, ht, bottom, o =>
             {
                 if (style != null) return PlanOpeningPlace.From(style, o);
                 if (preset != null) return PlanOpeningPlace.From(preset, o);
@@ -179,9 +186,12 @@ namespace BasicBuilder.EditorTools
                 else if (model && kind != OpeningKind.Niche) { o.fill = OpeningFill.Generated; o.model = PlanOpeningModel.For(kind); }
                 return o;
             });
-            if (made.IsNone) { BuilderToolRouter.Refuse("That would break the building's plan, so nothing was placed."); return; }
-            var placed = h.data.Plan.openings.Find(x => x.id == made);
-            if (placed.fill == OpeningFill.Prefab) PlanOpeningPlace.Instance(h.data, made, placed.prefab);
+            if (made.Count == 0) { BuilderToolRouter.Refuse("That would break the building's plan, so nothing was placed."); return; }
+            foreach (var id in made)
+            {
+                var placed = h.data.Plan.openings.Find(x => x.id == id);
+                if (placed.fill == OpeningFill.Prefab) PlanOpeningPlace.Instance(h.data, id, placed.prefab);
+            }
         }
 
         void DrawPanel(SceneView view)

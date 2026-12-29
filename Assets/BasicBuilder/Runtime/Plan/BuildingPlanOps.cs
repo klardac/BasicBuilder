@@ -65,7 +65,8 @@ namespace BasicBuilder
                             if (r == null || !Finite(r.at.x) || !Finite(r.at.y) || !Finite(r.rotation) || !(r.width > 0f) || !(r.depth > 0f) || !(r.thickness > 0f) || !(r.cornerRadius >= 0f) || !(r.border >= 0f))
                                 Bad("a rug on floor " + f.id + " has a bad size");
             bool UvBad(PlanUv u) => u.on && !(u.scale.x > 1e-3f && u.scale.y > 1e-3f && u.scale.x < 1e4f && u.scale.y < 1e4f && Finite(u.rotation) && Finite(u.offset.x) && Finite(u.offset.y));
-            if (UvBad(p.uv) || p.walls != null && p.walls.Exists(w => UvBad(w.uv) || w.faces != null && w.faces.Exists(f => UvBad(f.uv))) || p.floors != null && p.floors.Exists(f => UvBad(f.uv)) || p.roofs != null && p.roofs.Exists(r => UvBad(r.uv)))
+            if (UvBad(p.uv) || p.walls != null && p.walls.Exists(w => UvBad(w.uv) || w.faces != null && w.faces.Exists(f => UvBad(f.uv))) || p.floors != null && p.floors.Exists(f => UvBad(f.uv)) || p.roofs != null && p.roofs.Exists(r => UvBad(r.uv))
+                || p.stairs != null && p.stairs.Exists(s => UvBad(s.uv)) || p.railings != null && p.railings.Exists(r => UvBad(r.uv)) || p.columns != null && p.columns.Exists(c => UvBad(c.uv)))
                 Bad("a UV override's scale is not above 0, or it is not a number");
             if (!(p.defaultLevelHeight >= 0.5f && p.defaultLevelHeight <= 100f) || !(p.defaultSlab >= 0f && p.defaultSlab <= 10f)) Bad("the new levels' height or slab is out of range");
 

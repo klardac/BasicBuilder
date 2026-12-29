@@ -1073,6 +1073,7 @@ namespace BasicBuilder.EditorTools
             menu.AddItem(new GUIContent("Add Cutter"), false, () => { var c = PlanInspector.AddCutter(d, part); if (!c.IsNone) SelectId(d, c); });
             foreach (var (name, type) in new[] { ("Mirror", ArrayType.Mirror), ("Linear", ArrayType.Linear), ("Grid", ArrayType.Grid) })
                 menu.AddItem(new GUIContent("Make Array/" + name), false, () => { var a = PlanInspector.MakeArray(d, part, type); if (!a.IsNone) SelectId(d, a); });
+            PlanMirror.Items(menu, "Mirror/", d, part); // M7.8
         }
 
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>

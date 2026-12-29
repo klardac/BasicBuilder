@@ -88,6 +88,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Material", m.material, (q, v) => Of(q).material = v, "Empty: the building's theme (its trim).");
                 f.Toggle("Generate Collider", m.generateCollider, (q, v) => Of(q).generateCollider = v, "With Simple colliders: its own mesh collider. Mesh colliders have it anyway.");
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Moulding, PlanPresets.IndexOf(f.plan, PartKind.Moulding, id)); // M7.8
             var wall = w.id;
             Buttons(("Select Wall", true, () => Select(d, wall)), ("Delete", true, () => { if (DirectEdit.RemovePart(d, id)) SelectBuilding(d); }));
         }

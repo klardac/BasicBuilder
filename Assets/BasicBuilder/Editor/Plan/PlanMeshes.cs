@@ -1213,7 +1213,8 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static void Mapped(BuildingPlan p, List<Piece> order, StringBuilder sb)
         {
-            bool any = p.uv.on || p.walls.Exists(w => w.uv.on || w.faces != null && w.faces.Exists(f => f.uv.on)) || p.floors.Exists(f => f.uv.on) || p.roofs.Exists(r => r.uv.on);
+            bool any = p.uv.on || p.walls.Exists(w => w.uv.on || w.faces != null && w.faces.Exists(f => f.uv.on)) || p.floors.Exists(f => f.uv.on) || p.roofs.Exists(r => r.uv.on)
+                || p.stairs.Exists(s => s.uv.on) || p.railings.Exists(r => r.uv.on) || p.columns.Exists(c => c.uv.on);
             foreach (var piece in order)
             {
                 piece.uv = null;
@@ -1223,6 +1224,9 @@ namespace BasicBuilder.EditorTools
                     PartKind.Wall when piece.index < p.walls.Count => p.walls[piece.index].uv,
                     PartKind.Floor when piece.index < p.floors.Count => p.floors[piece.index].uv,
                     PartKind.Roof when piece.index < p.roofs.Count => p.roofs[piece.index].uv,
+                    PartKind.Stairs when piece.index < p.stairs.Count => p.stairs[piece.index].uv,
+                    PartKind.Railing when piece.index < p.railings.Count => p.railings[piece.index].uv,
+                    PartKind.Column when piece.index < p.columns.Count => p.columns[piece.index].uv,
                     _ => default,
                 };
                 var on = own.on ? own : p.uv;
