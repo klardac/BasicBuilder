@@ -117,6 +117,13 @@ namespace BasicBuilder.EditorTools
             var rooms = Selection.gameObjects.Select(g => g.GetComponentInParent<BuilderRoom>()).Where(r => r != null).Distinct().ToList();
             if (!roomsTab)
             {
+                var plan = Selection.activeGameObject != null ? Selection.activeGameObject.GetComponentInParent<BuildingData>() : null; // M7.7
+                if (plan != null)
+                {
+                    if (GUILayout.Button($"Save {plan.name} As A 3.0 Building Preset"))
+                        EditorGUIUtility.PingObject(PlanPresets.SaveBuilding(plan, plan.name)); // materials that are not assets are left out (Skip)
+                }
+                else
                 using (new EditorGUI.DisabledScope(building == null))
                     if (GUILayout.Button(building != null ? $"Save {building.name} As A Building Preset" : "Select a building to save it as a preset"))
                         EditorGUIUtility.PingObject(AssetDatabase.LoadAssetAtPath<GameObject>(BuildingPresets.SaveBuilding(building, building.name)));
@@ -146,6 +153,26 @@ namespace BasicBuilder.EditorTools
                 GUI.Label(new Rect(r.x, r.yMax - 24, r.width, 18), BuildingPresets.Info(p), EditorStyles.centeredGreyMiniLabel);
                 Interact(r, null, () => Place(p));
             });
+            if (!roomsTab)
+            {
+                // M7.7: 3.0 building presets (a plan each): placed on their own
+                var plans = PlanPresets.Buildings().Where(p => Matches(p.name, presetSearch)).ToList();
+                if (plans.Count > 0) EditorGUILayout.LabelField("3.0 Buildings", EditorStyles.boldLabel);
+                Grid(plans.Count, 170f, 60f, (i, r) =>
+                {
+                    var p = plans[i];
+                    EditorGUI.DrawRect(new Rect(r.x + 4, r.y + 4, r.width - 8, r.height - 8), new Color(0.2f, 0.2f, 0.22f));
+                    GUI.Label(new Rect(r.x, r.y + 12, r.width, 18), p.name, EditorStyles.centeredGreyMiniLabel);
+                    GUI.Label(new Rect(r.x, r.y + 30, r.width, 18), "3.0", EditorStyles.centeredGreyMiniLabel);
+                    Interact(r, null, () =>
+                    {
+                        var view = SceneView.lastActiveSceneView;
+                        var at = view != null ? view.pivot : Vector3.zero;
+                        var placed = PlanPresets.Place(p, new Vector3(Mathf.Round(at.x), 0f, Mathf.Round(at.z)));
+                        if (placed != null) Selection.activeGameObject = placed.gameObject;
+                    });
+                });
+            }
             EditorGUILayout.EndScrollView();
         }
 

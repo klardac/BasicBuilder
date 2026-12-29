@@ -37,6 +37,34 @@ namespace BasicBuilder.EditorTools
                 if (!cache.TryGetValue(level, out var labels)) cache[level] = labels = Labels(level);
                 foreach (var (c, text) in labels) Handles.Label(level.transform.TransformPoint(c), text, style);
             }
+            // M7.7: a 3.0 building's rooms
+            foreach (var d in StageUtility.GetCurrentStageHandle().FindComponentsOfType<BuildingData>())
+            {
+                if (!d.isActiveAndEnabled || d.Plan == null || svm.IsHidden(d.gameObject, false)) continue;
+                if (!plans.TryGetValue(d, out var c) || c.revision != d.Revision) plans[d] = c = (d.Revision, Labels(d));
+                foreach (var (at, text) in c.labels) Handles.Label(d.transform.TransformPoint(at), text, style);
+            }
+        }
+
+        static readonly Dictionary<BuildingData, (int revision, List<(Vector3 centre, string text)> labels)> plans = new Dictionary<BuildingData, (int, List<(Vector3, string)>)>();
+
+        /// <summary>A 3.0 building's rooms: a point inside each (in the building's space) and "name · area" (inside its walls).</summary>
+        internal static List<(Vector3 centre, string text)> Labels(BuildingData d)
+        {
+            var result = new List<(Vector3, string)>();
+            var p = d.Plan;
+            foreach (var room in p.rooms)
+            {
+                var outline = PlanGeometry.RoomOutline(p, room);
+                if (outline == null || outline.Count < 3) continue;
+                var poly = outline.ConvertAll(x => x.position);
+                float area = 0f;
+                for (int k = 0; k < poly.Count; k++) { Vector2 a = poly[k], b = poly[(k + 1) % poly.Count]; area += a.x * b.y - b.x * a.y; }
+                var c = Inside(poly);
+                float y = p.levels.Find(l => l.id == room.level).elevation + 0.3f;
+                result.Add((new Vector3(c.x, y, c.y), $"{room.name}\n{Mathf.Abs(area) * 0.5f:0.0} m²"));
+            }
+            return result;
         }
 
         /// <summary>The level's rooms: a point inside each (in the level's space) and "name · area".</summary>

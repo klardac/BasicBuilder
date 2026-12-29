@@ -25,6 +25,7 @@ namespace BasicBuilder.EditorTools
         public static void Activate()
         {
             if (!BuilderToolRouter.Allow(Capability.MirrorArray, "Mirror / Array tools")) return;
+            if (BuilderContext.ActiveBackend == BackendKind.Plan) { PlanMenu(); return; } // M7.7: a 3.0 part's arrays
             ToolManager.SetActiveTool<MirrorArrayTool>();
             SceneView.lastActiveSceneView?.Focus();
         }
@@ -32,7 +33,28 @@ namespace BasicBuilder.EditorTools
         public override void OnActivated()
         {
             plane = null; Selection.selectionChanged += Forget;
+            if (BuilderContext.ActiveBackend == BackendKind.Plan) { EditorApplication.delayCall += ToolManager.RestorePreviousPersistentTool; PlanMenu(); return; }
             BuilderToolRouter.Guard(Capability.MirrorArray, "Mirror / Array tools");
+        }
+
+        /// <summary>M7.7: the selected 3.0 part given an array (a Mirror array mirrors it); one Undo step each.</summary>
+        internal static void PlanMenu()
+        {
+            var at = BuilderContext.ActivePlanPart;
+            if (at.building == null || at.id.IsNone || at.id == at.building.Id)
+            {
+                BuilderToolRouter.Refuse("Select a part of the 3.0 building (a wall, a column, stairs...): its array is made from it.");
+                return;
+            }
+            var menu = new GenericMenu();
+            foreach (var (name, type) in new[] { ("Mirror", ArrayType.Mirror), ("Linear Array", ArrayType.Linear), ("Grid Array", ArrayType.Grid) })
+                menu.AddItem(new GUIContent(name), false, () =>
+                {
+                    var arr = PlanInspector.MakeArray(at.building, at.id, type);
+                    if (arr.IsNone) BuilderToolRouter.Refuse("That part cannot be given an array.");
+                    else DirectEdit.SelectId(at.building, arr);
+                });
+            menu.ShowAsContext();
         }
         public override void OnWillBeDeactivated() => Selection.selectionChanged -= Forget;
         static void Forget() => plane = null;

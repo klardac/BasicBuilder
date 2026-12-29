@@ -69,8 +69,8 @@ namespace BasicBuilder.Tests
             BuilderContext.NewBuildingSystem = BackendKind.Plan;
             Assert.IsTrue(BuilderToolRouter.CanRun(Capability.DrawWall), "new 3.0 buildings: the tools moved (M2) are on");
             Assert.IsTrue(BuilderToolRouter.CanRun(Capability.PlaceColumns), "columns since M7.1");
-            Assert.IsFalse(BuilderToolRouter.CanRun(Capability.MirrorArray), "the tools not moved yet are off");
-            StringAssert.Contains("Plan 3.0", BuilderToolRouter.WhyNot(Capability.MirrorArray, "Mirror / Array tools"));
+            Assert.IsFalse(BuilderToolRouter.CanRun(Capability.Convert), "the tools not moved yet are off");
+            StringAssert.Contains("Plan 3.0", BuilderToolRouter.WhyNot(Capability.Convert, "Conversion tools"));
             StringAssert.StartsWith("New Building Mode · Plan 3.0 Alpha", SystemIndicator.Look().text);
         }
 
@@ -109,9 +109,9 @@ namespace BasicBuilder.Tests
 
             int columns = Object.FindObjectsByType<BuilderColumn>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
             int objects = Object.FindObjectsByType<Transform>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length;
-            bool ran = BuilderToolRouter.Run(Capability.MirrorArray, "Mirror / Array tools", () => ColumnOps.Create(ColumnSection.Round, ColumnPreset.Plain, d.transform, Vector3.zero));
+            bool ran = BuilderToolRouter.Run(Capability.Convert, "Conversion tools", () => ColumnOps.Create(ColumnSection.Round, ColumnPreset.Plain, d.transform, Vector3.zero));
             Assert.IsFalse(ran);
-            Assert.AreEqual("Mirror / Array tools are not available for Plan buildings yet.", BuilderToolRouter.LastRefusal);
+            Assert.AreEqual("Conversion tools are not available for Plan buildings yet.", BuilderToolRouter.LastRefusal);
             // the tool's own ways in (shortcut, palette) stop there too
             var tool = ToolManager.activeToolType;
             MirrorArrayTool.Activate();
@@ -227,8 +227,8 @@ namespace BasicBuilder.Tests
             Assert.IsFalse(BuilderToolRouter.Guard(Capability.Paint, "Paint tools"), "Unity's Tools overlay: refused too");
             Assert.IsFalse(BuilderToolRouter.Run(Capability.DrawWall, "Walls", () => Assert.Fail("ran")));
             // the target decides when the tool writes (a Library drop, a click that places)
-            Assert.IsTrue(BuilderToolRouter.Confirm(wall, Capability.MirrorArray, "Mirror / Array tools"));
-            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.MirrorArray, "Mirror / Array tools"));
+            Assert.IsTrue(BuilderToolRouter.Confirm(wall, Capability.Convert, "Conversion tools"));
+            Assert.IsFalse(BuilderToolRouter.Confirm(d, Capability.Convert, "Conversion tools"));
             Assert.AreEqual(BackendKind.Plan, BuilderToolRouter.SystemOf(d.gameObject));
             Assert.AreEqual(BackendKind.Legacy, BuilderToolRouter.SystemOf(wall));
             Assert.AreEqual(BackendKind.None, BuilderToolRouter.SystemOf(null));

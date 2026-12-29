@@ -56,6 +56,23 @@ namespace BasicBuilder.EditorTools
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Floor, i), q => PlanPaint.ResetOverrides(q, PartKind.Floor, i));
                 UvFields(f, "UV Override", fl.uv, q => q.floors[i].uv, (q, u) => q.floors[i].uv = u, "the building's");
             }
+            // M7.7: the selected hole
+            if (DirectEdit.SelectedPart(out var sd, out var sid) && sd == d && fl.holes.FindIndex(x => x.id == sid) is int h && h >= 0 && Fold("Hole"))
+            {
+                var hole = fl.holes[h];
+                Vector2 lo = hole.corners[0].position, hi = lo;
+                foreach (var c in hole.corners) { lo = Vector2.Min(lo, c.position); hi = Vector2.Max(hi, c.position); }
+                Vector2 mid = (lo + hi) * 0.5f, size = hi - lo;
+                PlanFields.Info("Corners", hole.corners.Count.ToString());
+                void Scale(BuildingPlan q, Vector2 by)
+                {
+                    var cs = q.floors[i].holes[h].corners;
+                    for (int k = 0; k < cs.Count; k++) { var c = cs[k]; c.position = mid + Vector2.Scale(c.position - mid, by); cs[k] = c; }
+                }
+                f.Length("Width", size.x, (q, v) => Scale(q, new Vector2(v / Mathf.Max(1e-4f, size.x), 1f)), 0.1f, 50f, "Across, about its middle.");
+                f.Length("Depth", size.y, (q, v) => Scale(q, new Vector2(1f, v / Mathf.Max(1e-4f, size.y))), 0.1f, 50f, "Front to back, about its middle.");
+                Buttons(("Remove Hole", true, () => { if (DirectEdit.RemoveHole(d, sid)) Select(d, id); }));
+            }
             if (Fold("Presets", false)) Presets(d, PartKind.Floor, i);
             CutFold(d, fl.id);
             if (fl.rugs != null && fl.rugs.Count > 0 && Fold($"Rugs ({fl.rugs.Count})", false))

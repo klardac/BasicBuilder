@@ -35,6 +35,17 @@ namespace BasicBuilder.EditorTools
             if (e.type != EventType.DragUpdated && e.type != EventType.DragPerform) return;
             var mat = DragAndDrop.objectReferences.OfType<Material>().FirstOrDefault();
             if (mat == null) { hoverLabel = null; return; }
+            // M7.7: a 3.0 building's face, painted as the Paint tool does (one Undo step)
+            if (PaintTool.PlanHit(e.mousePosition, out var ph))
+            {
+                hoverMouse = e.mousePosition;
+                hoverLabel = $"{ph.data.name}: {ph.kind}";
+                DragAndDrop.visualMode = DragAndDropVisualMode.Link;
+                if (e.type == EventType.DragPerform) { DragAndDrop.AcceptDrag(); PlanPaint.Paint(ph, mat, PaintScope.Face); hoverLabel = null; }
+                e.Use();
+                view.Repaint();
+                return;
+            }
             if (!Pick(e.mousePosition, out var owner, out string field))
             {
                 hoverLabel = null;

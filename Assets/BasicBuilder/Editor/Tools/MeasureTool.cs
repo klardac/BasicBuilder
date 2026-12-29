@@ -45,7 +45,7 @@ namespace BasicBuilder.EditorTools
                 e.Use();
                 return;
             }
-            PartOps.DefaultParent(out float y);
+            float y = DrawTarget.Current().floorY; // M7.7: a 3.0 building's level too
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown || e.type == EventType.KeyDown || e.type == EventType.KeyUp)
             {
                 hoverValid = !e.alt && !panel.Contains(e.mousePosition) && Pick(e.mousePosition, y, e, out hover);
@@ -158,11 +158,17 @@ namespace BasicBuilder.EditorTools
 
         static List<(Bounds bounds, Vector3[] tris)> Walls()
         {
-            if (cachedVersion == DrawSnap.Version) return walls;
+            // M7.7: 3.0 buildings' meshes too, made again when their plans change
+            var plans = Object.FindObjectsByType<BuildingData>(FindObjectsSortMode.None);
+            int version = DrawSnap.Version;
+            foreach (var d in plans) version = version * 31 + d.Revision;
+            if (cachedVersion == version) return walls;
             walls.Clear();
-            foreach (var w in Object.FindObjectsByType<BuilderWall>(FindObjectsSortMode.None))
+            var parts = new List<Component>(Object.FindObjectsByType<BuilderWall>(FindObjectsSortMode.None));
+            parts.AddRange(plans);
+            foreach (var w in parts)
             {
-                if (!w.isActiveAndEnabled) continue;
+                if (w is Behaviour on && !on.isActiveAndEnabled) continue;
                 var mf = w.GetComponent<MeshFilter>();
                 var mesh = mf != null ? mf.sharedMesh : null;
                 if (mesh == null) continue;
@@ -175,7 +181,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var p in tris) b.Encapsulate(p);
                 walls.Add((b, tris));
             }
-            cachedVersion = DrawSnap.Version;
+            cachedVersion = version;
             return walls;
         }
 

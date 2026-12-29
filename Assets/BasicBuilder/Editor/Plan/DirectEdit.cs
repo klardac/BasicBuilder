@@ -632,6 +632,8 @@ namespace BasicBuilder.EditorTools
                         foreach (var (name, sides) in new[] { ("Railing Left", new[] { RailingSide.Left }), ("Railing Right", new[] { RailingSide.Right }), ("Railing Both", new[] { RailingSide.Left, RailingSide.Right }) })
                             menu.AddItem(new GUIContent(name), false, () => StairsRailings(d, pid, sides));
                     if (p.railings.Find(r => r.id == pid) is PlanRailing rl && !rl.stairs.IsNone) menu.AddItem(new GUIContent("Detach from Stairs"), false, () => { if (DetachRailing(d, pid) is string why) BuilderToolRouter.Refuse(why); });
+                    if (!copy && (BuildingPlanOps.Stairs(p, pid) != null || p.columns.Exists(x => x.id == pid) || p.railings.Exists(x => x.id == pid)))
+                        Extras(menu, d, pid); // M7.7
                     if (!copy) menu.AddItem(new GUIContent("Delete"), false, () => { if (RemovePart(d, pid)) ClearSelection(); });
                 }
                 else if (t.IsRoof)
@@ -688,6 +690,18 @@ namespace BasicBuilder.EditorTools
                     else if (t.kind == DragKind.Corner) menu.AddItem(new GUIContent("Remove Corner"), false, () => { if (RemoveCorner(d, t)) ClearSelection(); });
                     var w = p.walls[t.wall];
                     var wid = w.id;
+                    if (t.edge >= 0 && t.edge < w.EdgeCount && t.opening < 0)
+                    {
+                        // M7.7: a window or a door where the wall was right-clicked
+                        Vector2 a = w.corners[t.edge].position, b = w.corners[(t.edge + 1) % w.corners.Count].position;
+                        float along = Mathf.Clamp(Vector2.Dot(new Vector2(t.local.x, t.local.z) - a, (b - a).normalized), 0f, (b - a).magnitude);
+                        var h = new PlanHover { valid = true, data = d, wall = t.wall, edge = t.edge, along = along, up = 0f };
+                        menu.AddItem(new GUIContent("Add Window Here"), false, () => { if (PlanOpeningPlace.Place(h, OpeningKind.Window, along, 1.2f, 1.4f, 0.9f).IsNone) BuilderToolRouter.Refuse("No room for a window there."); });
+                        menu.AddItem(new GUIContent("Add Door Here"), false, () => { if (PlanOpeningPlace.Place(h, OpeningKind.Door, along, 0.9f, 2.1f, 0f).IsNone) BuilderToolRouter.Refuse("No room for a door there."); });
+                        menu.AddItem(new GUIContent("Add Niche Here"), false, () => { if (PlanOpeningPlace.Place(h, OpeningKind.Niche, along, 0.8f, 1.2f, 0.9f).IsNone) BuilderToolRouter.Refuse("No room for a niche there."); });
+                    }
+                    menu.AddItem(new GUIContent("Add Moulding"), false, () => { var m = PlanInspector.AddMoulding(d, wid, MouldingPreset.Skirting); if (!m.IsNone) SelectId(d, m); });
+                    Extras(menu, d, wid);
                     var followers = new List<PartId>();
                     BuildingPlanOps.Followers(p, wid, followers);
                     if (w.closed && followers.Count == 0) menu.AddItem(new GUIContent("Add Floor"), false, () => AddFloorUnder(d, wid));
@@ -935,7 +949,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Spiral stairs (M7.5) at a plan point of a level, with their outer railing, one Undo step; selected.</summary>
-        internal static PartId AddSpiralStairs(BuildingData d, PartId level, Vector2 at)
+        internal static PartId AddSpiralStairs(BuildingData d, PartId level, Vector2 at, PlanSpiralSettings? settings = null)
         {
             var id = PartId.None;
             string why = null;
@@ -944,6 +958,7 @@ namespace BasicBuilder.EditorTools
                 id = BuildingPlanOps.AddSpiralStairs(p, level, at);
                 var st = BuildingPlanOps.Stairs(p, id);
                 if (st == null) return false;
+                if (settings.HasValue) st.spiral = settings.Value;
                 // new stairs a person cannot walk up are not made (M7.6a); stairs made so later only show why
                 var walk = PlanGeometry.SpiralWalk(p, st);
                 if (walk.Count > 0) { why = walk[0]; id = PartId.None; return false; }
@@ -1050,6 +1065,14 @@ namespace BasicBuilder.EditorTools
             });
             PlanMeshes.Build(d);
             return ok ? null : "That would break the building's plan.";
+        }
+
+        // M7.7: a cutter through a part, and its arrays (each selected when made)
+        static void Extras(GenericMenu menu, BuildingData d, PartId part)
+        {
+            menu.AddItem(new GUIContent("Add Cutter"), false, () => { var c = PlanInspector.AddCutter(d, part); if (!c.IsNone) SelectId(d, c); });
+            foreach (var (name, type) in new[] { ("Mirror", ArrayType.Mirror), ("Linear", ArrayType.Linear), ("Grid", ArrayType.Grid) })
+                menu.AddItem(new GUIContent("Make Array/" + name), false, () => { var a = PlanInspector.MakeArray(d, part, type); if (!a.IsNone) SelectId(d, a); });
         }
 
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>

@@ -69,7 +69,8 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>Whether the preset is for this part (its kind; an opening's of the same kind: a door's for a door).</summary>
         public static bool Fits(PlanPartPreset preset, BuildingPlan p, PartKind kind, int index) =>
-            preset != null && preset.kind == kind && (kind != PartKind.Opening || preset.opening.kind == p.openings[index].kind);
+            preset != null && preset.kind == kind && (kind != PartKind.Opening || preset.opening.kind == p.openings[index].kind)
+            && (kind != PartKind.Stairs || preset.stairs.kind == p.stairs[index].kind); // M7.7: spiral presets on spiral stairs only
 
         // ------------------------------------------------------------------ materials that are not assets (M6.5c)
 

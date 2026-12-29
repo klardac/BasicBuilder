@@ -11,16 +11,13 @@ namespace BasicBuilder.EditorTools
         static void CreateBuildingFromHierarchy(MenuCommand cmd)
         {
             if (Into3(cmd)) return;
-            var parent = (cmd.context as GameObject)?.transform;
-            var b = LevelOps.CreateBuilding("Building", SpawnPoint(), parent);
-            Selection.activeGameObject = b.gameObject;
+            Selection.activeGameObject = NewBuilding(SpawnPoint(), (cmd.context as GameObject)?.transform);
         }
 
         [MenuItem(Root + "Create Building", false, 0)]
         static void CreateBuilding()
         {
-            var b = LevelOps.CreateBuilding("Building", SpawnPoint());
-            Selection.activeGameObject = b.gameObject;
+            Selection.activeGameObject = NewBuilding(SpawnPoint(), null);
         }
 
         [MenuItem(Root + "Add Level Above", false, 20)]
@@ -266,6 +263,21 @@ namespace BasicBuilder.EditorTools
         static void OpenSettings() => SettingsService.OpenProjectSettings(BuilderSettingsProvider.Path);
 
         /// <summary>The Scene view's pivot, on the ground and snapped to the grid.</summary>
+        /// <summary>
+        /// M7.7: an empty building of the system new buildings are made with (a 3.0 one: one level, one Undo step); its object.
+        /// </summary>
+        internal static GameObject NewBuilding(Vector3 at, Transform parent)
+        {
+            if (BuilderContext.NewBuildingSystem != BackendKind.Plan) return LevelOps.CreateBuilding("Building", at, parent).gameObject;
+            var go = new GameObject("Building");
+            if (parent != null) go.transform.SetParent(parent, false);
+            go.transform.position = at;
+            if (parent == null) UnityEditor.SceneManagement.StageUtility.PlaceGameObjectInCurrentStage(go);
+            go.AddComponent<BuildingData>();
+            Undo.RegisterCreatedObjectUndo(go, "Create Building");
+            return go;
+        }
+
         // M7.6b: a 2.x part made inside a 3.0 building would be lost to its plan
         static bool Into3(MenuCommand cmd)
         {

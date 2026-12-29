@@ -369,6 +369,7 @@ namespace BasicBuilder.EditorTools
             clicked += () =>
             {
                 if (!BuilderToolRouter.Allow(Capability.AddCutter, "Cutters")) return;
+                if (BuilderContext.ActiveBackend == BackendKind.Plan) { PlanCutter(); return; } // M7.7
                 var menu = new GenericMenu();
                 foreach (var shape in new[] { "Box", "Cylinder", "Sphere" })
                 {
@@ -377,6 +378,16 @@ namespace BasicBuilder.EditorTools
                 }
                 menu.ShowAsContext();
             };
+        }
+
+        /// <summary>M7.7: a 3.0 cutter through the selected part, selected.</summary>
+        internal static void PlanCutter()
+        {
+            var at = BuilderContext.ActivePlanPart;
+            if (at.building == null || at.id.IsNone || at.id == at.building.Id) { BuilderToolRouter.Refuse("Select a part of the 3.0 building (a wall, a floor, a roof...): the cutter goes through it."); return; }
+            var c = PlanInspector.AddCutter(at.building, at.id);
+            if (c.IsNone) BuilderToolRouter.Refuse("That part cannot be cut.");
+            else DirectEdit.SelectId(at.building, c);
         }
     }
 
@@ -403,7 +414,12 @@ namespace BasicBuilder.EditorTools
         public Bake() : base("Bake", null, "Bake: keep the meshes, remove the settings (Ctrl+Z undoes it).") { }
         protected override Capability Need => Capability.Bake;
         protected override string What => "Bake tools";
-        protected override void Run() => BakeWindow.Open();
+        protected override void Run()
+        {
+            // M7.7: a 3.0 building bakes by its plan (a copy, kept with the scene)
+            if (BuilderContext.ActiveBuilding is BuildingData d) { if (PlanBake.Bake(d) is GameObject baked) Selection.activeGameObject = baked; return; }
+            BakeWindow.Open();
+        }
     }
 
     [EditorToolbarElement(Id, typeof(SceneView))]
@@ -445,20 +461,34 @@ namespace BasicBuilder.EditorTools
         {
             if (stale) { building = LevelOps.FindBuilding(); stale = false; }
             // a 3.0 building's level is on the system indicator; this menu is the 2.x levels'
-            bool plan = BuilderContext.ActiveBackend == BackendKind.Plan || BuilderContext.ActiveBackend == BackendKind.Mixed;
-            if (enabledSelf == plan) SetEnabled(!plan);
-            var b = building;
-            string t = b == null ? "No building" : b.ActiveLevel != null ? b.ActiveLevel.name : b.name;
+            // M7.7: a 3.0 building's levels (its active one: the selected part's)
+            var pd = BuilderContext.ActiveBackend == BackendKind.Plan ? BuilderContext.ActiveBuilding as BuildingData : null;
+            bool off = BuilderContext.ActiveBackend == BackendKind.Mixed || BuilderContext.ActiveBackend == BackendKind.Plan && pd == null;
+            if (enabledSelf == off) SetEnabled(!off);
+            string t;
+            if (pd != null) { int i = pd.Plan.levels.FindIndex(l => l.id == BuilderContext.ActiveLevelId); t = "Level " + (Mathf.Max(0, i) + 1); }
+            else { var b = building; t = b == null ? "No building" : b.ActiveLevel != null ? b.ActiveLevel.name : b.name; }
             if (text != t) text = t;
         }
 
         void ShowMenu()
         {
             var menu = new GenericMenu();
+            if (BuilderContext.ActiveBackend == BackendKind.Plan && BuilderContext.ActiveBuilding is BuildingData pd)
+            {
+                // M7.7: a level of the 3.0 building, selected (new parts go on it)
+                for (int i = 0; i < pd.Plan.levels.Count; i++)
+                {
+                    var id = pd.Plan.levels[i].id;
+                    menu.AddItem(new GUIContent("Level " + (i + 1)), id == BuilderContext.ActiveLevelId, () => DirectEdit.SelectId(pd, id));
+                }
+                menu.ShowAsContext();
+                return;
+            }
             var b = LevelOps.FindBuilding();
             if (b == null)
             {
-                menu.AddItem(new GUIContent("Create Building"), false, () => Selection.activeGameObject = LevelOps.CreateBuilding("Building", Vector3.zero).gameObject);
+                menu.AddItem(new GUIContent("Create Building"), false, () => Selection.activeGameObject = BasicBuilderMenu.NewBuilding(Vector3.zero, null));
                 menu.ShowAsContext();
                 return;
             }

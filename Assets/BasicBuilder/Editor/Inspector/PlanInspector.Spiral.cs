@@ -44,6 +44,7 @@ namespace BasicBuilder.EditorTools
                 f.Material("Post", st.sideMaterial, (q, v) => q.stairs[i].sideMaterial = v, "Empty: the steps'.");
                 f.ResetOverride(PlanPaint.Overridden(f.plan, PartKind.Stairs, i), q => PlanPaint.ResetOverrides(q, PartKind.Stairs, i));
             }
+            if (Fold("Presets", false)) Presets(d, PartKind.Stairs, i); // M7.7
             ArrayFold(d, id);
             CutFold(d, id);
             var outer = f.plan.railings.FirstOrDefault(r => r.stairs == id && PlanGeometry.SpiralOuter(st, r.side));

@@ -85,7 +85,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>The face of a 3.0 building under the mouse.</summary>
-        static bool PlanHit(Vector2 mouse, out PaintHit hit)
+        internal static bool PlanHit(Vector2 mouse, out PaintHit hit)
         {
             hit = default;
             var ray = HandleUtility.GUIPointToWorldRay(mouse);
