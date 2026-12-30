@@ -117,6 +117,7 @@ namespace BasicBuilder.Tests
                 sb.Append("- The slowest frames (the frame's time; PlanMeshes.Update's in the frame before it ends; GC collections; steps):\n");
                 foreach (var f in slow) sb.Append($"  - frame {f.frame}: {f.ms:0.0} ms, Update {f.update:0.0} ms, {f.gcs} GC, managed heap used {f.heap:+0;-0} MB, {f.steps}\n");
                 sb.Append($"- One GC.Collect() with every house built: {collect:0} ms.\n");
+                sb.Append($"- {Held()}\n");
                 sb.Append($"- Managed heap at the end: {UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() / 1048576.0:0} MB used of {UnityEngine.Profiling.Profiler.GetMonoHeapSizeLong() / 1048576.0:0} MB.\n");
                 if (profile) sb.Append("- Frames over 150 ms in the Profiler (Profiler on; main thread; the biggest samples, level by level):\n").Append(spikes);
                 sb.Append("- Time in the build's steps (all houses): ");
@@ -161,6 +162,30 @@ namespace BasicBuilder.Tests
                 if (view.GetItemColumnDataAsFloat(id, total) < ms * 0.25f) break;
             }
             return sb.ToString();
+        }
+
+        // M9.6: what PlanMeshes keeps for every building's parts (read by reflection): distinct MeshBuilders, their
+        // vertices and their kept primitives (an int[] each, for picking)
+        static string Held()
+        {
+            var flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public;
+            var live = (System.Collections.IDictionary)typeof(PlanMeshes).GetField("live", flags).GetValue(null);
+            var seen = new System.Collections.Generic.HashSet<object>();
+            long vertices = 0, primitives = 0, pieces = 0;
+            foreach (var l in live.Values)
+            {
+                var order = (System.Collections.IList)l.GetType().GetField("order", flags).GetValue(l);
+                foreach (var piece in order)
+                {
+                    pieces++;
+                    var mb = piece.GetType().GetField("mb", flags).GetValue(piece);
+                    if (mb == null || !seen.Add(mb)) continue;
+                    vertices += ((System.Collections.IList)mb.GetType().GetField("positions", flags).GetValue(mb)).Count;
+                    primitives += ((System.Collections.IList)mb.GetType().GetField("primitives", flags).GetValue(mb)).Count;
+                }
+            }
+            double mb2 = (vertices * 32.0 + primitives * (16 + 40)) / 1048576.0; // position + normal + uv; a tuple and its int[]
+            return $"Kept for the parts: {pieces:N0} pieces, {seen.Count:N0} distinct MeshBuilders, {vertices:N0} vertices, {primitives:N0} primitives (an int[] each): about {mb2:0} MB.";
         }
     }
 }
