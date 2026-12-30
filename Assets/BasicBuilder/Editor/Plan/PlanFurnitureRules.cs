@@ -116,7 +116,7 @@ namespace BasicBuilder.EditorTools
                 c.id = PartId.New();
                 c.position = Beside(p, f, out float yaw);
                 c.rotation = yaw;
-                if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; c.height = 0f; }
+                if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; } // its height kept (a wall cabinet stays up)
                 if (mirrored && c.model != null) c.model.mirrored = !c.model.mirrored;
                 p.furniture.Add(c);
                 made = c.id;

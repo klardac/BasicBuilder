@@ -567,6 +567,17 @@ namespace BasicBuilder.EditorTools
             return ok;
         }
 
+        /// <summary>M9.8: how many furniture copies an array makes (they are drawn, not parts: not in <see cref="Copies(BuildingData)"/>).</summary>
+        internal static int FurnitureCopies(BuildingData d, PartId array)
+        {
+            var a = BuildingPlanOps.Array(d.Plan, array);
+            int n = 0;
+            if (a != null) foreach (var s in a.sources) if (BuildingPlanOps.Furniture(d.Plan, s) != null) n++;
+            int slots = 0;
+            if (n > 0) foreach (var _ in Slots(a)) slots++;
+            return n * slots;
+        }
+
         /// <summary>The parts an array can copy (M7.2a).</summary>
         public static bool Copies(BuildingPlan p, PartId id) =>
             BuildingPlanOps.Column(p, id) != null || BuildingPlanOps.Stairs(p, id) != null || BuildingPlanOps.Wall(p, id) != null

@@ -45,6 +45,7 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(2, copies.Count);
             var source = items.Find(i => i.id == desk);
             var step = BuildingPlanOps.Array(d.Plan, a).step;
+            Assert.AreEqual(2, PlanArrays.FurnitureCopies(d, a), "the array's inspector counts them");
             for (int k = 0; k < 2; k++) Assert.Less(Vector3.Distance(At(source) + step * (k + 1), At(copies[k])), 1e-3f, "a step apart");
 
             Undo.IncrementCurrentGroup();
@@ -76,6 +77,19 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(BuildingPlanOps.Furniture(d.Plan, desk).model.mirrored);
             Undo.PerformUndo();
             Assert.IsFalse(BuildingPlanOps.Furniture(d.Plan, desk).model.mirrored, "one Undo step");
+
+            // one on a wall: its copy on the floor beside it, as high (a wall cabinet stays up)
+            Undo.IncrementCurrentGroup();
+            var p = d.Plan;
+            BuildingPlanOps.FurniturePlace(p, f, out var deskAt, out _);
+            Assert.IsTrue(PlanFurnitureRules.NearestFace(p, f.level, deskAt, out var wall, out var edge, out bool left, out float along));
+            var cabinet = PartId.None;
+            Assert.IsTrue(PlanEdits.Edit(d, "Cabinet", q => !(cabinet = BuildingPlanOps.AddFurnitureOnWall(q, wall, edge, left, along,
+                new PlanFurnitureModel { type = FurnitureType.WallCabinet, size = FurnitureMesher.DefaultSize(FurnitureType.WallCabinet) }, 0f, 1.45f)).IsNone));
+            Undo.IncrementCurrentGroup();
+            var high = BuildingPlanOps.Furniture(d.Plan, PlanFurnitureRules.Duplicate(d, cabinet));
+            Assert.AreEqual(FurnitureAnchor.Floor, high.anchor);
+            Assert.AreEqual(1.45f, high.height, 1e-5f);
 
             // a desk's pedestal is on one side: mirrored, on the other; faces still out (none inward)
             var plain = PlanFurnitureDraw.MeshOf(new PlanFurnitureModel { type = FurnitureType.Desk, size = FurnitureMesher.DefaultSize(FurnitureType.Desk) });
