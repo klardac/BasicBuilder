@@ -75,6 +75,20 @@ namespace BasicBuilder.EditorTools
             return positions.Count - 1;
         }
 
+        /// <summary>
+        /// M9.8: a copy holding exactly what this one holds, in lists of that size (none grown): what is kept of a builder
+        /// filled again for each part, so making a part leaves no garbage of grown lists behind.
+        /// </summary>
+        public MeshBuilder Exact()
+        {
+            var r = new MeshBuilder { keepPrimitives = keepPrimitives, QuadCount = QuadCount, TriangleCount = TriangleCount };
+            r.positions.Capacity = r.normals.Capacity = r.uvs.Capacity = positions.Count;
+            r.positions.AddRange(positions); r.normals.AddRange(normals); r.uvs.AddRange(uvs);
+            foreach (var t in triangles) { var l = new List<int>(t.Count); l.AddRange(t); r.triangles.Add(l); }
+            if (keepPrimitives && primitives.Count > 0) { r.primitives.Capacity = primitives.Count; r.primitives.AddRange(primitives); }
+            return r;
+        }
+
         /// <summary>Forgets everything added.</summary>
         public void Clear()
         {

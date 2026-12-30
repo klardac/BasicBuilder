@@ -12,18 +12,26 @@ namespace BasicBuilder.EditorTools
     {
         public static bool On;
         public static readonly Dictionary<string, double> Ms = new Dictionary<string, double>();
+        /// <summary>M9.8: with <see cref="Bytes"/> on too, the managed heap's growth in each step, summed (a step a GC ran in is left out).</summary>
+        public static bool Bytes;
+        public static readonly Dictionary<string, long> Allocated = new Dictionary<string, long>();
 
         public readonly struct Scope : IDisposable
         {
             readonly string name;
-            readonly long start;
-            public Scope(string name) { this.name = name; start = Stopwatch.GetTimestamp(); }
+            readonly long start, heap;
+            public Scope(string name) { this.name = name; start = Stopwatch.GetTimestamp(); heap = Bytes ? UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() : 0; }
             public void Dispose()
             {
                 if (name == null) return;
                 double ms = (Stopwatch.GetTimestamp() - start) * 1000.0 / Stopwatch.Frequency;
                 Ms.TryGetValue(name, out double had);
                 Ms[name] = had + ms;
+                if (!Bytes) return;
+                long grew = UnityEngine.Profiling.Profiler.GetMonoUsedSizeLong() - heap;
+                if (grew <= 0) return;
+                Allocated.TryGetValue(name, out long was);
+                Allocated[name] = was + grew;
             }
         }
 

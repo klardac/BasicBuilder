@@ -37,6 +37,8 @@ namespace BasicBuilder.EditorTools
         // by the building's shared mesh: its levels, made once for every building sharing it
         static readonly Dictionary<Mesh, Levels> made = new Dictionary<Mesh, Levels>();
         static readonly Dictionary<BuildingData, Mesh> source = new Dictionary<BuildingData, Mesh>();
+        /// <summary>M9.8: whether a LOD mesh of the building is still to be made (its pieces are kept till then).</summary>
+        internal static bool Wants(BuildingData d) => On && (!source.ContainsKey(d) || queuedTwo.Contains(d) || queuedOne.Contains(d));
         static readonly List<BuildingData> waitingTwo = new List<BuildingData>();
         static readonly HashSet<BuildingData> queuedTwo = new HashSet<BuildingData>();
         static readonly List<BuildingData> waitingOne = new List<BuildingData>();

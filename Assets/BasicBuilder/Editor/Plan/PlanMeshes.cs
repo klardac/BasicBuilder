@@ -31,8 +31,9 @@ namespace BasicBuilder.EditorTools
         sealed class Shared
         {
             public Mesh mesh;
-            public Picking picking;
+            public Picking picking; // M9.8: made at the first ray that needs it, let go when long unused (PickingCap)
             public int users;
+            public int used;
         }
 
         sealed class Piece
@@ -82,6 +83,9 @@ namespace BasicBuilder.EditorTools
             // M7.3b: the cutter being edited (its cuts chained on the others') and the revision it was prepared for
             public PartId active;
             public int prepared = int.MinValue;
+            // M9.8: when its pieces were last used, and whether they were let go (made again from the plan when needed)
+            public int touched;
+            public bool released;
         }
 
         static readonly Dictionary<string, Shared> shared = new Dictionary<string, Shared>();
@@ -141,7 +145,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         internal static Material[] LodMesh(BuildingData d, int level, Mesh into)
         {
-            if (!live.TryGetValue(d, out var l) || l.resolved == null || l.order.Count == 0) return null;
+            if (!live.TryGetValue(d, out var l) || !Hold(d, l) || l.resolved == null || l.order.Count == 0) return null;
             var p = l.resolved;
             var pick = new List<Piece>();
             foreach (var x in l.order)
@@ -214,7 +218,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         internal static Mesh ColliderMesh(BuildingData d)
         {
-            if (!live.TryGetValue(d, out var l) || l.order.Count == 0) return null;
+            if (!live.TryGetValue(d, out var l) || !Hold(d, l) || l.order.Count == 0) return null;
             var pick = new List<Piece>();
             foreach (var x in l.order)
                 if (x.kind != PartKind.Opening && x.kind != PartKind.Rug && x.kind != PartKind.Moulding) pick.Add(new Piece { kind = x.kind, index = x.index, mb = x.mb, mats = x.mats, uv = x.uv });
@@ -239,7 +243,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         internal static List<(string name, Mesh mesh, Material[] mats)> BakeMeshes(BuildingData d, CombineMode combine, bool exteriorOnly, bool lightmap)
         {
-            if (!live.TryGetValue(d, out var l) || l.resolved == null || l.order.Count == 0) return null;
+            if (!live.TryGetValue(d, out var l) || !Hold(d, l) || l.resolved == null || l.order.Count == 0) return null;
             var p = l.resolved;
             var levelOrder = new List<PlanLevel>(p.levels);
             levelOrder.Sort((x, y) => x.elevation.CompareTo(y.elevation));
@@ -447,6 +451,8 @@ namespace BasicBuilder.EditorTools
         internal static void Update()
         {
             Collect();
+            KeepHeld();
+            Landed();
             List<BuildingData> gone = null;
             stale.Clear();
             bool fresh = false;
@@ -479,7 +485,7 @@ namespace BasicBuilder.EditorTools
             watch.Restart();
             int made = 0;
             if (aheadTo < head) aheadTo = head;
-            if (MeshAhead && ShareGeometry && queue.Count - head > 1 && aheadTo - head < 8) // each waiting building once, 32 at a time
+            if (MeshAhead && ShareGeometry && aheadTask == null && queue.Count - head > 1 && aheadTo - head < 8) // each waiting building once, 32 at a time
                 using (PlanTiming.Time("build: walls ahead")) { Ahead(aheadTo, 32); aheadTo += 32; }
             while (head < queue.Count && (made == 0 || watch.Elapsed.TotalMilliseconds < BudgetMs))
             {
@@ -496,6 +502,10 @@ namespace BasicBuilder.EditorTools
         /// <summary>M9.5: while several buildings wait, the walls of the next ones are meshed on worker threads first.</summary>
         internal static bool MeshAhead = true;
         static int aheadTo; // the queue's buildings before it have had their walls meshed ahead
+        // M9.8: the batch meshing on the thread pool while the main thread builds (it waited for it before: up to 164 ms)
+        static System.Threading.Tasks.Task aheadTask;
+        static bool[] aheadFailed;
+        static MeshBuilder[] aheadMade;
         internal static int AheadWalls;
         static readonly List<(string sig, System.Action<MeshBuilder> make, MeshBuilder mb)> ahead = new List<(string, System.Action<MeshBuilder>, MeshBuilder)>();
         static readonly HashSet<string> aheadSigs = new HashSet<string>();
@@ -517,27 +527,44 @@ namespace BasicBuilder.EditorTools
                 for (int i = 0; i < p.walls.Count; i++)
                 {
                     var spec = PlanGeometry.Spec(p, i, slots);
-                    string sig = PlanGeometry.Signature(spec, slots.ToArray());
+                    string sig = Compact(PlanGeometry.Signature(spec, slots.ToArray()));
                     if (!aheadSigs.Add(sig) || (geometry.TryGetValue(sig, out var weak) && weak.TryGetTarget(out _))) continue;
                     bool sourced = false;
                     foreach (var o in spec.openings) sourced |= !ReferenceEquals(o.source, null);
                     if (sourced) continue; // a 2.x opening's name is read for its warnings: the main thread's
-                    ahead.Add((sig, mb => WallMesher.Build(mb, spec), new MeshBuilder { keepPrimitives = false }));
+                    ahead.Add((sig, mb => WallMesher.Build(mb, spec), null));
                 }
             }
             if (ahead.Count == 0) return;
-            var failed = new bool[ahead.Count];
-            AheadWalls += ahead.Count;
-            using var meshing = PlanTiming.Time("walls ahead: meshing");
-            System.Threading.Tasks.Parallel.For(0, ahead.Count, k =>
+            var failed = aheadFailed = new bool[ahead.Count];
+            var batch = ahead.ToArray();
+            var made = aheadMade = new MeshBuilder[batch.Length];
+            AheadWalls += batch.Length;
+            aheadTask = System.Threading.Tasks.Task.Run(() => System.Threading.Tasks.Parallel.For(0, batch.Length, k =>
             {
-                try { ahead[k].make(ahead[k].mb); }
+                try
+                {
+                    var scratch = aheadScratch ??= new MeshBuilder { keepPrimitives = false };
+                    scratch.Clear();
+                    batch[k].make(scratch);
+                    made[k] = scratch.Exact();
+                }
                 catch { failed[k] = true; } // made again on the main thread by Pieces, where its error shows
-            });
+            }));
+        }
+
+        // the batch's walls, once meshed, put in the geometry cache (on the main thread); those the main thread made meanwhile kept
+        static void Landed(bool wait = false)
+        {
+            if (aheadTask == null || !aheadTask.IsCompleted && !wait) return;
+            try { aheadTask.Wait(); } catch { } // a failed wall is made again by Pieces
+            aheadTask = null;
             for (int k = 0; k < ahead.Count; k++)
             {
-                if (failed[k]) continue;
-                var (sig, _, mb) = ahead[k];
+                if (aheadFailed[k] || aheadMade[k] == null) continue;
+                var sig = ahead[k].sig;
+                var mb = aheadMade[k];
+                if (geometry.TryGetValue(sig, out var weak) && weak.TryGetTarget(out _)) continue;
                 geometry[sig] = new System.WeakReference<MeshBuilder>(mb);
                 heldAhead.Enqueue(mb);
                 GeometryMade++;
@@ -658,6 +685,8 @@ namespace BasicBuilder.EditorTools
             PlanPickIndex.Dirty(d); // M9.4c: filed again where its new geometry is
             PlanLod.Dirty(d); // M9.4e prototype
             var l = Track(d);
+            l.touched = ++holdClock;
+            l.released = false; // its pieces made below
             l.revision = d.Revision;
             l.stamp = d.Usable ? Stamp(d.Plan) : 0;
             l.furniture = d.Usable ? FurnitureStamp(d.Plan) : 0;
@@ -689,7 +718,6 @@ namespace BasicBuilder.EditorTools
                 var mesh = new Mesh { name = "Basic Builder 3 • " + d.name, hideFlags = HideFlags.HideAndDontSave };
                 s = shared[key] = new Shared { mesh = mesh };
                 using (PlanTiming.Time("build: combine")) Combine(l.order, mesh, lightmap: lightmap);
-                using (PlanTiming.Time("build: picking")) s.picking = PickingOf(l.order, mesh);
             }
             s.users++; // before the old one is let go, so a mesh kept is never made again
             Release(l);
@@ -700,11 +728,111 @@ namespace BasicBuilder.EditorTools
             PlanImageOps.Follow(d);
         }
 
+        /// <summary>
+        /// M9.8: buildings' pieces (each part's geometry, for LODs, bakes, picking, cuts and drags) are kept for the
+        /// <see cref="HeldCap"/> buildings used last; the others' are let go, once a second, and made again from the plan when
+        /// needed (PiecesRemade). Kept anyway: selected (held again at once when selected), previewing or dragged buildings,
+        /// those LOD meshes are still waited for, and those with cutters or big arrays.
+        /// shortcut: cutters and big arrays keep their pieces (their cut and cell caches are not checked for a remake); a cap by count, not bytes.
+        /// </summary>
+        internal static int HeldCap = 500;
+        internal static int PiecesRemade, PiecesLetGo;
+        static int holdClock;
+        static double letGoAt;
+        static int heldSelection = int.MinValue;
+        static readonly List<(int touched, BuildingData d, Live l)> holding = new List<(int, BuildingData, Live)>();
+
+        /// <summary>Buildings whose pieces are kept now (benches).</summary>
+        internal static int Held
+        {
+            get { int n = 0; foreach (var l in live.Values) if (!l.released && l.order.Count > 0) n++; return n; }
+        }
+
+        // its pieces made again if they were let go; false: not built as its plan is now (it is waiting)
+        static bool Hold(BuildingData d, Live l)
+        {
+            l.touched = ++holdClock;
+            if (!l.released) return true;
+            if (d == null || !d.Usable || l.revision != d.Revision) return false;
+            l.released = false;
+            PiecesRemade++;
+            using (PlanTiming.Time("pieces: made again")) Pieces(l.resolved = PlanArrays.Resolved(d), l, PlanArrays.Copies(d), Lightmapped(d));
+            return true;
+        }
+
+        static void KeepHeld()
+        {
+            int sel = Selection.activeInstanceID ^ Selection.count;
+            if (sel != heldSelection)
+            {
+                heldSelection = sel;
+                foreach (var go in Selection.gameObjects)
+                {
+                    var d = go != null ? go.GetComponentInParent<BuildingData>() : null;
+                    if (d != null && live.TryGetValue(d, out var l)) Hold(d, l);
+                }
+            }
+            double now = EditorApplication.timeSinceStartup;
+            if (now < letGoAt) return;
+            letGoAt = now + 1.0;
+            LetGo();
+        }
+
+        internal static void LetGo()
+        {
+            holding.Clear();
+            foreach (var kv in live) if (!kv.Value.released && kv.Value.order.Count > 0) holding.Add((kv.Value.touched, kv.Key, kv.Value));
+            if (holding.Count <= HeldCap) return;
+            holding.Sort((a, b) => a.touched.CompareTo(b.touched));
+            int over = holding.Count - HeldCap * 3 / 4;
+            foreach (var (_, d, l) in holding)
+            {
+                if (over <= 0) break;
+                if (d == null || l.own != null || previewing.d == d || l.big.Count > 0 || l.cells.Count > 0) continue;
+                if (l.resolved != null && l.resolved.cutters != null && l.resolved.cutters.Count > 0) continue;
+                if (Selection.Contains(d.gameObject) || PlanLod.Wants(d)) continue;
+                l.order.Clear();
+                l.parts = new Dictionary<PartId, Piece>();
+                l.released = true;
+                PiecesLetGo++;
+                over--;
+            }
+            holding.Clear();
+        }
+
         /// <summary>The picking data of the building's shared mesh; none while it is dragged or not built.</summary>
         internal static bool TryPicking(BuildingData d, out Picking picking)
         {
             picking = null;
-            return live.TryGetValue(d, out var l) && l.own == null && l.key != null && shared.TryGetValue(l.key, out var s) && (picking = s.picking) != null;
+            if (!live.TryGetValue(d, out var l) || l.own != null || l.key == null || !shared.TryGetValue(l.key, out var s)) return false;
+            if (s.picking == null)
+            {
+                // the pieces as built are the mesh's layout only while the building is as built
+                if (l.revision != d.Revision || !Hold(d, l) || l.order.Count == 0) return false;
+                using (PlanTiming.Time("picking: made")) s.picking = PickingOf(l.order, s.mesh);
+                s.used = ++pickClock; // before the others are let go: it is the latest
+                if (++Pickings > PickingCap) LetPickingsGo();
+            }
+            s.used = ++pickClock;
+            picking = s.picking;
+            return true;
+        }
+
+        /// <summary>
+        /// M9.8: shared meshes with their picking data made (the triangles' parts; as large as the mesh, on the managed heap):
+        /// only those rays went into lately. Over the cap, the least lately used quarter is let go (made again if needed).
+        /// </summary>
+        internal static int PickingCap = 256;
+        internal static int Pickings;
+        static int pickClock;
+
+        static void LetPickingsGo()
+        {
+            var made = new List<Shared>();
+            foreach (var x in shared.Values) if (x.picking != null) made.Add(x);
+            made.Sort((a, b) => a.used.CompareTo(b.used));
+            for (int i = 0; i < made.Count - PickingCap * 3 / 4; i++) made[i].picking = null;
+            Pickings = Mathf.Min(made.Count, PickingCap * 3 / 4);
         }
 
         /// <summary>
@@ -717,6 +845,7 @@ namespace BasicBuilder.EditorTools
             using (PlanTiming.Mark("preview: anchors")) Anchors.Preview(d, preview);
             int roofPart = 0, rugPreview = 0;
             var l = Track(d);
+            if (l.own == null) Hold(d, l); // its parts kept are what the preview starts from
             l.order.Clear();
             remade.Clear();
             // M9.4d: an opening moved or resized: its wall (its hole) and its own model are made again, nothing else (the wall's
@@ -999,7 +1128,7 @@ namespace BasicBuilder.EditorTools
             {
                 var spec = PlanGeometry.Spec(p, i, slots);
                 var mats = slots.ToArray();
-                string sig = PlanGeometry.Signature(spec, mats);
+                string sig = Compact(PlanGeometry.Signature(spec, mats));
                 if (!l.parts.TryGetValue(p.walls[i].id, out var piece) || piece.sig != sig)
                     piece = new Piece { sig = sig, mb = Geometry(sig, mb => { WallMesher.Build(mb, spec); WallsMeshed++; }) };
                 piece.mats = mats; // a mesh kept may now have other materials
@@ -1023,7 +1152,7 @@ namespace BasicBuilder.EditorTools
             {
                 var shape = PlanGeometry.Floor(p, i);
                 var mats = PlanGeometry.FloorMaterials(p, p.floors[i]);
-                string sig = PlanGeometry.FloorSignature(shape, mats);
+                string sig = Compact(PlanGeometry.FloorSignature(shape, mats));
                 if (!l.parts.TryGetValue(p.floors[i].id, out var piece) || piece.sig != sig)
                     piece = new Piece { sig = sig, mb = Geometry(sig, mb => PlanGeometry.MeshFloor(mb, shape)) };
                 piece.mats = mats;
@@ -1045,7 +1174,7 @@ namespace BasicBuilder.EditorTools
             {
                 var spec = PlanGeometry.Roof(p, i, out float bottom);
                 var mats = PlanGeometry.RoofMaterials(p, p.roofs[i]);
-                string sig = PlanGeometry.RoofSignature(spec, bottom, mats);
+                string sig = Compact(PlanGeometry.RoofSignature(spec, bottom, mats));
                 if (!l.parts.TryGetValue(p.roofs[i].id, out var piece) || piece.sig != sig)
                     piece = new Piece { sig = sig, mb = Geometry(sig, mb => PlanGeometry.MeshRoof(mb, spec, bottom)) };
                 piece.mats = mats;
@@ -1113,11 +1242,34 @@ namespace BasicBuilder.EditorTools
         /// <summary>For benches only: off makes every building's parts again, as before A6.</summary>
         internal static bool ShareGeometry = true;
 
+        /// <summary>
+        /// M9.8: a part's signature (everything it is made from, often kilobytes) as 32 hex digits of two 64-bit hashes of it:
+        /// what the pieces, the geometry cache and the buildings' mesh keys keep (it was most of the managed heap).
+        /// </summary>
+        internal static string Compact(string sig)
+        {
+            if (sig == null || sig.Length <= 32) return sig;
+            ulong a = 14695981039346656037UL, b = 0x9E3779B97F4A7C15UL ^ (ulong)sig.Length;
+            foreach (char c in sig)
+            {
+                a ^= c; a *= 1099511628211UL;                 // FNV-1a
+                b = (b ^ c) * 0xBF58476D1CE4E5B9UL; b ^= b >> 31; // a multiply-xorshift mix
+            }
+            return a.ToString("x16") + b.ToString("x16");
+        }
+
+        static readonly Stack<MeshBuilder> scratches = new Stack<MeshBuilder>();
+        [System.ThreadStatic] static MeshBuilder aheadScratch;
+
         static MeshBuilder Geometry(string sig, System.Action<MeshBuilder> make)
         {
             if (ShareGeometry && geometry.TryGetValue(sig, out var weak) && weak.TryGetTarget(out var found)) { GeometryFound++; return found; }
-            var mb = new MeshBuilder { keepPrimitives = false };
-            make(mb);
+            // M9.8: made in a builder filled again for each part, kept as an exact copy (no grown lists left as garbage)
+            var scratch = scratches.Count > 0 ? scratches.Pop() : new MeshBuilder { keepPrimitives = false };
+            scratch.Clear();
+            make(scratch);
+            var mb = scratch.Exact();
+            scratches.Push(scratch);
             GeometryMade++;
             if (!ShareGeometry) return mb;
             geometry[sig] = new System.WeakReference<MeshBuilder>(mb);
@@ -1535,6 +1687,7 @@ namespace BasicBuilder.EditorTools
         internal static void Prepare(BuildingData d, PartId cutter)
         {
             if (!live.TryGetValue(d, out var l) || l.revision != d.Revision || l.own != null) return; // not made yet, or dragged
+            Hold(d, l);
             if (l.active == cutter && l.prepared == d.Revision) return;
             l.active = cutter;
             l.prepared = d.Revision;
@@ -1664,7 +1817,7 @@ namespace BasicBuilder.EditorTools
         internal static bool CutOf(BuildingData d, PartKind kind, int index, out MeshBuilder mb, out MeshBuilder plain, out int first, out List<PlanCutter> cutters)
         {
             mb = plain = null; first = 0; cutters = null;
-            if (!live.TryGetValue(d, out var l)) return false;
+            if (!live.TryGetValue(d, out var l) || !Hold(d, l)) return false;
             var piece = l.order.Find(x => x.kind == kind && x.index == index);
             if (piece == null) return false;
             mb = piece.mb; plain = piece.uncut ?? piece.mb; first = piece.first; cutters = piece.cutList;
@@ -1675,13 +1828,16 @@ namespace BasicBuilder.EditorTools
         internal static List<(PartKind kind, int index, MeshBuilder mb)> CutParts(BuildingData d)
         {
             var r = new List<(PartKind, int, MeshBuilder)>();
-            foreach (var piece in Track(d).order) if (piece.uncut != null) r.Add((piece.kind, piece.index, piece.mb));
+            var l = Track(d);
+            Hold(d, l);
+            foreach (var piece in l.order) if (piece.uncut != null) r.Add((piece.kind, piece.index, piece.mb));
             return r;
         }
 
         // a part made by one call: kept while its signature is the same
         static void Extra(Live l, Dictionary<PartId, Piece> kept, StringBuilder sb, PartId id, PartKind kind, int index, string sig, Material[] mats, System.Action<MeshBuilder> make)
         {
+            sig = Compact(sig);
             if (!l.parts.TryGetValue(id, out var piece) || piece.sig != sig)
                 piece = new Piece { sig = sig, mb = Geometry(sig, make) };
             piece.mats = mats;
@@ -1835,6 +1991,7 @@ namespace BasicBuilder.EditorTools
         {
             if (l.key != null && shared.TryGetValue(l.key, out var s) && --s.users <= 0)
             {
+                if (s.picking != null) Pickings--;
                 Object.DestroyImmediate(s.mesh);
                 shared.Remove(l.key);
             }
