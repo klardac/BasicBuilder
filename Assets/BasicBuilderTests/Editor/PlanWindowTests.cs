@@ -60,7 +60,14 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(d.TryFind(p.openings[window].id, out var wp));
             Assert.AreEqual(7, ContextToolbar.Items(d, p.openings[window].id, wp).Count, "Width, Height, Sill, Arch, Flip, Model, ⋯");
             Assert.IsTrue(d.TryFind(p.openings[door].id, out var dp));
-            Assert.AreEqual(7, ContextToolbar.Items(d, p.openings[door].id, dp).Count, "Width, Height, Swing Out, Open, Flip, Model, ⋯");
+            Assert.AreEqual(9, ContextToolbar.Items(d, p.openings[door].id, dp).Count, "Width, Height, Preview, Start Open, Hinge, Direction, Flip, Model, ⋯");
+            float full = 0f, small = 0f;
+            foreach (var it in ContextToolbar.Items(d, p.openings[door].id, dp)) full += it.width;
+            foreach (var it in ContextToolbar.Items(d, p.openings[door].id, dp, true)) small += it.width;
+            Assert.Less(small, full, "compact: narrower");
+            var pts = new System.Collections.Generic.List<Vector3>();
+            Assert.IsTrue(ContextToolbar.Points(d, dp, pts));
+            Assert.AreEqual(4, pts.Count, "the door's four corners");
             Assert.IsTrue(ContextToolbar.Anchor(d, wp, out _));
 
             var chair = PlanFurnitureRules.AddToRoom(d, d.Plan.rooms[0].id, FurnitureType.Chair);
@@ -76,6 +83,39 @@ namespace BasicBuilder.Tests
                 Assert.IsTrue(ContextToolbar.Anchor(d, rp, out _));
             }
             Assert.IsFalse(DirectEdit.Busy, "nothing dragged");
+        }
+
+        [Test]
+        public void TheToolbar_GoesAboveThePart_ElseBelowOrBeside_OffTheHandle()
+        {
+            var view = new Rect(0f, 0f, 800f, 600f);
+            var size = new Vector2(300f, 26f);
+            var above = ContextToolbar.Place(new Rect(300f, 200f, 200f, 100f), size, view, Rect.zero);
+            Assert.AreEqual(200f - 8f - 26f, above.y, 1e-3f, "above, in the free room there");
+            var below = ContextToolbar.Place(new Rect(300f, 10f, 200f, 100f), size, view, Rect.zero);
+            Assert.AreEqual(118f, below.y, 1e-3f, "no room above: below");
+            var tall = ContextToolbar.Place(new Rect(100f, 10f, 200f, 580f), size, view, Rect.zero);
+            Assert.AreEqual(308f, tall.x, 1e-3f, "no room above or below: beside");
+            var handle = new Rect(330f, 150f, 160f, 60f);
+            var off = ContextToolbar.Place(new Rect(300f, 220f, 200f, 100f), size, view, handle);
+            Assert.IsFalse(off.Overlaps(handle), "off the handle");
+            Assert.IsFalse(off.Overlaps(new Rect(300f, 220f, 200f, 100f)), "off the part");
+        }
+
+        [Test]
+        public void DragsSnap_ToTheGridSetting()
+        {
+            var s = BuilderSettings.instance;
+            float was = s.gridSize;
+            try
+            {
+                s.gridSize = 0.5f;
+                Assert.AreEqual(0.5f, PlanDrag.Grid, 1e-6f);
+                Assert.AreEqual(1.5f, PlanDrag.Snap(1.37f), 1e-5f);
+                s.gridSize = 0.1f;
+                Assert.AreEqual(1.4f, PlanDrag.Snap(1.37f), 1e-5f);
+            }
+            finally { s.gridSize = was; }
         }
     }
 }

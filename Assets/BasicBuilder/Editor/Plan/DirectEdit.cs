@@ -606,7 +606,7 @@ namespace BasicBuilder.EditorTools
             }
 
             if (FurnitureTurn(view)) return; // M9.9
-            if (ContextToolbar.Over(view, e.mousePosition) && e.type != EventType.Repaint) return; // M10.2: the toolbar's, not a pick
+            if ((ContextToolbar.Over(view, e.mousePosition) || DimensionLabels.Over(view, e.mousePosition)) && e.type != EventType.Repaint) return; // M10.2/M10.3: the toolbar's and the size labels', not a pick
             bool down = e.type == EventType.MouseDown && e.button == 0;
             if (GUIUtility.hotControl != 0 || e.alt || Tools.current == Tool.View || Tools.current == Tool.Custom)
             {

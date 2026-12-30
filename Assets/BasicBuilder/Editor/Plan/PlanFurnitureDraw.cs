@@ -308,7 +308,8 @@ namespace BasicBuilder.EditorTools
                 var items = Items(d);
                 if (items.Count == 0) continue;
                 var world = d.transform.localToWorldMatrix;
-                var rp = new RenderParams { camera = cam, layer = d.gameObject.layer, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
+                // M10.2a: from the constructor (its defaults: a rendering layer mask; an initializer's is 0, which URP draws for no camera)
+                var rp = new RenderParams((Material)null) { camera = cam, layer = d.gameObject.layer, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
                 foreach (var it in items)
                 {
                     if (it.mesh == null) continue;

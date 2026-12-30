@@ -174,12 +174,16 @@ namespace BasicBuilder.Tests
     public class BackupCleanup
     {
         bool had;
+        float grid;
 
         [OneTimeSetUp]
         public void Before()
         {
             had = AssetDatabase.IsValidFolder(HistoryOps.Root);
             PlanBake.Override = new BakeOptions(); // M9.5: 3.0 bakes with the default choices, whatever this machine's Bake window says
+            // M10.2a: drags snap to the Grid setting; the tests measure their steps on a 10 cm grid, whatever this machine's is
+            grid = BuilderSettings.instance.gridSize;
+            BuilderSettings.instance.gridSize = 0.1f;
         }
 
         [OneTimeTearDown]
@@ -187,6 +191,7 @@ namespace BasicBuilder.Tests
         {
             if (!had) AssetDatabase.DeleteAsset(HistoryOps.Root);
             PlanBake.Override = null;
+            BuilderSettings.instance.gridSize = grid;
         }
     }
 }

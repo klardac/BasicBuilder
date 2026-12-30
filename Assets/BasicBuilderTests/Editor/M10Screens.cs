@@ -120,6 +120,33 @@ namespace BasicBuilder.Tests
                 foreach (var e in Wait(5, window, view)) yield return e;
                 Shot(name + "-window", window);
             }
+            // M10.2a: the furniture in three views at once (two Scene views and the Game view), each by its own rules
+            DirectEdit.SelectId(d, chair);
+            var chairAt = d.transform.TransformPoint(PlanFurnitureDraw.Pose(d.Plan, BuildingPlanOps.Furniture(d.Plan, chair)).GetColumn(3));
+            var mid = d.GetComponent<MeshRenderer>().bounds.center;
+            var eye = new Vector3(mid.x, 1.6f, mid.z);
+            var toChair = Quaternion.LookRotation(chairAt + Vector3.up * 0.3f - eye);
+            view.LookAt(eye + toChair * Vector3.forward * 1.2f, toChair, 1.2f, false, true);
+            var second = ScriptableObject.CreateInstance<SceneView>();
+            second.Show();
+            second.position = new Rect(40f, 760f, 700f, 420f);
+            second.LookAt(eye + toChair * Vector3.forward * 1.2f, Quaternion.Euler(18f, toChair.eulerAngles.y + 50f, 0f), 1.0f, false, true); // from inside the room too
+            var cam = Camera.main;
+            if (cam != null) cam.transform.SetPositionAndRotation(eye, toChair);
+            var gameType = typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView");
+            var game = (EditorWindow)ScriptableObject.CreateInstance(gameType);
+            game.Show();
+            game.position = new Rect(760f, 760f, 700f, 420f);
+            foreach (var e in Wait(60, window, view, second, game)) yield return e;
+            view.Focus(); foreach (var e in Wait(5, view)) yield return e;
+            Shot("m10a-three-main-scene", view);
+            second.Focus(); foreach (var e in Wait(5, second)) yield return e;
+            Shot("m10a-three-second-scene", second);
+            game.Focus(); foreach (var e in Wait(10, game)) yield return e;
+            Shot("m10a-three-game", game);
+            Debug.Log($"[Screens] three views: furniture drawn {PlanFurnitureDraw.DrawnItems}");
+            game.Close();
+            second.Close();
             window.Close();
             view.Close();
         }

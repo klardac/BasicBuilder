@@ -1,0 +1,201 @@
+using System.Collections.Generic;
+using System.Globalization;
+using UnityEditor;
+using UnityEngine;
+
+namespace BasicBuilder.EditorTools
+{
+    /// <summary>
+    /// M10.3: the selected part's sizes as labels in the Scene view that can be typed into: a wall face's length, an opening's
+    /// width and height. Click one, type 4.5, 4,5, 450cm, 4500mm, +0.5 or -20cm, Enter applies it (one Undo step), Esc keeps
+    /// it as it was. A wall's length moves its end corner along the face, as dragging that corner would (what joins it follows).
+    /// </summary>
+    [InitializeOnLoad]
+    internal static class DimensionLabels
+    {
+        internal enum Size { WallLength, Width, Height }
+
+        internal struct Label
+        {
+            public Size size;
+            public Vector3 world;
+            public float value;
+        }
+
+        static readonly Dictionary<SceneView, List<Rect>> shown = new Dictionary<SceneView, List<Rect>>();
+        static Size? editing;
+        static PartId editingPart;
+        static string text = "";
+        static bool focus;
+        const string Field = "BasicBuilderDimension";
+
+        static DimensionLabels() => SceneView.duringSceneGui += OnGUI;
+
+        /// <summary>Whether a point of the view is on a label (the building's own picking leaves it alone).</summary>
+        internal static bool Over(SceneView view, Vector2 mouse)
+        {
+            if (!shown.TryGetValue(view, out var list)) return false;
+            foreach (var r in list) if (r.Contains(mouse)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// A typed length in metres: 4.5 or 4,5 (metres, or centimetres when the project shows centimetres), 450cm, 4500mm,
+        /// 4.5m; with + or - in front, that much more or less than <paramref name="now"/>.
+        /// </summary>
+        internal static bool Parse(string typed, float now, out float metres)
+        {
+            metres = now;
+            if (string.IsNullOrWhiteSpace(typed)) return false;
+            string s = typed.Trim().ToLowerInvariant().Replace(" ", "").Replace(',', '.');
+            int sign = 0;
+            if (s.StartsWith("+")) { sign = 1; s = s.Substring(1); }
+            else if (s.StartsWith("-")) { sign = -1; s = s.Substring(1); }
+            float scale = BuilderSettings.instance.centimetres ? 0.01f : 1f;
+            if (s.EndsWith("mm")) { scale = 0.001f; s = s.Substring(0, s.Length - 2); }
+            else if (s.EndsWith("cm")) { scale = 0.01f; s = s.Substring(0, s.Length - 2); }
+            else if (s.EndsWith("m")) { scale = 1f; s = s.Substring(0, s.Length - 1); }
+            if (!float.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out float v) || float.IsNaN(v) || float.IsInfinity(v) || v < 0f) return false;
+            v *= scale;
+            metres = sign == 0 ? v : now + sign * v;
+            return metres > 0f;
+        }
+
+        /// <summary>The selected part's labels (its sizes, where they are drawn).</summary>
+        internal static List<Label> Of(BuildingData d, PartId id, PlanPart part)
+        {
+            var list = new List<Label>();
+            var p = d.Plan;
+            var t = d.transform;
+            switch (part.kind)
+            {
+                case PartKind.Edge:
+                {
+                    var w = p.walls[part.wall];
+                    int k = part.index;
+                    if (k >= w.EdgeCount) break;
+                    var a = w.corners[k].position;
+                    var b = w.corners[(k + 1) % w.corners.Count].position;
+                    float y = Elevation(p, w.level) + w.baseOffset + 0.25f;
+                    var mid = (a + b) * 0.5f;
+                    list.Add(new Label { size = Size.WallLength, world = t.TransformPoint(new Vector3(mid.x, y, mid.y)), value = Vector2.Distance(a, b) });
+                    break;
+                }
+                case PartKind.Opening:
+                {
+                    var o = p.openings[part.index];
+                    var w = BuildingPlanOps.Wall(p, o.wall);
+                    int k = w != null ? BuildingPlanOps.EdgeStart(w, o.edge) : -1;
+                    if (k < 0) break;
+                    var a = w.corners[k].position;
+                    var dir = (w.corners[(k + 1) % w.corners.Count].position - a).normalized;
+                    float y0 = Elevation(p, w.level) + o.bottom;
+                    var at = a + dir * o.along;
+                    var side = a + dir * (o.along + o.width * 0.5f + 0.4f);
+                    list.Add(new Label { size = Size.Width, world = t.TransformPoint(new Vector3(at.x, y0 - 0.3f, at.y)), value = o.width });
+                    list.Add(new Label { size = Size.Height, world = t.TransformPoint(new Vector3(side.x, y0 + o.height * 0.5f, side.y)), value = o.height });
+                    break;
+                }
+            }
+            return list;
+        }
+
+        static float Elevation(BuildingPlan p, PartId level)
+        {
+            int i = p.levels.FindIndex(l => l.id == level);
+            return i >= 0 ? p.levels[i].elevation : 0f;
+        }
+
+        /// <summary>Why the last <see cref="Apply"/> was refused (shown in the Scene view).</summary>
+        internal static string Refused;
+
+        /// <summary>Sets a size of the selected part: one Undo step. False when it cannot be (too small, no such part).</summary>
+        internal static bool Apply(BuildingData d, PartId id, Size size, float metres)
+        {
+            if (d == null || !d.TryFind(id, out var part) || metres <= 0f) return false;
+            var p = d.Plan;
+            switch (size)
+            {
+                case Size.WallLength:
+                {
+                    if (part.kind != PartKind.Edge) return false;
+                    var w = p.walls[part.wall];
+                    int k = part.index;
+                    var a = w.corners[k].position;
+                    var b = w.corners[(k + 1) % w.corners.Count].position;
+                    float len = Vector2.Distance(a, b);
+                    if (len < 1e-4f || metres < 0.05f) return false;
+                    // the end corner dragged along the face: what joins it follows, as in the Scene view
+                    var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Corner, wall = part.wall, edge = -1, corner = (k + 1) % w.corners.Count, opening = -1, floor = -1, floorHole = -1, roof = -1, local = Vector3.zero });
+                    drag.Move((b - a) / len * (metres - len), false);
+                    // only as typed: a drag stops where something no longer fits, a typed size is all or nothing
+                    var pw = drag.preview.walls[part.wall];
+                    float got = Vector2.Distance(pw.corners[k].position, pw.corners[(k + 1) % pw.corners.Count].position);
+                    if (Mathf.Abs(got - metres) > 1e-3f) { drag.Cancel(); Refused = $"The wall can be {Units.Length(got)} at most that way: what joins it would no longer fit."; return false; }
+                    return drag.Commit("Wall Length");
+                }
+                case Size.Width:
+                case Size.Height:
+                {
+                    if (part.kind != PartKind.Opening) return false;
+                    int i = part.index;
+                    var o = p.openings[i];
+                    if (metres < PlanDrag.MinOpening * 0.5f) return false;
+                    return PlanFields.Commit(d, size == Size.Width ? "Opening Width" : "Opening Height", q =>
+                    {
+                        var x = q.openings[i];
+                        if (size == Size.Width) x.width = metres; else x.height = metres;
+                        q.openings[i] = x;
+                    });
+                }
+            }
+            return false;
+        }
+
+        static void OnGUI(SceneView view)
+        {
+            var e = Event.current;
+            if (e.type == EventType.Layout) shown.Remove(view);
+            if (EditorApplication.isPlayingOrWillChangePlaymode || DirectEdit.Busy || Tools.current == Tool.Custom) { editing = null; return; }
+            if (!DirectEdit.SelectedPart(out var d, out var id) || d == null || !d.Usable || !d.TryFind(id, out var part)) { editing = null; return; }
+            if (editing != null && editingPart != id) editing = null;
+            var labels = Of(d, id, part);
+            if (labels.Count == 0) return;
+            Handles.BeginGUI();
+            var rects = new List<Rect>();
+            var cam = view.camera.transform;
+            foreach (var l in labels)
+            {
+                if (Vector3.Dot(l.world - cam.position, cam.forward) <= 0f) continue;
+                var g = HandleUtility.WorldToGUIPoint(l.world);
+                bool mine = editing == l.size;
+                string shownText = Units.Length(l.value);
+                var r = new Rect(g.x - 34f, g.y - 10f, 68f, 20f);
+                rects.Add(r);
+                if (mine)
+                {
+                    if (e.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == Field)
+                    {
+                        if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
+                        {
+                            if (Parse(text, l.value, out float v)) { Refused = null; if (!Apply(d, id, l.size, v) && Refused != null) view.ShowNotification(new GUIContent(Refused), 3); }
+                            else view.ShowNotification(new GUIContent($"\"{text}\" is no length: type 4.5, 450cm, 4500mm or +0.5"), 2.5);
+                            editing = null; GUIUtility.keyboardControl = 0; e.Use();
+                            continue;
+                        }
+                        if (e.keyCode == KeyCode.Escape) { editing = null; GUIUtility.keyboardControl = 0; e.Use(); continue; }
+                    }
+                    GUI.SetNextControlName(Field);
+                    text = GUI.TextField(r, text, EditorStyles.textField);
+                    if (focus) { GUI.FocusControl(Field); focus = false; }
+                }
+                else if (GUI.Button(r, new GUIContent(shownText, "Click to type a size: 4.5, 450cm, 4500mm, +0.5 or -20cm; Enter applies it, Esc keeps it."), EditorStyles.miniButton))
+                {
+                    editing = l.size; editingPart = id; text = shownText.Replace(" m", "").Replace(" cm", "cm"); focus = true;
+                }
+            }
+            shown[view] = rects;
+            Handles.EndGUI();
+        }
+    }
+}

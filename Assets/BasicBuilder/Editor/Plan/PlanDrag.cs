@@ -13,7 +13,9 @@ namespace BasicBuilder.EditorTools
     /// </summary>
     internal sealed class PlanDrag
     {
-        public const float Grid = 0.1f, MinOpening = 0.3f;
+        public const float MinOpening = 0.3f;
+        /// <summary>M10.2a: the drag step, the bottom bar's (and the settings') Grid, as every 3.0 tool's.</summary>
+        public static float Grid => BuilderSettings.instance.SafeGrid;
 
         public readonly BuildingData data;
         public readonly PlanTarget target;
