@@ -30,6 +30,85 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        /// <summary>
+        /// M10.5a: where a new piece of this size (unturned) goes in a room: inside it, clear of its walls, the stairs and the
+        /// floor's holes (stair openings) on its level and the furniture there; the free place nearest the room's middle (none
+        /// free: the middle, as before).
+        /// </summary>
+        internal static Vector2 FreeSpot(BuildingPlan p, PlanRoom r, Vector2 size)
+        {
+            var outline = Outline(p, r);
+            var mid = Vector2.zero;
+            foreach (var q in outline) mid += q;
+            if (outline.Count == 0) return mid;
+            mid /= outline.Count;
+            var blocks = new List<Rect>();
+            Rect Around(IEnumerable<Vector2> pts)
+            {
+                Vector2 lo = new Vector2(float.MaxValue, float.MaxValue), hi = -lo;
+                foreach (var q in pts) { lo = Vector2.Min(lo, q); hi = Vector2.Max(hi, q); }
+                return Rect.MinMaxRect(lo.x, lo.y, hi.x, hi.y);
+            }
+            foreach (var f in p.furniture) if (f.level == r.level) blocks.Add(Around(Footprint(p, f)));
+            foreach (var st in p.stairs)
+            {
+                if (st.level != r.level) continue;
+                if (st.kind == StairsKind.Spiral) { float rad = st.spiral.outerRadius; blocks.Add(new Rect(st.position.x - rad, st.position.y - rad, rad * 2f, rad * 2f)); continue; }
+                var lay = StairMesher.Plan(PlanGeometry.Stairs(p, st));
+                var origin = PlanGeometry.StairsOrigin(p, st);
+                var turn = PlanGeometry.StairsTurn(st);
+                var pts = new List<Vector2>();
+                foreach (var pl in lay.modules)
+                    foreach (float along in new[] { 0f, pl.length })
+                        foreach (float across in new[] { pl.acrossMin, pl.acrossMax })
+                        {
+                            var w = origin + turn * pl.Point(along, across, 0f);
+                            pts.Add(new Vector2(w.x, w.z));
+                        }
+                if (pts.Count > 0) blocks.Add(Around(pts));
+            }
+            foreach (var fl in p.floors)
+                if (fl.level == r.level)
+                    foreach (var h in fl.holes) if (h.corners.Count > 0) blocks.Add(Around(h.corners.ConvertAll(c => c.position)));
+            var walls = new List<(Vector2 a, Vector2 b, float clear)>();
+            foreach (var w in p.walls)
+            {
+                if (w.level != r.level) continue;
+                for (int k = 0; k < w.EdgeCount; k++) walls.Add((w.corners[k].position, w.corners[(k + 1) % w.corners.Count].position, w.thickness * 0.5f + 0.02f));
+            }
+            var half = size * 0.5f;
+            bool Free(Vector2 c)
+            {
+                var box = new Rect(c - half, size);
+                foreach (var q in new[] { new Vector2(box.xMin, box.yMin), new Vector2(box.xMax, box.yMin), new Vector2(box.xMin, box.yMax), new Vector2(box.xMax, box.yMax) })
+                    if (!Inside(outline, q)) return false;
+                foreach (var b in blocks) if (box.Overlaps(b)) return false;
+                foreach (var (a, b, clear) in walls)
+                {
+                    // the wall's segment against the box grown by half the wall
+                    var grown = new Rect(box.x - clear, box.y - clear, box.width + clear * 2f, box.height + clear * 2f);
+                    float len = Vector2.Distance(a, b);
+                    int n = Mathf.Max(1, Mathf.CeilToInt(len / 0.05f));
+                    for (int i = 0; i <= n; i++) if (grown.Contains(Vector2.Lerp(a, b, i / (float)n))) return false;
+                }
+                return true;
+            }
+            if (Free(mid)) return mid;
+            Vector2 lo = outline[0], hi = outline[0];
+            foreach (var q in outline) { lo = Vector2.Min(lo, q); hi = Vector2.Max(hi, q); }
+            const float step = 0.1f;
+            Vector2 best = mid;
+            float bestD = float.MaxValue;
+            for (float x = lo.x + half.x; x <= hi.x - half.x + 1e-4f; x += step)
+                for (float y = lo.y + half.y; y <= hi.y - half.y + 1e-4f; y += step)
+                {
+                    var c = new Vector2(x, y);
+                    float dd = (c - mid).sqrMagnitude;
+                    if (dd < bestD && Free(c)) { best = c; bestD = dd; }
+                }
+            return best;
+        }
+
         static List<Vector2> Outline(BuildingPlan p, PlanRoom room)
         {
             var l = new List<Vector2>();
@@ -147,12 +226,12 @@ namespace BasicBuilder.EditorTools
             PlanEdits.Edit(d, "Mirror Furniture", p => BuildingPlanOps.Furniture(p, id) is PlanFurniture f && f.model != null && (f.model.mirrored = !f.model.mirrored) | true);
 
         /// <summary>A generated model of its usual size at a plan point of a level (in the room there, if any); one Undo step; selected.</summary>
-        internal static PartId AddAt(BuildingData d, PartId level, Vector2 at, FurnitureType type)
+        internal static PartId AddAt(BuildingData d, PartId level, Vector2 at, FurnitureType type, int style = 0)
         {
             var id = PartId.None;
             PlanEdits.Edit(d, "Add Furniture", p =>
             {
-                id = BuildingPlanOps.AddFurniture(p, level, at, new PlanFurnitureModel { type = type, size = FurnitureMesher.DefaultSize(type), seed = Random.Range(0, 10000) }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(type));
+                id = BuildingPlanOps.AddFurniture(p, level, at, new PlanFurnitureModel { type = type, size = FurnitureMesher.DefaultSize(type), style = style, seed = Random.Range(0, 10000) }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(type));
                 if (id.IsNone) return false;
                 var f = BuildingPlanOps.Furniture(p, id);
                 var room = p.rooms.Find(r => r.level == level && Inside(Outline(p, r), at));
@@ -180,18 +259,16 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>A generated model of its usual size at the room's middle, on its floor, in the room; one Undo step; selected.</summary>
-        internal static PartId AddToRoom(BuildingData d, PartId room, FurnitureType type)
+        internal static PartId AddToRoom(BuildingData d, PartId room, FurnitureType type, int style = 0)
         {
             var id = PartId.None;
             PlanEdits.Edit(d, "Add Furniture", p =>
             {
                 var r = p.rooms.Find(x => x.id == room);
                 if (r == null) return false;
-                var outline = Outline(p, r);
-                var mid = Vector2.zero;
-                foreach (var q in outline) mid += q;
-                if (outline.Count > 0) mid /= outline.Count;
-                id = BuildingPlanOps.AddFurniture(p, r.level, mid, new PlanFurnitureModel { type = type, size = FurnitureMesher.DefaultSize(type), seed = Random.Range(0, 10000) }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(type));
+                var size = FurnitureMesher.DefaultSize(type);
+                var at = FreeSpot(p, r, new Vector2(size.x, size.z)); // M10.5a: not on the others, the stairs or a wall
+                id = BuildingPlanOps.AddFurniture(p, r.level, at, new PlanFurnitureModel { type = type, size = size, style = style, seed = Random.Range(0, 10000) }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(type));
                 if (id.IsNone) return false;
                 var f = BuildingPlanOps.Furniture(p, id);
                 f.room = room;

@@ -236,10 +236,10 @@ namespace BasicBuilder.EditorTools
                 Vector3 last = points[points.Count - 1], d = p - last;
                 float ang = Mathf.Round(Mathf.Atan2(d.z, d.x) / (Mathf.PI / 4f)) * (Mathf.PI / 4f);
                 float len = new Vector2(d.x, d.z).magnitude;
-                if (!e.control) len = Mathf.Round(len / BuilderSettings.instance.SafeGrid) * BuilderSettings.instance.SafeGrid;
+                if (!BasicBuilderWindow.Free(e)) len = Mathf.Round(len / BuilderSettings.instance.SafeGrid) * BuilderSettings.instance.SafeGrid;
                 p = last + new Vector3(Mathf.Cos(ang), 0f, Mathf.Sin(ang)) * len;
             }
-            else if (!e.control)
+            else if (!BasicBuilderWindow.Free(e))
             {
                 // snap in the parent's space (the building may be rotated; a house makes a building of its own)
                 var parent = CurrentMode == Mode.House ? null : target.frame;

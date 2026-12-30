@@ -326,8 +326,9 @@ namespace BasicBuilder.EditorTools
             foreach (float side in one ? new[] { 0f } : new[] { -1f, 1f })
             {
                 int from = mb.VertexCount;
-                var at = new Vector3(side * matW * 0.25f, mTop + 0.08f, -s.z * 0.5f + head + 0.24f);
-                Soft(mb, at, new Vector3(Mathf.Min(0.7f, matW * (one ? 0.75f : 0.44f)), 0.08f, 0.4f), Accent, 0.035f, 0.05f);
+                var at = new Vector3(side * matW * 0.25f, mTop + 0.1f, -s.z * 0.5f + head + 0.25f);
+                // M10.5a: fuller and rounder, on a finer grid (a thin one's edges caught the light)
+                Soft(mb, at, new Vector3(Mathf.Min(0.7f, matW * (one ? 0.75f : 0.44f)), 0.14f, 0.42f), Accent, 0.065f, 0.03f, 0f, 7);
                 mb.Move(from, at, Quaternion.Euler(-16f, side * (2f + (float)rnd.NextDouble() * 4f), side * 2f), Vector3.zero);
             }
         }
@@ -501,7 +502,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         static void Case(MeshBuilder mb, Vector3 s, int style, bool onFloor, int topSlot, float topThick, float overhang, params (float share, int columns, bool drawers)[] rows)
         {
-            const float front = 0.02f, gap = 0.006f;
+            const float front = 0.02f, gap = 0.014f; // M10.5a: a reveal wide enough to see between dark fronts
             float baseH = !onFloor ? 0f : style == Scandinavian ? Mathf.Min(0.16f, s.y * 0.2f) : style == Classic ? 0.08f : 0.07f;
             float top = s.y - topThick, body = s.z - overhang - front, zBack = -s.z * 0.5f, zFront = zBack + body;
             float w = s.x - (overhang > 0f ? 0.02f : 0f), bevel = style == Scandinavian ? 0.012f : 0.004f;
@@ -539,7 +540,7 @@ namespace BasicBuilder.EditorTools
         static void Front(MeshBuilder mb, float x, float y, float w, float h, float z, int style, bool drawer, int side)
         {
             const float thick = 0.02f;
-            Box(mb, new Vector3(x, y, z + thick * 0.5f), new Vector3(w, h, thick), Wood, style == Scandinavian ? 0.006f : 0.004f);
+            Box(mb, new Vector3(x, y, z + thick * 0.5f), new Vector3(w, h, thick), Wood, style == Scandinavian ? 0.008f : 0.007f); // M10.5a: edges that catch the light
             float fz = z + thick;
             if (style == Classic && w > 0.12f && h > 0.1f)
             {
@@ -551,8 +552,8 @@ namespace BasicBuilder.EditorTools
             if (style == Modern)
             {
                 float len = drawer ? Mathf.Min(0.3f, w * 0.5f) : Mathf.Min(0.3f, h * 0.4f);
-                var along = drawer ? new Vector3(len, 0.012f, 0.012f) : new Vector3(0.012f, len, 0.012f);
-                Box(mb, at + new Vector3(0f, 0f, 0.028f), along, Metal, 0.004f);
+                var along = drawer ? new Vector3(len, 0.018f, 0.016f) : new Vector3(0.018f, len, 0.016f); // M10.5a: a bar seen on dark wood
+                Box(mb, at + new Vector3(0f, 0f, 0.03f), along, Metal, 0.005f);
                 var post = drawer ? Vector3.right : Vector3.up;
                 foreach (float k in new[] { -0.42f, 0.42f }) Box(mb, at + post * len * k + new Vector3(0f, 0f, 0.012f), new Vector3(0.009f, 0.009f, 0.024f), Metal, 0f);
             }
@@ -640,8 +641,18 @@ namespace BasicBuilder.EditorTools
             Case(mb, new Vector3(s.x, top, s.z), style, true, Accent, 0.03f, 0.01f, (1f, s.x > 0.6f ? 2 : 1, false));
             float bw = Mathf.Min(0.5f, s.x * 0.75f), bd = Mathf.Min(0.36f, s.z * 0.78f);
             if (style == Classic) Lathe(mb, new Vector3(0f, top, 0.03f), Accent, 14, (0f, bd * 0.32f), (basinH * 0.4f, bd * 0.48f), (basinH * 0.85f, bd * 0.52f), (basinH * 0.9f, bd * 0.5f));
-            else Soft(mb, new Vector3(0f, top + basinH * 0.45f, 0.03f), new Vector3(bw, basinH * 0.9f, bd), Accent, style == Scandinavian ? 0.06f : 0.02f, 0.004f);
-            if (style != Classic) Soft(mb, new Vector3(0f, top + basinH * 0.8f, 0.03f), new Vector3(bw * 0.82f, 0.01f, bd * 0.78f), Glass, 0.004f, 0f, 0f, 3); // the water
+            else
+            {
+                // M10.5a: a hollow basin (its floor and four walls, as the bath's), its inside in shade
+                float wall = 0.025f, bh = basinH * 0.9f, rr = style == Scandinavian ? 0.012f : 0.006f;
+                var c0 = new Vector3(0f, top, 0.03f);
+                Soft(mb, c0 + new Vector3(0f, 0.015f, 0f), new Vector3(bw, 0.03f, bd), Accent, rr, 0f, 0f, 3);
+                Soft(mb, c0 + new Vector3(0f, bh * 0.5f, bd * 0.5f - wall * 0.5f), new Vector3(bw, bh, wall), Accent, rr, 0.002f, 0f, 3);
+                Soft(mb, c0 + new Vector3(0f, bh * 0.5f, -bd * 0.5f + wall * 0.5f), new Vector3(bw, bh, wall), Accent, rr, 0.002f, 0f, 3);
+                Soft(mb, c0 + new Vector3(bw * 0.5f - wall * 0.5f, bh * 0.5f, 0f), new Vector3(wall, bh, bd - wall * 2f + 0.01f), Accent, rr, 0.002f, 0f, 3);
+                Soft(mb, c0 + new Vector3(-bw * 0.5f + wall * 0.5f, bh * 0.5f, 0f), new Vector3(wall, bh, bd - wall * 2f + 0.01f), Accent, rr, 0.002f, 0f, 3);
+            }
+            Lathe(mb, new Vector3(0f, top + (style == Classic ? basinH * 0.05f : 0.03f) + 0.001f, 0.03f), Metal, 10, (0f, 0.02f), (0.002f, 0.02f)); // the drain
             float tz = -s.z * 0.5f + 0.06f;
             Lathe(mb, new Vector3(0f, top, tz), Metal, 10, (0f, 0.025f), (0.02f, 0.016f), (0.2f, 0.013f), (0.22f, 0.016f));
             Box(mb, new Vector3(0f, top + 0.2f, tz + 0.07f), new Vector3(0.022f, 0.022f, 0.15f), Metal, 0.008f); // the spout
@@ -653,8 +664,8 @@ namespace BasicBuilder.EditorTools
         {
             float seatH = Mathf.Min(0.42f, s.y * 0.55f), cd = Mathf.Min(0.18f, s.z * 0.26f), pan = s.z - cd;
             float pz = -s.z * 0.5f + cd + pan * 0.5f - 0.02f;
-            Soft(mb, new Vector3(0f, (seatH - 0.1f) * 0.5f, pz - 0.03f), new Vector3(s.x * (style == Modern ? 0.7f : 0.55f), seatH - 0.1f, pan * 0.6f), Accent, style == Modern ? 0.02f : 0.05f, 0f);
-            Soft(mb, new Vector3(0f, seatH - 0.09f, pz), new Vector3(s.x * 0.92f, style == Modern ? 0.2f : 0.14f, pan), Accent, style == Scandinavian ? 0.08f : 0.06f, 0.01f);
+            Soft(mb, new Vector3(0f, (seatH - 0.1f) * 0.5f, pz - 0.03f), new Vector3(s.x * (style == Modern ? 0.7f : 0.55f), seatH - 0.1f, pan * 0.6f), Accent, style == Modern ? 0.04f : 0.06f, 0f, 0f, 7); // M10.5a: finer (no bulge: it stands on the floor)
+            Soft(mb, new Vector3(0f, seatH - 0.09f, pz), new Vector3(s.x * 0.92f, style == Modern ? 0.2f : 0.14f, pan), Accent, style == Scandinavian ? 0.08f : 0.06f, 0.01f, 0f, 7);
             Soft(mb, new Vector3(0f, seatH - 0.005f, pz + 0.01f), new Vector3(s.x, 0.03f, pan - 0.02f), style == Classic ? Wood : Accent, 0.014f, 0.004f, 0f, 3); // the seat
             float ch = s.y - seatH + 0.03f; // down to the pan
             Soft(mb, new Vector3(0f, s.y - ch * 0.5f, -s.z * 0.5f + cd * 0.5f), new Vector3(s.x * 0.95f, ch, cd), Accent, 0.025f, 0.004f, 0f, 3); // the cistern
@@ -695,6 +706,12 @@ namespace BasicBuilder.EditorTools
             // the panels: the front, and the right side
             Box(mb, new Vector3(0f, (tray + top) * 0.5f, s.z * 0.5f - 0.01f), new Vector3(s.x - 0.02f, top - tray, 0.008f), Glass, 0f);
             Box(mb, new Vector3(s.x * 0.5f - 0.01f, (tray + top) * 0.5f, 0f), new Vector3(0.008f, top - tray, s.z - 0.02f), Glass, 0f);
+            // M10.5a: the panels' edges, light strips (the glass alone was hard to see)
+            const float edge = 0.012f;
+            Box(mb, new Vector3(-s.x * 0.5f + 0.01f + edge * 0.5f, (tray + top) * 0.5f, s.z * 0.5f - 0.01f), new Vector3(edge, top - tray, 0.012f), Metal, 0.002f);
+            Box(mb, new Vector3(s.x * 0.5f - 0.01f, (tray + top) * 0.5f, -s.z * 0.5f + 0.01f + edge * 0.5f), new Vector3(0.012f, top - tray, edge), Metal, 0.002f);
+            Box(mb, new Vector3(0f, top - edge * 0.5f, s.z * 0.5f - 0.01f), new Vector3(s.x - 0.02f, edge, 0.012f), Metal, 0.002f);
+            Box(mb, new Vector3(s.x * 0.5f - 0.01f, top - edge * 0.5f, 0f), new Vector3(0.012f, edge, s.z - 0.02f), Metal, 0.002f);
             int frame = style == Classic ? Metal : Metal;
             float f = style == Modern ? 0f : style == Classic ? 0.03f : 0.02f;
             if (f > 0f)

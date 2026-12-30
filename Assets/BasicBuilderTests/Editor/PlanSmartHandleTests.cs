@@ -23,11 +23,15 @@ namespace BasicBuilder.Tests
             var p = d.Plan;
             Assert.IsTrue(d.TryFind(p.walls[0].corners[0].edge, out var face));
             var hs = SmartHandles.Of(d, face);
-            Assert.AreEqual(1, hs.Count, "its height");
+            Assert.AreEqual(2, hs.Count, "its height and its thickness");
             var copy = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(p));
             SmartHandles.Change(d, face, SmartHandles.Grip.WallHeight, 0.5f)(copy);
             Assert.AreEqual(PlanGeometry.WallHeight(p, p.walls[0]) + 0.5f, copy.walls[0].height, 1e-4f);
             Assert.IsFalse(copy.walls[0].autoHeight);
+            Assert.IsNotNull(SmartHandles.Note(d, face, SmartHandles.Grip.WallHeight), "the view says Auto Height goes off");
+            copy = JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(p));
+            SmartHandles.Change(d, face, SmartHandles.Grip.WallThickness, 0.05f)(copy);
+            Assert.AreEqual(p.walls[0].thickness + 0.1f, copy.walls[0].thickness, 1e-4f, "both faces move");
 
             int wi = p.openings.FindIndex(o => o.kind == OpeningKind.Window);
             Assert.IsTrue(d.TryFind(p.openings[wi].id, out var win));
@@ -45,6 +49,46 @@ namespace BasicBuilder.Tests
             int di = p.openings.FindIndex(o => o.kind == OpeningKind.Door);
             Assert.IsTrue(d.TryFind(p.openings[di].id, out var door));
             Assert.AreEqual(3, SmartHandles.Of(d, door).Count, "no sill");
+        }
+
+        [Test]
+        public void ARoofsStairsAndFurniture_HaveTheirSizes()
+        {
+            var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(11f, 9f, 2), "House");
+            PlanMeshes.Build(d);
+            var p = d.Plan;
+            BuildingPlan Copy() => JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(d.Plan));
+
+            Assert.IsTrue(d.TryFind(p.roofs[0].id, out var roof));
+            Assert.AreEqual(p.roofs[0].type == RoofType.Flat ? 1 : 2, SmartHandles.Of(d, roof).Count, "pitch and overhang");
+            var copy = Copy();
+            SmartHandles.Change(d, roof, SmartHandles.Grip.RoofOverhang, 0.2f)(copy);
+            Assert.AreEqual(p.roofs[0].overhang + 0.2f, copy.roofs[0].overhang, 1e-4f);
+            copy = Copy();
+            SmartHandles.Change(d, roof, SmartHandles.Grip.RoofPitch, 0.5f)(copy);
+            Assert.Greater(copy.roofs[0].pitch, p.roofs[0].pitch, "higher: steeper");
+
+            Assert.Greater(p.stairs.Count, 0);
+            Assert.IsTrue(d.TryFind(p.stairs[0].id, out var stairs));
+            Assert.AreEqual(2, SmartHandles.Of(d, stairs).Count, "width and length");
+            copy = Copy();
+            SmartHandles.Change(d, stairs, SmartHandles.Grip.StairsWidth, 0.1f)(copy);
+            Assert.AreEqual(p.stairs[0].width + 0.2f, copy.stairs[0].width, 1e-4f);
+            copy = Copy();
+            SmartHandles.Change(d, stairs, SmartHandles.Grip.StairsLength, 0.5f)(copy);
+            Assert.Greater(copy.stairs[0].going, p.stairs[0].going, "longer: a longer going");
+
+            var room = p.rooms[0];
+            var f = PlanFurnitureRules.AddToRoom(d, room.id, FurnitureType.Table);
+            Assert.IsTrue(d.TryFind(f, out var table));
+            Assert.AreEqual(3, SmartHandles.Of(d, table).Count, "width, depth, height");
+            int fi = table.index;
+            copy = Copy();
+            SmartHandles.Change(d, table, SmartHandles.Grip.FurnitureHeight, 0.1f)(copy);
+            Assert.AreEqual(d.Plan.furniture[fi].model.size.y + 0.1f, copy.furniture[fi].model.size.y, 1e-4f);
+            copy = Copy();
+            SmartHandles.Change(d, table, SmartHandles.Grip.FurnitureWidth, 0.1f)(copy);
+            Assert.AreEqual(d.Plan.furniture[fi].model.size.x + 0.2f, copy.furniture[fi].model.size.x, 1e-4f);
         }
     }
 }

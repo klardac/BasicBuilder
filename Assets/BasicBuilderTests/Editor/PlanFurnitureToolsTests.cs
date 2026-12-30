@@ -196,5 +196,43 @@ namespace BasicBuilder.Tests
             }
             finally { Object.DestroyImmediate(t); }
         }
+
+        [Test]
+        public void PiecesAddedToARoom_StandApart_OffTheStairsAndTheWalls()
+        {
+            var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(11f, 9f, 2), "House");
+            PlanMeshes.Build(d);
+            var p = d.Plan;
+            int stairs = p.stairs.Count;
+            var room = p.rooms.Find(r => p.stairs.Exists(st => st.level == r.level)) ?? p.rooms[0];
+            var ids = new List<PartId>();
+            foreach (var t in new[] { FurnitureType.Sofa, FurnitureType.Chair, FurnitureType.Table, FurnitureType.Bookcase })
+            {
+                Undo.IncrementCurrentGroup();
+                ids.Add(PlanFurnitureRules.AddToRoom(d, room.id, t));
+            }
+            p = d.Plan;
+            Rect Box(PartId id)
+            {
+                Vector2 lo = new Vector2(float.MaxValue, float.MaxValue), hi = -lo;
+                foreach (var q in PlanFurnitureRules.Footprint(p, BuildingPlanOps.Furniture(p, id))) { lo = Vector2.Min(lo, q); hi = Vector2.Max(hi, q); }
+                return Rect.MinMaxRect(lo.x, lo.y, hi.x, hi.y);
+            }
+            for (int i = 0; i < ids.Count; i++)
+                for (int j = i + 1; j < ids.Count; j++)
+                    Assert.IsFalse(Box(ids[i]).Overlaps(Box(ids[j])), $"{BuildingPlanOps.Furniture(p, ids[i]).model.type} apart from {BuildingPlanOps.Furniture(p, ids[j]).model.type}");
+            foreach (var id in ids)
+            {
+                var b = Box(id);
+                foreach (var w in p.walls)
+                {
+                    if (w.level != room.level) continue;
+                    for (int k = 0; k < w.EdgeCount; k++)
+                        for (int s2 = 0; s2 <= 20; s2++)
+                            Assert.IsFalse(b.Contains(Vector2.Lerp(w.corners[k].position, w.corners[(k + 1) % w.corners.Count].position, s2 / 20f)), "off the walls");
+                }
+            }
+            Assert.Greater(stairs, 0, "a house with stairs (the test's point)");
+        }
     }
 }

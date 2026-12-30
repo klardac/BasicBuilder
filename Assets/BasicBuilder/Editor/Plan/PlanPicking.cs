@@ -221,8 +221,10 @@ namespace BasicBuilder.EditorTools
             var cam = camera != null ? camera : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
             if (cam == null || !PlanFurnitureDraw.Shows(d, cam)) return false;
             var toLocal = d.transform.worldToLocalMatrix;
+            bool iso = PlanMeshes.Isolating(d, out var only); // M10.5a
             foreach (var it in PlanFurnitureDraw.Items(d))
             {
+                if (iso && it.f != null && it.f.level != only) continue;
                 var inv = it.local.inverse * toLocal;
                 var r = new Ray(inv.MultiplyPoint3x4(ray.origin), inv.MultiplyVector(ray.direction));
                 float scale = r.direction.magnitude;

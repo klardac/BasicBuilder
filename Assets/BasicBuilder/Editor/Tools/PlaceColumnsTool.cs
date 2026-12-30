@@ -51,7 +51,7 @@ namespace BasicBuilder.EditorTools
 
             if (e.type == EventType.MouseMove || e.type == EventType.MouseDrag || e.type == EventType.MouseDown)
             {
-                hasPoint = !e.alt && !panel.Contains(e.mousePosition) && Pick(HandleUtility.GUIPointToWorldRay(e.mousePosition), !e.control, out point, out parent);
+                hasPoint = !e.alt && !panel.Contains(e.mousePosition) && Pick(HandleUtility.GUIPointToWorldRay(e.mousePosition), !BasicBuilderWindow.Free(e), out point, out parent);
                 if (e.type != EventType.MouseDown) view.Repaint();
             }
             if (!hasPoint) return;

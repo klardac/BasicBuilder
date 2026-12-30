@@ -21,7 +21,7 @@ namespace BasicBuilder.EditorTools
     {
         internal const string Menu = "Tools/Basic Builder 3 Alpha/";
         static readonly int Hint = "BasicBuilder3.DirectEdit".GetHashCode();
-        static readonly Color Accent = new Color(0.05f, 0.88f, 0.68f), Soft = new Color(0.05f, 0.88f, 0.68f, 0.45f), Wrong = new Color(1f, 0.25f, 0.2f);
+        internal static readonly Color Accent = new Color(0.15f, 0.85f, 0.92f), Soft = new Color(0.15f, 0.85f, 0.92f, 0.3f), Wrong = new Color(1f, 0.25f, 0.2f);
 
         static PlanDrag drag;
         static SceneView owner;
@@ -570,7 +570,7 @@ namespace BasicBuilder.EditorTools
                 if (view != owner) return;
                 if (drag.data == null || GUIUtility.hotControl != control || e.type == EventType.Ignore) { Cancel(); return; }
                 if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { Cancel(); e.Use(); return; }
-                bool free = e.control || e.command || !BasicBuilderWindow.Snap; // M10.1: Snap off in the window's bottom bar
+                bool free = BasicBuilderWindow.Free(e); // M10.1: Snap off in the window's bottom bar
                 if ((e.type == EventType.KeyDown || e.type == EventType.KeyUp) && free != freeHeld)
                 {
                     freeHeld = free; // snap off while Ctrl / Cmd is held, on again when it is let go

@@ -54,7 +54,9 @@ namespace BasicBuilder.EditorTools
             int n = 0;
             // M8.3: whole, roofs hidden for editing too (the scene's copy keeps these meshes; the editor's are made again on its next edit)
             bool hid = PlanMeshes.HideRoofs;
+            var iso = PlanMeshes.IsolatedBuilding; // M10.5a: every level too
             PlanMeshes.HideRoofs = false;
+            PlanMeshes.IsolatedBuilding = null;
             try
             {
             foreach (var root in scene.GetRootGameObjects())
@@ -72,7 +74,7 @@ namespace BasicBuilder.EditorTools
                     n++;
                 }
             }
-            finally { PlanMeshes.HideRoofs = hid; }
+            finally { PlanMeshes.HideRoofs = hid; PlanMeshes.IsolatedBuilding = iso; }
             return n;
         }
 

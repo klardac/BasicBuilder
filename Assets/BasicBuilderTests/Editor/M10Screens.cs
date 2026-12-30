@@ -67,25 +67,40 @@ namespace BasicBuilder.Tests
             EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(11f, 9f, 2), "House");
             PlanMeshes.Build(d);
-            var room = d.Plan.rooms[0].id;
+            // the largest room (the hall is narrow)
+            float Area(PlanRoom r)
+            {
+                var q = PlanGeometry.RoomOutline(d.Plan, r);
+                float a = 0f;
+                for (int i = 0; i < q.Count; i++) { var u = q[i].position; var v = q[(i + 1) % q.Count].position; a += u.x * v.y - v.x * u.y; }
+                return Mathf.Abs(a) * 0.5f;
+            }
+            var big = d.Plan.rooms.FindAll(r => r.level == d.Plan.levels[0].id);
+            big.Sort((x, y) => Area(y).CompareTo(Area(x)));
+            var room = big[0].id;
             PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Sofa);
             var chair = PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Chair);
             PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Table);
             PlanMeshes.Build(d);
+            // M10.5a: the scene's camera and light out of the shots (their icons crowded the view)
+            if (Camera.main != null) Camera.main.transform.position = new Vector3(0f, 40f, -90f);
+            var sun = UnityEngine.Object.FindFirstObjectByType<Light>();
+            if (sun != null) sun.transform.position = new Vector3(20f, 50f, -100f);
             yield return null;
 
             var window = ScriptableObject.CreateInstance<BasicBuilderWindow>();
             window.Show();
-            window.position = new Rect(40f, 80f, 460f, 640f);
+            window.position = new Rect(40f, 80f, 560f, 700f);
             var view = ScriptableObject.CreateInstance<SceneView>();
             view.Show();
-            view.position = new Rect(520f, 80f, 1080f, 640f);
+            view.position = new Rect(620f, 80f, 1080f, 700f);
             view.drawGizmos = true;
             foreach (var e in Wait(30, window, view)) yield return e;
 
             var p = d.Plan;
             var edge = p.walls[0].corners[0].edge;
-            int win = p.openings.FindIndex(o => o.kind == OpeningKind.Window), door = p.openings.FindIndex(o => o.kind == OpeningKind.Door);
+            // a ground floor window (an upper one is under the roof's overhang)
+            int win = p.openings.FindIndex(o => o.kind == OpeningKind.Window && BuildingPlanOps.Wall(p, o.wall)?.level == p.levels[0].id), door = p.openings.FindIndex(o => o.kind == OpeningKind.Door);
             var shots = new (string name, PartId id, BasicBuilderWindow.Tool tool, float size)[]
             {
                 ("m10-wall", edge, BasicBuilderWindow.Tool.Build, 9f),
@@ -101,7 +116,7 @@ namespace BasicBuilder.Tests
                 window.tool = tool;
                 if (ContextToolbar.Anchor(d, part, out var at))
                 {
-                    var turn = Quaternion.Euler(28f, 35f, 0f);
+                    var turn = Quaternion.Euler(part.kind == PartKind.Opening ? 10f : 28f, 35f, 0f); // an opening from its height: nothing over it
                     if (part.kind == PartKind.Furniture)
                     {
                         // from the room's middle (the house's), looking at the piece: no wall between
@@ -120,6 +135,29 @@ namespace BasicBuilder.Tests
                 foreach (var e in Wait(5, window, view)) yield return e;
                 Shot(name + "-window", window);
             }
+            // M10.5: the window's catalogue (the chair selected: a click replaces it), the Build tiles, a search
+            DirectEdit.SelectId(d, chair);
+            window.tool = BasicBuilderWindow.Tool.Furniture;
+            window.Focus();
+            foreach (var e in Wait(30, window, view)) yield return e;
+            Shot("m10b-catalogue-window", window);
+            window.tool = BasicBuilderWindow.Tool.Build;
+            foreach (var e in Wait(10, window)) yield return e;
+            Shot("m10b-build-window", window);
+            window.search = "chair";
+            foreach (var e in Wait(20, window)) yield return e;
+            Shot("m10b-search-window", window);
+            window.search = "";
+            // interior editing: the ground level alone, no roof, the chair selected, from above
+            ViewCommands.HideRoofs(true);
+            PlanMeshes.Isolate(d, p.levels[0].id);
+            DirectEdit.SelectId(d, chair);
+            var c0 = d.GetComponent<MeshRenderer>().bounds.center;
+            view.LookAt(new Vector3(c0.x, 1f, c0.z), Quaternion.Euler(55f, 30f, 0f), 7f, false, true);
+            view.Focus();
+            foreach (var e in Wait(40, window, view)) yield return e;
+            Shot("m10b-interior-scene", view);
+            ViewCommands.ShowAll();
             // M10.2a: the furniture in three views at once (two Scene views and the Game view), each by its own rules
             DirectEdit.SelectId(d, chair);
             var chairAt = d.transform.TransformPoint(PlanFurnitureDraw.Pose(d.Plan, BuildingPlanOps.Furniture(d.Plan, chair)).GetColumn(3));

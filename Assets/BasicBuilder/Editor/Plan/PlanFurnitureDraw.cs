@@ -88,7 +88,7 @@ namespace BasicBuilder.EditorTools
             // M9.8: see-through glass (URP Lit's transparent surface; the built-in Standard shader's Transparent mode)
             Material Glass()
             {
-                var m = Make("glass", new Color(0.82f, 0.9f, 0.94f, 0.22f), 0f, 0.92f);
+                var m = Make("glass", new Color(0.78f, 0.88f, 0.93f, 0.32f), 0f, 0.92f); // M10.5a: a little more seen
                 if (m.HasProperty("_Surface")) { m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", 0f); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); }
                 if (m.HasProperty("_Mode")) { m.SetFloat("_Mode", 3f); m.EnableKeyword("_ALPHAPREMULTIPLY_ON"); }
                 if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
@@ -298,8 +298,12 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ drawing
 
+        /// <summary>Benches: nothing drawn (a picture without the furniture, to see what it adds).</summary>
+        internal static bool Off;
+
         static void Draw(Camera cam)
         {
+            if (Off) return;
             if (cam == null || cam.cameraType == CameraType.Preview || cam.cameraType == CameraType.Reflection) return;
             if (cam.cameraType == CameraType.SceneView || cam == Camera.main || cam.cameraType == CameraType.Game) { DrawnItems = 0; DrawCalls = 0; }
             foreach (var d in Candidates())
@@ -307,12 +311,13 @@ namespace BasicBuilder.EditorTools
                 if (!Shows(d, cam)) continue;
                 var items = Items(d);
                 if (items.Count == 0) continue;
+                bool iso = PlanMeshes.Isolating(d, out var only); // M10.5a: an isolated level's furniture only
                 var world = d.transform.localToWorldMatrix;
                 // M10.2a: from the constructor (its defaults: a rendering layer mask; an initializer's is 0, which URP draws for no camera)
                 var rp = new RenderParams((Material)null) { camera = cam, layer = d.gameObject.layer, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
                 foreach (var it in items)
                 {
-                    if (it.mesh == null) continue;
+                    if (it.mesh == null || iso && it.f != null && it.f.level != only) continue;
                     var m = world * (Dragging.TryGetValue((d, it.id), out var drag) ? drag : it.local);
                     for (int s = 0; s < it.mesh.subMeshCount; s++)
                     {

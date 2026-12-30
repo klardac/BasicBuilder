@@ -116,6 +116,7 @@ namespace BasicBuilder.EditorTools
             ["moulding"] = L(P(0.12f, 0.9f, 0.12f, 0.1f, 0.88f, 0.1f), P(0.12f, 0.34f, 0.36f, 0.34f), Arc(0.36f, 0.22f, 0.12f, 0.12f, 90f, 0f, 6), P(0.48f, 0.22f, 0.48f, 0.1f)),
             ["add floor"] = Join(Slab(0.4f, 0.44f, 0.34f, 0.17f, 0.13f), Plus(0.8f, 0.8f)),
             ["materials"] = SphereLines,
+            ["furniture"] = L(P(0.3f, 0.92f, 0.3f, 0.08f), P(0.3f, 0.46f, 0.76f, 0.46f, 0.76f, 0.08f), P(0.3f, 0.66f, 0.56f, 0.66f)), // M10.5: a chair from the side
             ["reverse"] = L(P(0.1f, 0.66f, 0.86f, 0.66f), P(0.7f, 0.8f, 0.86f, 0.66f, 0.7f, 0.52f), P(0.9f, 0.34f, 0.14f, 0.34f), P(0.3f, 0.48f, 0.14f, 0.34f, 0.3f, 0.2f)),
             ["hole"] = Join(Slab(0.5f, 0.56f, 0.44f, 0.22f, 0.16f), L(P(0.5f, 0.65f, 0.68f, 0.56f, 0.5f, 0.47f, 0.32f, 0.56f, 0.5f, 0.65f))),
             ["paint"] = L(Box(0.18f, 0.66f, 0.82f, 0.88f), P(0.82f, 0.77f, 0.92f, 0.77f, 0.92f, 0.54f, 0.5f, 0.54f, 0.5f, 0.42f), Box(0.45f, 0.08f, 0.55f, 0.42f)),

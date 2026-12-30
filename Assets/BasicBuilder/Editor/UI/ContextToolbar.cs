@@ -70,7 +70,11 @@ namespace BasicBuilder.EditorTools
             GUI.Box(r, GUIContent.none, EditorStyles.helpBox);
             GUILayout.BeginArea(new Rect(r.x + 4f, r.y + 3f, r.width - 8f, r.height - 6f));
             using (new EditorGUILayout.HorizontalScope())
-                foreach (var it in items) it.draw(d, id);
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (i > 0) GUILayout.Space(Gap - 2f); // M10.5a: buttons apart
+                    items[i].draw(d, id);
+                }
             GUILayout.EndArea();
             // a press on the toolbar's back is the toolbar's (not a pick of what is behind it)
             if (e.type == EventType.MouseDown && r.Contains(e.mousePosition)) e.Use();
@@ -78,11 +82,12 @@ namespace BasicBuilder.EditorTools
         }
 
         static readonly List<Vector3> pointsNow = new List<Vector3>();
+        const float Gap = 6f;
 
         static float Width(List<Item> items)
         {
             float width = 8f;
-            foreach (var it in items) width += it.width + 2f;
+            foreach (var it in items) width += it.width + Gap;
             return width;
         }
 
@@ -155,11 +160,14 @@ namespace BasicBuilder.EditorTools
 
         static Item Toggle(string text, string tip, Func<BuildingData, PartId, bool> get, Action<BuildingData, PartId, bool> set) => new Item
         {
-            width = Wide(text),
+            width = Wide(text + " ✓"),
             draw = (d, id) =>
             {
                 bool was = get(d, id);
-                bool now = GUILayout.Toggle(was, new GUIContent(text, tip), EditorStyles.miniButton);
+                var tint = GUI.backgroundColor;
+                if (was) GUI.backgroundColor = DirectEdit.Accent; // M10.5a: on is seen at once
+                bool now = GUILayout.Toggle(was, new GUIContent(was ? text + " ✓" : text, tip), EditorStyles.miniButton);
+                GUI.backgroundColor = tint;
                 if (now != was) set(d, id, now);
             },
         };
@@ -191,6 +199,7 @@ namespace BasicBuilder.EditorTools
         {
             var menu = new GenericMenu();
             fill?.Invoke(menu, d, id);
+            ViewCommands.Fill(menu, "View/"); // M10.5a
             menu.AddItem(new GUIContent("Delete"), false, () => { if (DirectEdit.DeleteSelected() is string why) SceneView.lastActiveSceneView?.ShowNotification(new GUIContent(why), 2.5); });
             menu.AddSeparator("");
             menu.AddItem(new GUIContent("Open Inspector"), false, () => EditorApplication.ExecuteMenuItem("Window/General/Inspector"));

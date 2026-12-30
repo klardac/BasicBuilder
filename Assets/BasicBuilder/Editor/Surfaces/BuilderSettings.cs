@@ -64,7 +64,7 @@ namespace BasicBuilder.EditorTools
         public int defaultTextureSize = 1024;
 
         [Tooltip("Snap step for handles and drawing (metres). Hold Ctrl to move freely.")]
-        public float gridSize = 0.25f;
+        public float gridSize = 0.1f; // M10.5a: 10 cm for new projects (a saved setting stays as it is)
 
         [Tooltip("Floor-to-floor height of new levels (metres).")]
         public float levelHeight = 3f;
@@ -165,7 +165,7 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Grid step, never zero.</summary>
-        public float SafeGrid => gridSize > 1e-4f ? gridSize : 0.25f;
+        public float SafeGrid => gridSize > 1e-4f ? gridSize : 0.1f;
     }
 
     internal static class BuilderSettingsProvider

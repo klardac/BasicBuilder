@@ -101,7 +101,7 @@ namespace BasicBuilder.EditorTools
                 Vector3 moved = Handles.Slider(p, n, HandleUtility.GetHandleSize(p) * 0.9f, Handles.ArrowHandleCap, 0f);
                 if (EditorGUI.EndChangeCheck())
                 {
-                    if (!Event.current.control)
+                    if (!BasicBuilderWindow.Free(Event.current))
                     {
                         // on the grid along the axis, and onto the walls' lines and corners
                         var f = Frame();
@@ -245,7 +245,7 @@ namespace BasicBuilder.EditorTools
                 Vector3 raw = Handles.Slider2D(at, Vector3.up, Vector3.right, Vector3.forward, HandleUtility.GetHandleSize(at) * 0.08f, Handles.CubeHandleCap, Vector2.zero);
                 if (!EditorGUI.EndChangeCheck()) return false;
                 to = raw;
-                if (!Event.current.control)
+                if (!BasicBuilderWindow.Free(Event.current))
                 {
                     float g = BuilderSettings.instance.SafeGrid;
                     to = new Vector3(Mathf.Round(raw.x / g) * g, at.y, Mathf.Round(raw.z / g) * g);

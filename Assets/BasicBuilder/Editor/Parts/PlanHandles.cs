@@ -31,7 +31,7 @@ namespace BasicBuilder.EditorTools
         {
             if (points.Count == 0) return false;
             var e = Event.current;
-            bool snap = !e.control;
+            bool snap = !BasicBuilderWindow.Free(e);
             float grid = BuilderSettings.instance.SafeGrid;
             bool changed = false;
             int sel = Selected(owner);

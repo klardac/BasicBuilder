@@ -33,12 +33,14 @@ namespace BasicBuilder.EditorTools
             (MirrorArray.Id, "Mirror / Array", "mirror"),
             (LibraryButton.Id, "Library", "library"),
             (DetailsMenu.Id, "Details (lengths, rooms, measure)", "lengths"),
+            (ViewMenu.Id, "View (isolate level, hide roofs, focus)", "fit"),
             (ShowLengths.Id, "Lengths", "lengths"),
             (ShowRooms.Id, "Rooms", "rooms"),
             (MeasureButton.Id, "Measure", "measure"),
             (Styles.Id, "Styles", "styles"),
             (Bake.Id, "Bake", "bake"),
             (Help.Id, "Help", "help"),
+            (OverflowMenu.Id, "More (the buttons with no room)", null),
         };
 
         /// <summary>Buttons the Parts and Details menus hold: hidden until shown in the settings.</summary>

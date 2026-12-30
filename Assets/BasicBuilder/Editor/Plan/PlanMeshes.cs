@@ -627,7 +627,9 @@ namespace BasicBuilder.EditorTools
         internal static void Whole(IEnumerable<BuildingData> buildings, System.Action act)
         {
             bool hid = HideRoofs;
+            var iso = isolated; // M10.5a: every level too
             HideRoofs = false;
+            isolated = null;
             try
             {
                 foreach (var d in buildings) if (d != null && d.Usable) Build(d);
@@ -636,7 +638,70 @@ namespace BasicBuilder.EditorTools
             finally
             {
                 HideRoofs = hid;
-                if (hid) foreach (var d in buildings) if (d != null && d.Usable) Build(d);
+                isolated = iso;
+                if (hid || iso != null) foreach (var d in buildings) if (d != null && d.Usable) Build(d);
+            }
+        }
+
+        // M10.5a: Isolate Level: one building shows (and picks) only one level's parts
+        static BuildingData isolated;
+        static PartId isolatedLevel;
+
+        /// <summary>Whether a building shows only one of its levels now (that level).</summary>
+        internal static bool Isolating(BuildingData d, out PartId level)
+        {
+            level = isolatedLevel;
+            return isolated != null && isolated == d;
+        }
+
+        /// <summary>Only that level of the building shown and picked (null: every level of every building again).</summary>
+        internal static void Isolate(BuildingData d, PartId level)
+        {
+            var was = isolated;
+            isolated = d;
+            isolatedLevel = level;
+            if (was != null && was != d && was.Usable) Build(was);
+            if (d != null && d.Usable) Build(d);
+            UnityEditor.SceneView.RepaintAll();
+        }
+
+        /// <summary>The isolated building, kept aside while something needs every building whole (a bake, an export).</summary>
+        internal static BuildingData IsolatedBuilding { get => isolated; set => isolated = value; }
+
+        // the pieces of other levels left out while the building is isolated (its key says so: its own mesh)
+        static string Isolated(BuildingData d, BuildingPlan p, Live l, string key)
+        {
+            if (!Isolating(d, out var level)) return key;
+            l.order.RemoveAll(x => { var at = LevelOf(p, x); return !at.IsNone && at != level; });
+            return key + "|isolated " + level;
+        }
+
+        /// <summary>The level a piece is on (none: not known, kept).</summary>
+        static PartId LevelOf(BuildingPlan p, Piece x)
+        {
+            int i = x.index;
+            switch (x.kind)
+            {
+                case PartKind.Wall: return i >= 0 && i < p.walls.Count ? p.walls[i].level : PartId.None;
+                case PartKind.Opening:
+                    if (i < 0 || i >= p.openings.Count) return PartId.None;
+                    foreach (var w in p.walls) if (w.id == p.openings[i].wall) return w.level;
+                    return PartId.None;
+                case PartKind.Floor: return i >= 0 && i < p.floors.Count ? p.floors[i].level : PartId.None;
+                case PartKind.Roof: return i >= 0 && i < p.roofs.Count ? p.roofs[i].level : PartId.None;
+                case PartKind.Stairs: return i >= 0 && i < p.stairs.Count ? p.stairs[i].level : PartId.None;
+                case PartKind.Railing: return i >= 0 && i < p.railings.Count ? p.railings[i].level : PartId.None;
+                case PartKind.Column: return p.columns != null && i >= 0 && i < p.columns.Count ? p.columns[i].level : PartId.None;
+                case PartKind.Rug:
+                    foreach (var f in p.floors) { int n = f.rugs?.Count ?? 0; if (i < n) return f.level; i -= n; }
+                    return PartId.None;
+                case PartKind.RoofPart:
+                    foreach (var r in p.roofs) { int n = r.parts?.Count ?? 0; if (i < n) return r.level; i -= n; }
+                    return PartId.None;
+                case PartKind.Moulding:
+                    foreach (var w in p.walls) { int n = w.mouldings?.Count ?? 0; if (i < n) return w.level; i -= n; }
+                    return PartId.None;
+                default: return PartId.None;
             }
         }
 
@@ -707,6 +772,7 @@ namespace BasicBuilder.EditorTools
             bool lightmap = Lightmapped(d);
             string key;
             using (PlanTiming.Time("build: pieces")) key = Pieces(l.resolved = PlanArrays.Resolved(d), l, PlanArrays.Copies(d), lightmap); // M7.2: with the arrays' copies
+            key = Isolated(d, l.resolved, l, key); // M10.5a
             string arrays;
             using (PlanTiming.Time("build: arrays")) arrays = Arrays(d, l, lightmap);
             if (l.own == null && l.key == key && shared.TryGetValue(key, out var same) && mf.sharedMesh == same.mesh)
@@ -982,6 +1048,7 @@ namespace BasicBuilder.EditorTools
             // shortcut: the arrays' copies stay as last made while a part is dragged (made again on letting go), until drags need them live
             foreach (var copy in PlanArrays.Copies(d).Keys)
                 if (l.parts.TryGetValue(copy, out var piece)) l.order.Add(piece);
+            Isolated(d, preview, l, null); // M10.5a
             ShowSplit(d, l); // M9.5
         }
 

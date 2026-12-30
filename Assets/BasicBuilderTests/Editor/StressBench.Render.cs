@@ -412,6 +412,63 @@ namespace BasicBuilder.Tests
                     // 10 m/s along the street, back to its start at its end
                     move = t => view.LookAt(new Vector3(all.min.x + t * 10f % Mathf.Max(1f, all.size.x), 1.7f, streetZ), Quaternion.LookRotation(Vector3.right), 0.5f, false, true),
                 },
+                // M10.5a: the furniture's cameras (Astra): inside a room of the middle house (it selected), the street with
+                // Show Nearby at 40 m and at 80 m (nothing selected), and two Scene views and the Game view at once
+                new Shot
+                {
+                    name = "room",
+                    set = () =>
+                    {
+                        Selection.activeGameObject = centre.gameObject;
+                        // at eye height 2.5 m from a piece of the house's furniture, towards the house's middle, looking at it
+                        var d = centre.GetComponent<BuildingData>();
+                        var f = d != null && d.Plan.furniture.Count > 0 ? d.Plan.furniture[0] : null;
+                        if (f == null) { view.LookAt(cb.center, turn, 20f, false, true); return; }
+                        BuildingPlanOps.FurniturePlace(d.Plan, f, out var at, out _);
+                        float floor = 0f;
+                        foreach (var lv in d.Plan.levels) if (lv.id == f.level) floor = lv.elevation;
+                        var target = d.transform.TransformPoint(new Vector3(at.x, floor + 0.5f, at.y));
+                        var mid = new Vector3(cb.center.x, target.y, cb.center.z) - target;
+                        var away = mid.sqrMagnitude > 0.01f ? mid.normalized : Vector3.forward;
+                        var eye = target + away * 2.5f + Vector3.up * 1.1f;
+                        var look = Quaternion.LookRotation(target - eye);
+                        view.LookAt(target, look, (target - eye).magnitude * Mathf.Tan(30f * Mathf.Deg2Rad), false, true);
+                    },
+                },
+                new Shot
+                {
+                    name = "street40",
+                    set = () => { PlanFurnitureDraw.ShowNearby = true; PlanFurnitureDraw.NearbyRadius = 40f; view.LookAt(new Vector3(cb.center.x - 12f, 1.7f, streetZ), Quaternion.LookRotation(Vector3.right), 0.5f, false, true); },
+                },
+                new Shot
+                {
+                    name = "street80",
+                    set = () => { PlanFurnitureDraw.ShowNearby = true; PlanFurnitureDraw.NearbyRadius = 80f; view.LookAt(new Vector3(cb.center.x - 12f, 1.7f, streetZ), Quaternion.LookRotation(Vector3.right), 0.5f, false, true); },
+                },
+                new Shot
+                {
+                    name = "multi",
+                    set = () =>
+                    {
+                        Selection.activeGameObject = centre.gameObject;
+                        view.LookAt(cb.center, turn, 20f, false, true);
+                        if (extra == null)
+                        {
+                            var second = ScriptableObject.CreateInstance<SceneView>();
+                            second.Show();
+                            second.position = new Rect(60f, 520f, 640f, 360f);
+                            second.LookAt(cb.center, Quaternion.Euler(30f, 120f, 0f), 30f, false, true);
+                            var game = (EditorWindow)ScriptableObject.CreateInstance(typeof(EditorWindow).Assembly.GetType("UnityEditor.GameView"));
+                            game.Show();
+                            game.position = new Rect(720f, 520f, 640f, 360f);
+                            var cam = new GameObject("Bench Game Camera").AddComponent<Camera>();
+                            cam.tag = "MainCamera";
+                            cam.transform.SetPositionAndRotation(new Vector3(cb.center.x, 1.7f, streetZ), Quaternion.LookRotation(Vector3.right));
+                            extra = new EditorWindow[] { second, game };
+                        }
+                    },
+                    move = _ => { if (extra != null) foreach (var w in extra) if (w != null) w.Repaint(); },
+                },
                 new Shot
                 {
                     name = "editing",
@@ -424,6 +481,17 @@ namespace BasicBuilder.Tests
                 },
             };
             return shots;
+        }
+
+        static EditorWindow[] extra; // the multi-camera shot's second Scene view and Game view
+
+        // the share of a picture's pixels that differ from another's (the furniture's, against one without it)
+        static string Changed(Color32[] a, Color32[] b)
+        {
+            if (a == null || b == null || a.Length != b.Length || a.Length == 0) return "N/A";
+            int n = 0;
+            for (int i = 0; i < a.Length; i++) if (Math.Abs(a[i].r - b[i].r) + Math.Abs(a[i].g - b[i].g) + Math.Abs(a[i].b - b[i].b) > 24) n++;
+            return (n * 100.0 / a.Length).ToString("0.00", CultureInfo.InvariantCulture);
         }
 
         static Bounds BoundsOf(GameObject go)
@@ -564,7 +632,7 @@ namespace BasicBuilder.Tests
 
         static readonly string[] Columns =
         {
-            "FPS", "FPS spread %", "frame median ms", "frame P95 ms", "frame P99 ms", "frame max ms", "Scene View draw (CPU) ms", "main thread ms",
+            "FPS", "FPS spread %", "furniture drawn (pieces)", "furniture pixels %", "frame median ms", "frame P95 ms", "frame P99 ms", "frame max ms", "Scene View draw (CPU) ms", "main thread ms",
             "render thread ms", "render thread ms (frame timing)", "GPU ms (frame timing)", "draw calls", "batches", "set pass calls",
             "triangles", "GC alloc KB", "renderers in view", "buildings in view", "GPU Resident Drawer", "switch on ms", "switch off ms",
             "picture vs A", "detail looks", "detail look ms (mean / max)", "buildings looked at (mean)", "detail changes",
@@ -640,11 +708,20 @@ namespace BasicBuilder.Tests
             IEnumerator Measure(Row row, Shot shot, string picture)
             {
                 Selection.activeObject = null;
+                PlanFurnitureDraw.ShowNearby = false; PlanFurnitureDraw.NearbyRadius = 40f; // as a shot does not say otherwise
+                if (shot.name != "multi" && extra != null) { foreach (var w in extra) if (w != null) w.Close(); extra = null; }
                 shot.set();
                 for (int i = 0; i < 3; i++) Paint(view);
                 var settle = CountFor(view, shot.move, warmup, null, null);
                 while (settle.MoveNext()) yield return null;
                 var px = Picture(view, $"Logs/stress_render/{picture}.png");
+                // M10.5a: what the furniture adds to the picture (the same view drawn without it): it is seen, not only counted
+                int drawn = PlanFurnitureDraw.DrawnItems;
+                PlanFurnitureDraw.Off = true;
+                var bare = Picture(view, $"Logs/stress_render/{picture}_no_furniture.png");
+                PlanFurnitureDraw.Off = false;
+                row.v["furniture drawn (pieces)"] = drawn.ToString("N0");
+                row.v["furniture pixels %"] = Changed(px, bare);
                 string key = row.camera + "/" + row.variant;
                 if (row.setup == "A") pictures[key] = px;
                 row.v["picture vs A"] = pictures.TryGetValue(key, out var a) && row.setup != "A" ? Difference(a, px) : row.setup == "A" ? "0.0" : "N/A";
