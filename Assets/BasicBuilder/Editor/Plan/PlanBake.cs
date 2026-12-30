@@ -197,6 +197,11 @@ namespace BasicBuilder.EditorTools
             Directory.CreateDirectory(folder);
             // the meshes the editor made, saved once each: in the first asset that needs them
             var saved = new Dictionary<(Mesh, bool), Mesh>(); // by mesh and whether it is unwrapped (two buildings may differ)
+            // M9.6: what the Bake window's choices make, once for the buildings sharing a mesh and materials (identical
+            // buildings share their baked meshes, as a plain bake's do)
+            var partsFor = new Dictionary<(Mesh, bool, string), List<(string name, Mesh mesh, Material[] mats)>>();
+            var lodsFor = new Dictionary<(Mesh, bool, string, int), (Mesh mesh, Material[] mats)>();
+            var colliderFor = new Dictionary<Mesh, Mesh>();
             var created = new HashSet<string>();
             Mesh Save(Mesh m, string path, bool lightmap)
             {
@@ -242,20 +247,24 @@ namespace BasicBuilder.EditorTools
                         GameObjectUtility.SetStaticEditorFlags(c, GameObjectUtility.GetStaticEditorFlags(go));
                         return c;
                     }
-                    // M9.5: the Bake window's Combine and Exterior Only make the building's meshes again, for it alone
-                    // (shortcut: not shared between identical buildings, as the plain bake's are; share by content if towns need it)
+                    // M9.5: the Bake window's Combine and Exterior Only make the building's meshes again (M9.6: once for identical buildings)
                     MeshRenderer lod0 = null;
                     if (o.combine == CombineMode.None && !o.exteriorOnly) lod0 = Drawn(go, Save(source, path, unwrap), from.sharedMaterials);
                     else
                     {
-                        var parts = PlanMeshes.BakeMeshes(d, o.combine, o.exteriorOnly, false) ?? new List<(string name, Mesh mesh, Material[] mats)>();
-                        foreach (var (name, mesh, mats) in parts)
+                        if (!partsFor.TryGetValue((source, unwrap, Key(from)), out var parts))
                         {
-                            var kept = Save(mesh, path, unwrap);
-                            if (o.combine == CombineMode.None) lod0 = Drawn(go, kept, mats);
-                            else Drawn(Child(name), kept, mats);
-                            Object.DestroyImmediate(mesh);
+                            parts = new List<(string name, Mesh mesh, Material[] mats)>();
+                            foreach (var (name, mesh, mats) in PlanMeshes.BakeMeshes(d, o.combine, o.exteriorOnly, false) ?? parts)
+                            {
+                                parts.Add((name, Save(mesh, path, unwrap), mats));
+                                Object.DestroyImmediate(mesh);
+                            }
+                            partsFor[(source, unwrap, Key(from))] = parts;
                         }
+                        foreach (var (name, mesh, mats) in parts)
+                            if (o.combine == CombineMode.None) lod0 = Drawn(go, mesh, mats);
+                            else Drawn(Child(name), mesh, mats);
                     }
                     // M9.5: Generate LODs (Separate only): the editor's lighter levels (PlanLod), saved with the bake
                     if (o.generateLods && lod0 != null)
@@ -263,11 +272,16 @@ namespace BasicBuilder.EditorTools
                         var lods = new List<LOD> { new LOD(PlanLod.Lod1, new Renderer[] { lod0 }) };
                         for (int level = 1; level <= 2; level++)
                         {
-                            var m = new Mesh { name = source.name + " (LOD" + level + ")" };
-                            var mats = PlanMeshes.LodMesh(d, level, m);
-                            if (mats == null) { Object.DestroyImmediate(m); continue; }
-                            lods.Add(new LOD(level == 1 ? PlanLod.Lod2 : 0f, new Renderer[] { Drawn(Child("LOD" + level), Save(m, path, unwrap), mats) }));
-                            Object.DestroyImmediate(m);
+                            if (!lodsFor.TryGetValue((source, unwrap, Key(from), level), out var lv))
+                            {
+                                var m = new Mesh { name = source.name + " (LOD" + level + ")" };
+                                var mats = PlanMeshes.LodMesh(d, level, m);
+                                lv = mats == null ? (null, null) : (Save(m, path, unwrap), mats);
+                                Object.DestroyImmediate(m);
+                                lodsFor[(source, unwrap, Key(from), level)] = lv;
+                            }
+                            if (lv.mesh == null) continue;
+                            lods.Add(new LOD(level == 1 ? PlanLod.Lod2 : 0f, new Renderer[] { Drawn(Child("LOD" + level), lv.mesh, lv.mats) }));
                         }
                         if (lods.Count > 1)
                         {
@@ -291,7 +305,14 @@ namespace BasicBuilder.EditorTools
                         foreach (var bc in copy.GetComponentsInChildren<BuildingColliders>(true)) Object.DestroyImmediate(bc);
                         foreach (var mc in copy.GetComponentsInChildren<MeshCollider>(true)) mc.sharedMesh = Save(mc.sharedMesh, path, false);
                         foreach (var mf in copy.GetComponentsInChildren<MeshFilter>(true)) mf.sharedMesh = Save(mf.sharedMesh, path, unwrap && name != PlanDoors.Holder);
-                        if (name == PlanColliders.HolderName) Colliders(copy, colliders, d, m => Save(m, path, false));
+                        if (name == PlanColliders.HolderName) Colliders(copy, colliders, d, () =>
+                        {
+                            if (colliderFor.TryGetValue(source, out var cm)) return cm;
+                            var built = PlanMeshes.ColliderMesh(d);
+                            cm = built != null ? Save(built, path, false) : null;
+                            if (built != null) Object.DestroyImmediate(built);
+                            return colliderFor[source] = cm;
+                        });
                     }
 
                     // the objects anchored to it: copied (as their prefabs where they are instances) or, in place, moved
@@ -326,11 +347,15 @@ namespace BasicBuilder.EditorTools
         }
 
         // M9.5: the baked copy of the building's colliders (holder) as the mode says; Preserve leaves them as they are
-        static void Colliders(GameObject holder, BakeColliders mode, BuildingData d, System.Func<Mesh, Mesh> save)
+        static string Key(Renderer r)
         {
-            var first = holder.GetComponentInChildren<Collider>(true);
-            bool trigger = first != null && first.isTrigger;
-            var material = first != null ? first.sharedMaterial : null;
+            var sb = new System.Text.StringBuilder();
+            foreach (var m in r.sharedMaterials) sb.Append(m != null ? m.GetInstanceID() : 0).Append(',');
+            return sb.ToString();
+        }
+
+        static void Colliders(GameObject holder, BakeColliders mode, BuildingData d, System.Func<Mesh> staticMesh)
+        {
             if (mode == BakeColliders.MergeBoxes)
             {
                 foreach (Transform group in holder.transform)
@@ -347,18 +372,53 @@ namespace BasicBuilder.EditorTools
             }
             else if (mode == BakeColliders.StaticMesh)
             {
-                var built = PlanMeshes.ColliderMesh(d);
-                for (int i = holder.transform.childCount - 1; i >= 0; i--) Object.DestroyImmediate(holder.transform.GetChild(i).gameObject);
-                foreach (var c in holder.GetComponents<Collider>()) Object.DestroyImmediate(c);
+                // M9.6: only the plain colliders (solid, on the holder's layer, with the material most of them have) become one
+                // mesh collider of that material; triggers, colliders on other layers or with other materials stay as they are,
+                // and the Static doors' Block Passage boxes are put back (the mesh has no door leaves)
+                var plain = new List<Collider>();
+                var count = new Dictionary<PhysicsMaterial, int>();
+                foreach (var c in holder.GetComponentsInChildren<Collider>(true))
+                {
+                    if (c.isTrigger || c.gameObject.layer != holder.layer) continue;
+                    plain.Add(c);
+                    var key = c.sharedMaterial;
+                    count[key ?? Placeholder] = count.TryGetValue(key ?? Placeholder, out int n) ? n + 1 : 1;
+                }
+                if (plain.Count == 0) return; // nothing a mesh can stand for: as they are
+                PhysicsMaterial most = null; int best = -1;
+                foreach (var kv in count) if (kv.Value > best) { best = kv.Value; most = kv.Key == Placeholder ? null : kv.Key; }
+                var built = staticMesh();
                 if (built == null) return;
+                foreach (var c in plain) if (c.sharedMaterial == most) Object.DestroyImmediate(c);
+                for (int i = holder.transform.childCount - 1; i >= 0; i--)
+                {
+                    var child = holder.transform.GetChild(i).gameObject;
+                    if (child.GetComponentsInChildren<Component>(true).Length == child.GetComponentsInChildren<Transform>(true).Length) Object.DestroyImmediate(child); // emptied
+                }
                 var mc = holder.AddComponent<MeshCollider>();
-                mc.sharedMesh = save(built);
-                mc.isTrigger = false; // a concave mesh cannot be a trigger
-                mc.sharedMaterial = material;
-                Object.DestroyImmediate(built);
-                if (trigger) Debug.LogWarning($"[Basic Builder] {d.name}: its colliders are triggers; a Static Mesh collider cannot be one, so it is solid.");
+                mc.sharedMesh = built;
+                mc.sharedMaterial = most;
+                var blocks = PlanColliders.BlockBoxes(PlanArrays.Resolved(d));
+                if (blocks.Count > 0)
+                {
+                    var bp = new GameObject("Block Passage") { layer = holder.layer };
+                    bp.transform.SetParent(holder.transform, false);
+                    foreach (var (centre, turn, size) in blocks)
+                    {
+                        var box = new GameObject("Door") { layer = holder.layer };
+                        box.transform.SetParent(bp.transform, false);
+                        box.transform.localRotation = turn;
+                        var bc = box.AddComponent<BoxCollider>();
+                        bc.center = Quaternion.Inverse(turn) * centre;
+                        bc.size = size;
+                        bc.sharedMaterial = most;
+                    }
+                }
             }
         }
+
+        static PhysicsMaterial placeholder;
+        static PhysicsMaterial Placeholder => placeholder != null ? placeholder : placeholder = new PhysicsMaterial("none") { hideFlags = HideFlags.HideAndDontSave };
 
         // the anchors' links to the building and the editor-only objects under root taken out; with undo records only for objects that were there before the bake
         static void Strip(GameObject root, bool recorded)

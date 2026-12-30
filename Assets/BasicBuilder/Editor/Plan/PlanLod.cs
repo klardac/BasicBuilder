@@ -10,7 +10,7 @@ namespace BasicBuilder.EditorTools
     /// LOD0 its own mesh (and array cells); LOD1 its outer walls with flat panes and its roofs; LOD2 each level's outline and
     /// its roofs (<see cref="PlanMeshes.LodMesh"/>). LOD2 is made for every building first; LOD1 only for the buildings a
     /// camera sees at that size, and till it is made the building goes from LOD0 straight to LOD2. Both are made within
-    /// <see cref="BudgetMs"/> a frame, once for every building sharing a mesh; LOD1 meshes past <see cref="CapMB"/> are let go,
+    /// <see cref="BudgetMs"/> a frame, once for every building sharing a mesh; LOD1 meshes are let go when LOD1 and LOD2 together pass <see cref="CapMB"/> (M9.6),
     /// the least recently used first. A selected building always shows LOD0. The plan, its colliders and the building's
     /// renderer are not changed; the LOD objects are hidden and never saved. Unity's LODGroup picks the level per camera (no
     /// camera changes another's view); it has no hysteresis: shortcut: none, a per-camera selector if switching flickers.
@@ -41,7 +41,7 @@ namespace BasicBuilder.EditorTools
         static readonly HashSet<BuildingData> queuedTwo = new HashSet<BuildingData>();
         static readonly List<BuildingData> waitingOne = new List<BuildingData>();
         static readonly HashSet<BuildingData> queuedOne = new HashSet<BuildingData>();
-        static long oneBytes;
+        static long oneBytes, twoBytes; // the LOD1 and LOD2 meshes made, in bytes
         static double looked;
 
         static PlanLod()
@@ -66,7 +66,7 @@ namespace BasicBuilder.EditorTools
                     foreach (var d in PlanMeshes.Buildings) if (d != null) Remove(d);
                     foreach (var lv in made.Values) { Object.DestroyImmediate(lv.one); Object.DestroyImmediate(lv.two); }
                     made.Clear(); source.Clear();
-                    oneBytes = 0;
+                    oneBytes = twoBytes = 0;
                 }
             }
         }
@@ -181,6 +181,7 @@ namespace BasicBuilder.EditorTools
                 var mats = PlanMeshes.LodMesh(d, 2, two);
                 if (mats == null) { Object.DestroyImmediate(two); Remove(d); return; }
                 made[mesh] = lv = new Levels { two = two, twoMats = mats, twoBytes = UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(two) };
+                twoBytes += lv.twoBytes;
             }
             lv.users.Add(d);
             source[d] = mesh;
@@ -206,13 +207,13 @@ namespace BasicBuilder.EditorTools
         // over the cap: the least recently used LOD1 meshes let go (their buildings go from LOD0 to LOD2 again)
         static void Trim()
         {
-            if (oneBytes <= CapMB * 1048576L) return;
+            if (oneBytes + twoBytes <= CapMB * 1048576L) return;
             var order = new List<Levels>();
             foreach (var lv in made.Values) if (lv.one != null) order.Add(lv);
             order.Sort((a, b) => a.used.CompareTo(b.used));
             foreach (var lv in order)
             {
-                if (oneBytes <= CapMB * 1048576L) break;
+                if (oneBytes + twoBytes <= CapMB * 1048576L) break;
                 oneBytes -= lv.oneBytes;
                 Object.DestroyImmediate(lv.one);
                 lv.one = null; lv.oneMats = null; lv.oneBytes = 0;

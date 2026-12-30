@@ -222,29 +222,26 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>
-        /// M9.5: the building's geometry as a bake with the Bake window's Combine and Exterior Only gives it: new meshes (the
-        /// caller saves or destroys them), each with its materials and a name; null when not built.
+        /// M9.5 (M9.6: by the plan's own levels and rooms): the building's geometry as a bake with the Bake window's Combine and
+        /// Exterior Only gives it: new meshes (the caller saves or destroys them), each with its materials and a name; null when
+        /// not built.
         /// <list type="bullet">
-        /// <item>Exterior Only: without its inner walls (a closed wall inside another one of its level, or an open wall) and
-        /// their openings and mouldings, and without the stairs, railings, columns and rugs inside its outer walls; its
-        /// floors (seen through the windows), roofs and roof parts kept. A building without closed walls keeps everything.</item>
-        /// <item>Separate (None): one mesh. By Material: one mesh a material. By Level: one mesh a level (a part by the level
-        /// its middle is at: a roof with its top level), a submesh a material. By Room: one mesh for each floor of a level (the
-        /// parts whose middle is over it) and one for the rest of the level.</item>
+        /// <item>Exterior Only: without its inner walls (every edge with a room on both sides; a wall with no room beside it, a
+        /// garden wall or a courtyard's face, stays), their openings and mouldings, and the stairs, railings, columns and rugs
+        /// in a room; floors, roofs and roof parts kept. A plan without rooms keeps everything.</item>
+        /// <item>Separate (None): one mesh. By Material: one mesh a material. By Level: one mesh a level (each part on its own
+        /// level). By Room: one mesh a room, one for the level's parts of more than one room (Shared: the walls between rooms
+        /// and their openings, once) and one for those of none (Unassigned: outer faces of no room, roofs).</item>
         /// </list>
         /// </summary>
         internal static List<(string name, Mesh mesh, Material[] mats)> BakeMeshes(BuildingData d, CombineMode combine, bool exteriorOnly, bool lightmap)
         {
             if (!live.TryGetValue(d, out var l) || l.resolved == null || l.order.Count == 0) return null;
             var p = l.resolved;
-            var levels = new List<PlanLevel>(p.levels);
-            levels.Sort((a, b) => a.elevation.CompareTo(b.elevation));
-            int LevelAt(float y)
-            {
-                int at = 0;
-                for (int i = 0; i < levels.Count; i++) if (y >= levels[i].elevation - 0.01f) at = i;
-                return at;
-            }
+            var levelOrder = new List<PlanLevel>(p.levels);
+            levelOrder.Sort((x, y) => x.elevation.CompareTo(y.elevation));
+            int LevelIndex(PartId id) => levelOrder.FindIndex(q => q.id == id);
+            int LevelAt(float y) { int at = 0; for (int i = 0; i < levelOrder.Count; i++) if (y >= levelOrder[i].elevation - 0.01f) at = i; return at; }
             static bool Inside(List<Vector2> poly, Vector2 q)
             {
                 bool c = false;
@@ -252,74 +249,103 @@ namespace BasicBuilder.EditorTools
                     if ((poly[i].y > q.y) != (poly[j].y > q.y) && q.x < (poly[j].x - poly[i].x) * (q.y - poly[i].y) / (poly[j].y - poly[i].y) + poly[i].x) c = !c;
                 return c;
             }
-            static List<Vector2> Outline(List<PlanCorner> corners) { var o = new List<Vector2>(corners.Count); foreach (var c in corners) o.Add(c.position); return o; }
-            static Vector2 Centroid(List<Vector2> poly) { var c = Vector2.zero; foreach (var q in poly) c += q; return poly.Count > 0 ? c / poly.Count : c; }
 
-            // which walls are outer: closed, and not inside another closed wall of their level
-            var outer = new bool[p.walls.Count];
-            var outlines = new List<List<Vector2>>();
-            for (int i = 0; i < p.walls.Count; i++)
+            // the rooms beside each wall edge, on its left and right; a wall's rooms; each room's outline
+            var sides = new Dictionary<(PartId wall, PartId edge), (bool left, bool right)>();
+            var roomsOf = new Dictionary<PartId, HashSet<int>>();
+            var outlines = new List<(int room, int level, List<Vector2> poly)>();
+            for (int r = 0; r < p.rooms.Count; r++)
             {
-                var w = p.walls[i];
-                if (!w.closed || w.corners.Count < 3) continue;
-                var mine = Outline(w.corners);
-                var mid = Centroid(mine);
-                bool inner = false;
-                for (int k = 0; k < p.walls.Count && !inner; k++)
+                foreach (var sd in p.rooms[r].sides)
                 {
-                    var o = p.walls[k];
-                    if (k == i || o.level != w.level || !o.closed || o.corners.Count < 3) continue;
-                    var theirs = Outline(o.corners);
-                    inner = Inside(theirs, mid) && Mathf.Abs(Area(theirs)) > Mathf.Abs(Area(mine));
+                    sides.TryGetValue((sd.wall, sd.edge), out var lr);
+                    sides[(sd.wall, sd.edge)] = sd.left ? (true, lr.right) : (lr.left, true);
+                    if (!roomsOf.TryGetValue(sd.wall, out var set)) roomsOf[sd.wall] = set = new HashSet<int>();
+                    set.Add(r);
                 }
-                outer[i] = !inner;
-                if (!inner) outlines.Add(mine);
+                var poly = new List<Vector2>();
+                foreach (var q in PlanGeometry.RoomOutline(p, p.rooms[r])) poly.Add(q.position);
+                if (poly.Count >= 3) outlines.Add((r, LevelIndex(p.rooms[r].level), poly));
             }
-            static float Area(List<Vector2> poly) { float a = 0f; for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++) a += poly[j].x * poly[i].y - poly[i].x * poly[j].y; return a * 0.5f; }
-            var mouldingWall = new List<int>(); // a moulding's wall, counted wall after wall as the pieces are
-            for (int i = 0; i < p.walls.Count; i++) if (p.walls[i].mouldings != null) foreach (var _ in p.walls[i].mouldings) mouldingWall.Add(i);
-            bool Kept(Piece x, Vector3 mid)
+            bool InnerWall(int w)
             {
-                if (!exteriorOnly || outlines.Count == 0) return true;
+                var wall = p.walls[w];
+                int edges = wall.closed ? wall.corners.Count : wall.corners.Count - 1;
+                if (edges <= 0) return false;
+                for (int e = 0; e < edges; e++)
+                    if (!sides.TryGetValue((wall.id, wall.corners[e].edge), out var lr) || !lr.left || !lr.right) return false;
+                return true;
+            }
+            var inner = new bool[p.walls.Count];
+            for (int i = 0; i < p.walls.Count; i++) inner[i] = InnerWall(i);
+            int WallIndex(PartId id) => p.walls.FindIndex(q => q.id == id);
+            // the counted parts' owners, as Pieces counts them (mouldings wall after wall, rugs floor after floor, roof parts roof after roof)
+            var mouldingWall = new List<int>();
+            for (int i = 0; i < p.walls.Count; i++) if (p.walls[i].mouldings != null) foreach (var _ in p.walls[i].mouldings) mouldingWall.Add(i);
+            var rugFloor = new List<int>();
+            for (int i = 0; i < p.floors.Count; i++) if (p.floors[i].rugs != null) foreach (var _ in p.floors[i].rugs) rugFloor.Add(i);
+            var partRoof = new List<int>();
+            for (int i = 0; i < p.roofs.Count; i++) if (p.roofs[i].parts != null) foreach (var _ in p.roofs[i].parts) partRoof.Add(i);
+
+            // a piece's wall (walls, openings, mouldings), level and rooms
+            int WallOf(Piece x) => x.kind switch
+            {
+                PartKind.Wall => x.index < p.walls.Count ? x.index : -1,
+                PartKind.Opening => x.index < p.openings.Count ? WallIndex(p.openings[x.index].wall) : -1,
+                PartKind.Moulding => x.index < mouldingWall.Count ? mouldingWall[x.index] : -1,
+                _ => -1,
+            };
+            int LevelOf(Piece x, Vector3 mid)
+            {
+                int w = WallOf(x);
+                PartId id = w >= 0 ? p.walls[w].level
+                    : x.kind == PartKind.Floor && x.index < p.floors.Count ? p.floors[x.index].level
+                    : x.kind == PartKind.Rug && x.index < rugFloor.Count ? p.floors[rugFloor[x.index]].level
+                    : x.kind == PartKind.Roof && x.index < p.roofs.Count ? p.roofs[x.index].level
+                    : x.kind == PartKind.RoofPart && x.index < partRoof.Count ? p.roofs[partRoof[x.index]].level
+                    : x.kind == PartKind.Stairs && x.index < p.stairs.Count ? p.stairs[x.index].level
+                    : x.kind == PartKind.Railing && x.index < p.railings.Count ? p.railings[x.index].level
+                    : x.kind == PartKind.Column && p.columns != null && x.index < p.columns.Count ? p.columns[x.index].level
+                    : PartId.None;
+                int at = id.IsNone ? -1 : LevelIndex(id);
+                return at >= 0 ? at : LevelAt(mid.y); // a part with no level of its own: where it is
+            }
+            int RoomAt(int level, Vector3 mid)
+            {
+                foreach (var o in outlines) if (o.level == level && Inside(o.poly, new Vector2(mid.x, mid.z))) return o.room;
+                return -1;
+            }
+            const int Shared = -2, Unassigned = -1;
+            int RoomOf(Piece x, int level, Vector3 mid)
+            {
+                int w = WallOf(x);
+                if (w >= 0) return roomsOf.TryGetValue(p.walls[w].id, out var set) ? set.Count == 1 ? First(set) : Shared : Unassigned;
+                int f = x.kind == PartKind.Floor ? x.index : x.kind == PartKind.Rug && x.index < rugFloor.Count ? rugFloor[x.index] : -1;
+                if (f >= 0 && f < p.floors.Count)
+                    return p.floors[f].source == OutlineSource.FollowRoom ? p.rooms.FindIndex(q => q.id == p.floors[f].follow) : RoomAt(level, mid);
+                if (x.kind == PartKind.Roof || x.kind == PartKind.RoofPart) return Unassigned;
+                return RoomAt(level, mid);
+            }
+            static int First(HashSet<int> set) { foreach (var v in set) return v; return -1; }
+            bool Kept(Piece x, int level, Vector3 mid)
+            {
+                if (!exteriorOnly || p.rooms.Count == 0) return true;
+                int w = WallOf(x);
+                if (w >= 0) return !inner[w];
                 switch (x.kind)
                 {
-                    case PartKind.Wall: return x.index < outer.Length && outer[x.index];
-                    case PartKind.Opening:
-                        if (x.index >= p.openings.Count) return true;
-                        int w = p.walls.FindIndex(q => q.id == p.openings[x.index].wall);
-                        return w < 0 || outer[w];
-                    case PartKind.Moulding: return x.index >= mouldingWall.Count || outer[mouldingWall[x.index]];
-                    case PartKind.Stairs: case PartKind.Railing: case PartKind.Column: case PartKind.Rug:
-                        var q2 = new Vector2(mid.x, mid.z);
-                        foreach (var o in outlines) if (Inside(o, q2)) return false;
-                        return true;
+                    case PartKind.Stairs: case PartKind.Railing: case PartKind.Column: case PartKind.Rug: return RoomAt(level, mid) < 0;
                     default: return true; // floors, roofs, roof parts
                 }
             }
 
-            var groups = new SortedDictionary<(int level, int floor), List<Piece>>();
-            var floorOutlines = new List<(int level, int floor, List<Vector2> poly)>();
-            if (combine == CombineMode.ByRoom)
-                for (int f = 0; f < p.floors.Count; f++)
-                {
-                    int lv = levels.FindIndex(q => q.id == p.floors[f].level);
-                    var poly = new List<Vector2>();
-                    foreach (var q in PlanGeometry.FloorOutline(p, p.floors[f])) poly.Add(q.position);
-                    if (lv >= 0 && poly.Count >= 3) floorOutlines.Add((lv, f, poly));
-                }
+            var groups = new SortedDictionary<(int level, int room), List<Piece>>();
             foreach (var x in l.order)
             {
                 var mid = Middle(x.mb);
-                if (!Kept(x, mid)) continue;
-                var key = (0, -1);
-                if (combine == CombineMode.ByLevel || combine == CombineMode.ByRoom)
-                {
-                    int lv = LevelAt(mid.y);
-                    key = (lv, -1);
-                    if (combine == CombineMode.ByRoom)
-                        foreach (var fo in floorOutlines)
-                            if (fo.level == lv && Inside(fo.poly, new Vector2(mid.x, mid.z))) { key = (lv, fo.floor); break; }
-                }
+                int level = LevelOf(x, mid);
+                if (!Kept(x, level, mid)) continue;
+                var key = combine == CombineMode.ByLevel ? (level, 0) : combine == CombineMode.ByRoom ? (level, RoomOf(x, level, mid)) : (0, 0);
                 if (!groups.TryGetValue(key, out var g)) groups[key] = g = new List<Piece>();
                 g.Add(new Piece { kind = x.kind, index = x.index, mb = x.mb, mats = x.mats, uv = x.uv }); // its slots laid out for this mesh alone
             }
@@ -328,7 +354,8 @@ namespace BasicBuilder.EditorTools
             {
                 string level = "Level " + (kv.Key.level + 1);
                 string name = combine == CombineMode.ByLevel ? level
-                    : combine == CombineMode.ByRoom ? (kv.Key.floor >= 0 ? $"{level} Room {kv.Key.floor + 1}" : $"{level} Walls")
+                    : combine == CombineMode.ByRoom ? kv.Key.room == Shared ? level + " Shared" : kv.Key.room == Unassigned || kv.Key.room >= p.rooms.Count ? level + " Unassigned"
+                        : $"{level} {p.rooms[kv.Key.room].name} {kv.Key.room + 1}"
                     : d.name;
                 var m = new Mesh { name = "Basic Builder 3 • " + d.name + (combine == CombineMode.None ? "" : " " + name) };
                 var mats = Combine(kv.Value, m, lightmap: lightmap).ToArray();

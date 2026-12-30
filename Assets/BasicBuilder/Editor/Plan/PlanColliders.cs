@@ -26,6 +26,21 @@ namespace BasicBuilder.EditorTools
         /// <summary>Colliders made since the editor started (to check they are not made during a drag).</summary>
         internal static int Made { get; private set; }
 
+        /// <summary>M9.6: the boxes over the shut leaves of the Static doors with Block Passage (centre, turn and size, building space).</summary>
+        internal static List<(Vector3 centre, Quaternion turn, Vector3 size)> BlockBoxes(BuildingPlan p)
+        {
+            var l = new List<(Vector3, Quaternion, Vector3)>();
+            foreach (var o in p.openings)
+            {
+                if (!Blocks(o)) continue;
+                var s = PlanGeometry.OpeningModel(p, o, out var at, out var turn);
+                if (s == null) continue;
+                float y0 = s.y0 + s.threshold;
+                l.Add((at + turn * new Vector3(0f, (y0 + s.y1) * 0.5f, s.z), turn, new Vector3(s.x1 - s.x0, s.y1 - y0, Mathf.Max(0.02f, s.leaf))));
+            }
+            return l;
+        }
+
         static bool Blocks(PlanOpening o) =>
             o.fill == OpeningFill.Generated && o.kind == OpeningKind.Door && PlanGeometry.CanOpen(o.model) && o.model.doorMode == DoorMode.Static && o.model.blockPassage;
 

@@ -155,6 +155,70 @@ namespace BasicBuilder.Tests
         }
 
         [Test]
+        public void StaticMesh_KeepsTriggersAndBlockPassage_AndIdenticalHousesShareTheirMeshes()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var trig = House(Vector3.zero, "Trigger");
+            var holder = trig.transform.Find(PlanColliders.HolderName);
+            int boxes = holder.GetComponentsInChildren<BoxCollider>(true).Length;
+            foreach (var c in holder.GetComponentsInChildren<BoxCollider>(true)) c.isTrigger = true;
+            int meshes = holder.GetComponentsInChildren<MeshCollider>(true).Length; // the roof's (a concave mesh is never a trigger)
+            var baked = PlanBake.Bake(new[] { trig }, BakeMode.Copy, BakeUv2.Disabled, Folder, BakeColliders.StaticMesh)[0];
+            var h = baked.transform.Find(PlanColliders.HolderName);
+            Assert.AreEqual(boxes, h.GetComponentsInChildren<BoxCollider>(true).Length, "triggers: kept as they are");
+            foreach (var c in h.GetComponentsInChildren<BoxCollider>(true)) Assert.IsTrue(c.isTrigger);
+            Assert.LessOrEqual(h.GetComponentsInChildren<MeshCollider>(true).Length, Mathf.Max(1, meshes), "the solid ones: one mesh collider");
+
+            var a = House(new Vector3(40f, 0f, 0f), "A");
+            int door = a.Plan.openings.FindIndex(o => o.kind == OpeningKind.Door);
+            Assume.That(door >= 0, "the house has a door");
+            Assert.IsTrue(PlanEdits.Edit(a, "Block", p =>
+            {
+                var o = p.openings[door];
+                o.fill = OpeningFill.Generated;
+                o.model.doorMode = DoorMode.Static;
+                o.model.blockPassage = true;
+                p.openings[door] = o;
+                return true;
+            }));
+            PlanMeshes.Build(a);
+            int blocks = PlanColliders.BlockBoxes(a.Plan).Count;
+            Assert.Greater(blocks, 0, "a Static door that blocks");
+            var b = PlanHouse.Create(new Vector3(80f, 0f, 0f), HouseOptions.Box(11f, 9f, 2), "B");
+            b.SetPlan(JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(a.Plan)));
+            PlanMeshes.Build(b);
+            Assert.AreSame(a.GetComponent<MeshFilter>().sharedMesh, b.GetComponent<MeshFilter>().sharedMesh, "the same house");
+            var both = PlanBake.Bake(new[] { a, b }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled, colliders = BakeColliders.StaticMesh, exteriorOnly = true, generateLods = true }, Folder);
+            Assert.AreEqual(2, both.Count);
+            var ha = both[0].transform.Find(PlanColliders.HolderName);
+            Assert.AreEqual(1, ha.GetComponentsInChildren<MeshCollider>(true).Length);
+            Assert.AreEqual(blocks, ha.Find("Block Passage").GetComponentsInChildren<BoxCollider>(true).Length, "Block Passage kept");
+            Assert.AreSame(both[0].GetComponent<MeshFilter>().sharedMesh, both[1].GetComponent<MeshFilter>().sharedMesh, "identical houses share their baked mesh");
+            Assert.AreSame(ha.GetComponent<MeshCollider>().sharedMesh, both[1].transform.Find(PlanColliders.HolderName).GetComponent<MeshCollider>().sharedMesh, "and their collider mesh");
+            Assert.AreSame(both[0].transform.Find("LOD1").GetComponent<MeshFilter>().sharedMesh, both[1].transform.Find("LOD1").GetComponent<MeshFilter>().sharedMesh, "and their LODs");
+        }
+
+        [Test]
+        public void ByRoom_GroupsByThePlansRooms_AndExteriorOnlyKeepsAGardenWall()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var d = House(Vector3.zero, "House");
+            Assume.That(d.Plan.rooms.Count > 1, "the house has rooms");
+            var byRoom = BakeWith(d, CombineMode.ByRoom, false, false);
+            var names = byRoom.transform.Cast<Transform>().Where(t => t.GetComponent<MeshFilter>() != null).Select(t => t.name).ToList();
+            Assert.IsTrue(names.Exists(n => n.EndsWith("Shared")), "the walls between rooms: Shared " + string.Join(", ", names));
+            Assert.IsTrue(names.Exists(n => n.EndsWith("Unassigned")), "the roof: Unassigned");
+            foreach (var r in d.Plan.rooms) Assert.IsTrue(names.Exists(n => n.Contains(r.name)), "a group for " + r.name);
+
+            // a free-standing garden wall (no room beside it) stays with Exterior Only
+            var before = Tris(BakeWith(d, CombineMode.None, true, false));
+            Assert.IsTrue(PlanEdits.Edit(d, "Garden wall", p => !BuildingPlanOps.AddWall(p, p.levels[0].id, new List<Vector2> { new Vector2(10f, -8f), new Vector2(16f, -8f) }, false, 0.2f).IsNone));
+            PlanMeshes.Build(d);
+            var after = Tris(BakeWith(d, CombineMode.None, true, false));
+            Assert.Greater(after, before, "the garden wall is kept");
+        }
+
+        [Test]
         public void BakeToNewScene_BakesACopy_AndLeavesTheSceneAndItsUndoAsTheyWere()
         {
             if (!AssetDatabase.IsValidFolder(Folder)) AssetDatabase.CreateFolder("Assets", "__BBBakeM95");
