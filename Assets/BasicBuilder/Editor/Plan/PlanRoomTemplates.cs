@@ -17,7 +17,7 @@ namespace BasicBuilder.EditorTools
         public List<PlanFloor> floors = new List<PlanFloor>();
         public List<PlanRoom> rooms = new List<PlanRoom>();
         public List<PlanArray> arrays = new List<PlanArray>();
-        /// <summary>M9.8: the rooms' furniture, where it stands (one on a wall: on the floor there, turned as it is).</summary>
+        /// <summary>M9.8: the rooms' furniture, where it stands; M9.9: one on a wall in the template stays on it (else on the floor there).</summary>
         public List<PlanFurniture> furniture = new List<PlanFurniture>();
         /// <summary>What the rooms had that the template does not keep (it reached outside them), said when saved.</summary>
         public List<string> leftOut = new List<string>();
@@ -118,8 +118,12 @@ namespace BasicBuilder.EditorTools
                 {
                     if (!roomIds2.Contains(f.room)) continue;
                     var c = Clone(f);
-                    BuildingPlanOps.FurniturePlace(p, f, out c.position, out c.rotation);
-                    if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; }
+                    if (c.anchor == FurnitureAnchor.Wall && wallOf.TryGetValue(f.edge, out var tw)) c.wall = tw; // the template's wall it is on (its edge keeps its id)
+                    else
+                    {
+                        BuildingPlanOps.FurniturePlace(p, f, out c.position, out c.rotation);
+                        if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; }
+                    }
                     if (c.source == FurnitureSource.Prefab && c.prefab != null && !EditorUtility.IsPersistent(c.prefab)) t.leftOut.Add("A model that is not an asset");
                     t.furniture.Add(c);
                 }
@@ -223,7 +227,7 @@ namespace BasicBuilder.EditorTools
                 var shared = new List<PartId>();
                 if (Shared(q, level, t, walls, openings, box, th, M, T, Yaw, shared) is string refused) return refused;
                 made?.AddRange(shared);
-                Furnish(q, level, t, _ => shared.Count > 0 ? shared[0] : PartId.None, T, Yaw, flip);
+                Furnish(q, level, t, _ => shared.Count > 0 ? shared[0] : PartId.None, null, null, T, Yaw, flip); // its walls are the room's new ones: on the floor
                 return null;
             }
 
@@ -246,22 +250,42 @@ namespace BasicBuilder.EditorTools
                 for (int k = 0; k < a.sources.Count; k++) a.sources[k] = M(a.sources[k]);
                 q.arrays.Add(a);
             }
-            Furnish(q, level, t, M, T, Yaw, flip);
+            Furnish(q, level, t, M, M, lengths, T, Yaw, flip);
             return null;
         }
 
         // M9.8: the template's furniture, moved, in its room (on the room's floor, if it has one); mirrored: left and right swapped
-        static void Furnish(BuildingPlan q, PartId level, PlanRoomTemplate t, System.Func<PartId, PartId> room, System.Func<Vector2, Vector2> T, System.Func<float, float> Yaw, bool flip)
+        // M9.9: one on a wall: on the placed wall (`ids`: the template's ids to the placed ones; mirrored, along from the edge's other
+        // end, its face kept as an opening's is); without them (the room's walls made new) on the floor where it stands
+        static void Furnish(BuildingPlan q, PartId level, PlanRoomTemplate t, System.Func<PartId, PartId> room, System.Func<PartId, PartId> ids,
+            Dictionary<PartId, float> lengths, System.Func<Vector2, Vector2> T, System.Func<float, float> Yaw, bool flip)
         {
             if (t.furniture == null || t.furniture.Count == 0) return;
             q.furniture ??= new List<PlanFurniture>();
+            BuildingPlan template = null;
             foreach (var f0 in t.furniture)
             {
                 var f = Clone(f0);
                 f.id = PartId.New(); f.level = level; f.room = room(f0.room);
                 f.floor = q.floors.Find(x => x.source == OutlineSource.FollowRoom && x.follow == f.room)?.id ?? PartId.None;
-                f.position = T(f0.position); f.rotation = Yaw(f0.rotation);
                 if (flip && f.model != null) f.model.mirrored = !f.model.mirrored;
+                if (f0.anchor == FurnitureAnchor.Wall)
+                {
+                    if (ids != null)
+                    {
+                        f.wall = ids(f0.wall); f.edge = ids(f0.edge);
+                        if (flip) f.along = (lengths.TryGetValue(f.edge, out float len) ? len : 0f) - f0.along;
+                        q.furniture.Add(f);
+                        continue;
+                    }
+                    template ??= new BuildingPlan { walls = t.walls };
+                    BuildingPlanOps.FurniturePlace(template, f0, out var at, out float yaw);
+                    f.anchor = FurnitureAnchor.Floor; f.wall = f.edge = PartId.None;
+                    f.position = T(at); f.rotation = Yaw(yaw);
+                    q.furniture.Add(f);
+                    continue;
+                }
+                f.position = T(f0.position); f.rotation = Yaw(f0.rotation);
                 q.furniture.Add(f);
             }
         }

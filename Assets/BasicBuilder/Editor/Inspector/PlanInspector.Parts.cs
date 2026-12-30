@@ -449,7 +449,7 @@ namespace BasicBuilder.EditorTools
             var f = new PlanFields(d, PartKind.Array, i, id);
             var a = f.plan.arrays[i];
             Title("Array");
-            int copies = PlanArrays.Copies(d).Values.Count(c => c.array == id) + PlanArrays.FurnitureCopies(d, id);
+            int copies = PlanArrays.Copies(d).Values.Count(c => c.array == id);
             PlanFields.Info("Copies", copies.ToString());
             if (PlanArrays.CopyOf(d, PlanArrays.Picked, out var picked) && picked.array == id)
             {

@@ -515,6 +515,48 @@ namespace BasicBuilder.EditorTools
             view.Repaint();
         }
 
+        // M9.9: a selected piece of furniture turns freely with a ring round it (15° steps with Ctrl), drawn turned while the ring
+        // is dragged, one Undo step when it is let go
+        static bool turning;
+        static float turnBy;
+        static BuildingData turnData;
+        static PartId turnPart;
+
+        static bool FurnitureTurn(SceneView view)
+        {
+            if (turning && GUIUtility.hotControl == 0)
+            {
+                turning = false;
+                PlanFurnitureDraw.Dragging.Remove((turnData, turnPart));
+                float by = turnBy;
+                var td = turnData;
+                var tp = turnPart;
+                if (td != null && Mathf.Abs(by) > 1e-3f)
+                    PlanEdits.Edit(td, "Turn Furniture", q => { var f = BuildingPlanOps.Furniture(q, tp); if (f == null) return false; f.rotation = Mathf.Repeat(f.rotation + by + 180f, 360f) - 180f; return true; });
+            }
+            if (!SelectedPart(out var d, out var pid) || d == null || !d.Usable || !(BuildingPlanOps.Furniture(d.Plan, pid) is PlanFurniture fu)) return false;
+            var p = d.Plan;
+            BuildingPlanOps.FurniturePlace(p, fu, out _, out float yaw);
+            var pose = PlanFurnitureDraw.Pose(p, fu);
+            Vector3 at = d.transform.TransformPoint(pose.GetColumn(3));
+            float size = (fu.source == FurnitureSource.Generated && fu.model != null ? Mathf.Max(fu.model.size.x, fu.model.size.z) * 0.5f : 0.4f) + 0.2f;
+            float now = yaw + (turning ? turnBy : 0f);
+            var start = d.transform.rotation * Quaternion.Euler(0f, now, 0f);
+            using (new Handles.DrawingScope(Accent))
+            {
+                EditorGUI.BeginChangeCheck();
+                var q = Handles.Disc(start, at + d.transform.up * 0.02f, d.transform.up, size, false, 15f);
+                if (EditorGUI.EndChangeCheck())
+                {
+                    if (!turning) { turning = true; turnData = d; turnPart = pid; turnBy = 0f; }
+                    turnBy += Mathf.DeltaAngle(now, (Quaternion.Inverse(d.transform.rotation) * q).eulerAngles.y);
+                    PlanFurnitureDraw.Dragging[(d, pid)] = pose * Matrix4x4.Rotate(Quaternion.Euler(0f, turnBy, 0f));
+                    view.Repaint();
+                }
+            }
+            return turning;
+        }
+
         static void OnGUI(SceneView view)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || view.camera == null) return;
@@ -561,6 +603,7 @@ namespace BasicBuilder.EditorTools
                 return;
             }
 
+            if (FurnitureTurn(view)) return; // M9.9
             bool down = e.type == EventType.MouseDown && e.button == 0;
             if (GUIUtility.hotControl != 0 || e.alt || Tools.current == Tool.View || Tools.current == Tool.Custom)
             {
@@ -629,6 +672,7 @@ namespace BasicBuilder.EditorTools
                     bool copy = PlanArrays.CopyOf(d, pid, out var copyOf);
                     if (copy)
                     {
+                        menu.AddItem(new GUIContent("Select Source"), false, () => SelectId(d, copyOf.source)); // M9.9
                         menu.AddItem(new GUIContent("Make Unique"), false, () => { if (PlanArrays.MakeUnique(d, pid)) ClearSelection(); });
                         menu.AddItem(new GUIContent("Remove Copy"), false, () => { if (PlanArrays.Remove(d, pid)) ClearSelection(); });
                         menu.AddItem(new GUIContent("Delete Array"), false, () => { if (RemovePart(d, copyOf.array)) ClearSelection(); });

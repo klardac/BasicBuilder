@@ -89,6 +89,50 @@ namespace BasicBuilder.Tests
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
 
+        [UnityTest]
+        public IEnumerator Player_ABakedHousesFurnitureColliders_NearAPlayerOnly_FromAPool()
+        {
+            const string folder = "Assets/__BBFurnitureLife";
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(11f, 9f, 2), "House");
+            PlanMeshes.Build(d);
+            var room = d.Plan.rooms[0].id;
+            PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Chair);
+            PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Table);
+            var baked = PlanBake.Bake(new[] { d }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled }, folder)[0];
+            baked.transform.position = new Vector3(200f, 0f, 0f);
+            Object.DestroyImmediate(d.gameObject); // the baked house alone, as in a player
+            var cam = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
+            cam.transform.position = new Vector3(-3000f, 50f, 0f);
+            yield return new EnterPlayMode();
+
+            var pool = Object.FindFirstObjectByType<BuildingFurnitureColliders>();
+            Assert.IsNotNull(pool);
+            int Active() => pool.GetComponentsInChildren<BoxCollider>(false).Length;
+            yield return null; yield return null;
+            Assert.AreEqual(0, Active(), "nobody near: none made");
+            var player = new GameObject("Player") { tag = "Player" };
+            player.transform.position = new Vector3(200f, 1f, 0f);
+            BuildingFurnitureColliders.Tick(); // as a game does after moving its player far: there at once
+            Assert.AreEqual(2, Active(), "a player in the house: its pieces' colliders");
+            int made = BuildingFurnitureColliders.Made;
+            player.transform.position = new Vector3(200f + 6f + 66f, 1f, 0f); // past 60 m, within 75 m of the house
+            yield return null; yield return null;
+            Assert.AreEqual(2, Active(), "kept till 75 m");
+            player.transform.position = new Vector3(5000f, 1f, 0f); // moved far at once
+            yield return null; yield return null;
+            Assert.AreEqual(0, Active(), "far: back in the pool");
+            int reused = BuildingFurnitureColliders.Reused;
+            player.transform.position = new Vector3(200f, 1f, 0f);
+            yield return null; yield return null;
+            Assert.AreEqual(2, Active());
+            Assert.AreEqual(made, BuildingFurnitureColliders.Made, "from the pool, none made");
+            Assert.AreEqual(reused + 2, BuildingFurnitureColliders.Reused);
+            yield return new ExitPlayMode();
+            AssetDatabase.DeleteAsset(folder);
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        }
+
         [Test]
         public void TheMeshCache_StaysNearItsCap_NeverLettingGoOfAShownModel()
         {

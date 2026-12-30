@@ -114,9 +114,12 @@ namespace BasicBuilder.EditorTools
                 if (f == null) return false;
                 var c = Copy(f);
                 c.id = PartId.New();
-                c.position = Beside(p, f, out float yaw);
-                c.rotation = yaw;
-                if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; } // its height kept (a wall cabinet stays up)
+                if (!AlongItsWall(p, c))
+                {
+                    c.position = Beside(p, f, out float yaw);
+                    c.rotation = yaw;
+                    if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; } // its height kept (a wall cabinet stays up)
+                }
                 if (mirrored && c.model != null) c.model.mirrored = !c.model.mirrored;
                 p.furniture.Add(c);
                 made = c.id;
@@ -124,6 +127,19 @@ namespace BasicBuilder.EditorTools
             });
             if (!made.IsNone) DirectEdit.SelectId(d, made);
             return made;
+        }
+
+        // M9.9: a copy of a piece on a wall stays on it: its width and 0.1 m further along the edge, or back, where it fits
+        static bool AlongItsWall(BuildingPlan p, PlanFurniture c)
+        {
+            if (c.anchor != FurnitureAnchor.Wall || !(BuildingPlanOps.Wall(p, c.wall) is PlanWall w)) return false;
+            int e = BuildingPlanOps.EdgeStart(w, c.edge);
+            if (e < 0) return false;
+            float len = BuildingPlanOps.EdgeLength(w, e);
+            float width = c.source == FurnitureSource.Generated && c.model != null ? c.model.size.x : 0.5f * c.scale, step = width + 0.1f;
+            foreach (float along in new[] { c.along + step, c.along - step })
+                if (along >= width * 0.5f - 1e-4f && along <= len - width * 0.5f + 1e-4f) { c.along = along; BuildingPlanOps.FurniturePlace(p, c, out c.position, out _); return true; }
+            return false;
         }
 
         /// <summary>A piece's left and right swapped where it stands; one Undo step.</summary>

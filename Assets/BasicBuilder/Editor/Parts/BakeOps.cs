@@ -34,7 +34,18 @@ namespace BasicBuilder.EditorTools
         public BakeColliders colliders = BakeColliders.Preserve;
         /// <summary>M9.7: a 3.0 building's furniture baked with it (generated: meshes; prefabs: instances).</summary>
         public bool includeFurniture = true;
+        /// <summary>M9.9: how its generated furniture is baked (Exclude Furniture: as <see cref="includeFurniture"/> off).</summary>
+        public FurnitureBake furnitureMode = FurnitureBake.SharedModels;
+        /// <summary>M9.9: the generated furniture's colliders all made and kept, rather than made near the players from a pool.</summary>
+        public bool permanentFurnitureColliders;
     }
+
+    /// <summary>
+    /// M9.9: Shared Models (the default): a renderer a piece, every piece of a model on one mesh asset (3000 varied houses:
+    /// 252 models). Combined: a building's pieces one mesh a material (small scenes: fewer renderers, a mesh a building).
+    /// Exclude Furniture: none.
+    /// </summary>
+    internal enum FurnitureBake { SharedModels, Combined, ExcludeFurniture }
 
     /// <summary>M9.5: the colliders of a baked 3.0 building. Interactive doors keep their own in every mode.</summary>
     internal enum BakeColliders
@@ -495,6 +506,8 @@ namespace BasicBuilder.EditorTools
             uv2 = (BakeUv2)EditorPrefs.GetInt(P + "Uv2", (int)BakeUv2.Auto),
             colliders = (BakeColliders)EditorPrefs.GetInt(P + "Colliders", (int)BakeColliders.Preserve),
             includeFurniture = EditorPrefs.GetBool(P + "Furniture", true),
+            furnitureMode = (FurnitureBake)EditorPrefs.GetInt(P + "FurnitureMode", (int)FurnitureBake.SharedModels),
+            permanentFurnitureColliders = EditorPrefs.GetBool(P + "FurnitureColliders", false),
         };
 
         static void Store(BakeOptions o)
@@ -511,6 +524,8 @@ namespace BasicBuilder.EditorTools
             EditorPrefs.SetInt(P + "Uv2", (int)o.uv2);
             EditorPrefs.SetInt(P + "Colliders", (int)o.colliders);
             EditorPrefs.SetBool(P + "Furniture", o.includeFurniture);
+            EditorPrefs.SetInt(P + "FurnitureMode", (int)o.furnitureMode);
+            EditorPrefs.SetBool(P + "FurnitureColliders", o.permanentFurnitureColliders);
         }
 
         void OnSelectionChange() => Repaint();
@@ -594,6 +609,11 @@ namespace BasicBuilder.EditorTools
                 o.uv2 = (BakeUv2)EditorGUILayout.EnumPopup(new GUIContent("Lightmap UVs (3.0)", "Lightmap UVs made for baked 3.0 buildings. Auto: with Lightmap UVs on in the Project Settings, only for buildings that Contribute GI. Always: every drawn mesh. Disabled: none made. A mesh's own lightmap UVs are always kept."), o.uv2);
                 o.colliders = (BakeColliders)EditorGUILayout.EnumPopup(new GUIContent("Colliders (3.0)", "The colliders of baked 3.0 buildings. Preserve: as they are. Merge Boxes: boxes that together are one box made that box (the same shape, fewer colliders). Static Mesh: one mesh collider of the walls, floors, roofs, stairs and railings (not the window and door models or mouldings) for the plain colliders; triggers, other layers and other physics materials stay as they are, and so do the Block Passage boxes. None: no colliders. Interactive doors keep their own in every mode."), o.colliders);
                 o.includeFurniture = Option("Include Furniture (3.0)", "A 3.0 building's furniture baked with it: generated furniture as meshes (with its colliders), prefab furniture as prefab instances. Exterior Only leaves out the furniture in rooms.", o.includeFurniture);
+                if (o.includeFurniture)
+                {
+                    o.furnitureMode = (FurnitureBake)EditorGUILayout.EnumPopup(new GUIContent("Furniture (3.0)", "Shared Models: a renderer a piece, every piece of a model on one mesh asset (the default; big towns). Combined: a building's pieces one mesh a material (small scenes). Exclude Furniture: none baked."), o.furnitureMode);
+                    o.permanentFurnitureColliders = EditorGUILayout.Toggle(new GUIContent("Permanent Furniture Colliders", "Off: the generated furniture's colliders are made in a player from a pool when a player (tagged Player), the main camera or BuildingFurnitureColliders.Actors comes within 60 m, and put back past 75 m. On: all made and kept. Prefab furniture keeps its own colliders either way."), o.permanentFurnitureColliders);
+                }
                 if (o.saveAssets) o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "The project folder the meshes are saved to."), o.assetFolder);
             }
             Store(o);

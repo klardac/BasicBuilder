@@ -129,7 +129,13 @@ namespace BasicBuilder.Tests
             Assert.Greater(mr.GetComponent<MeshFilter>().sharedMesh.triangles.Length, 300);
             foreach (var r in baked.GetComponentsInChildren<MeshRenderer>(true))
                 foreach (var m in r.sharedMaterials) Assert.IsTrue(m == null || EditorUtility.IsPersistent(m), r.name + ": " + (m != null ? m.name : "") + " is saved (the LOD glass, the furniture's defaults)");
-            Assert.AreEqual(2, furniture.GetComponentsInChildren<BoxCollider>(true).Length, "a box each");
+            // M9.9: Shared Models (the default): a renderer a piece; their colliders made in a player near the players
+            Assert.AreEqual(2, furniture.GetComponentsInChildren<MeshRenderer>(true).Length, "a renderer a piece");
+            Assert.AreEqual(0, furniture.GetComponentsInChildren<BoxCollider>(true).Length, "no collider kept");
+            var pool = furniture.GetComponent<BuildingFurnitureColliders>();
+            Assert.IsNotNull(pool);
+            Assert.AreEqual(2, pool.colliders.Count, "a box each, made when wanted");
+            Assert.IsFalse(pool.permanent);
             // M9.8: gone at the house's LOD1 size, as in the editor
             var g = furniture.GetComponent<LODGroup>();
             Assert.IsNotNull(g, "a LOD group of its own");
@@ -142,6 +148,42 @@ namespace BasicBuilder.Tests
             Assert.IsNull(outside.transform.Find("Furniture"), "the room's furniture is inside");
             var none = PlanBake.Bake(new[] { d }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled, includeFurniture = false }, Folder)[0];
             Assert.IsNull(none.transform.Find("Furniture"));
+            var excluded = PlanBake.Bake(new[] { d }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled, furnitureMode = FurnitureBake.ExcludeFurniture }, Folder)[0];
+            Assert.IsNull(excluded.transform.Find("Furniture"), "Exclude Furniture");
+        }
+
+        [Test]
+        public void Bake_SharedModels_OneMeshAModel_Combined_OneAMaterial_PermanentColliders()
+        {
+            var d = Furnished(Vector3.zero, out _);
+            var room = d.Plan.rooms[0].id;
+            Undo.IncrementCurrentGroup();
+            var second = PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Chair);
+            Undo.IncrementCurrentGroup();
+            var chair = d.Plan.furniture.Find(f => f.model.type == FurnitureType.Chair && f.id != second);
+            Assert.IsTrue(PlanEdits.Edit(d, "Same", q => { BuildingPlanOps.Furniture(q, second).model = JsonUtility.FromJson<PlanFurnitureModel>(JsonUtility.ToJson(chair.model)); return true; }));
+            var other = PlanHouse.Create(new Vector3(40f, 0f, 0f), HouseOptions.Box(11f, 9f, 2), "Other");
+            PlanMeshes.Build(other);
+            PlanFurnitureRules.AddToRoom(other, other.Plan.rooms[0].id, FurnitureType.Chair);
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanEdits.Edit(other, "Same", q => { q.furniture[0].model = JsonUtility.FromJson<PlanFurnitureModel>(JsonUtility.ToJson(chair.model)); return true; }));
+
+            var baked = PlanBake.Bake(new[] { d, other }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled }, Folder);
+            var chairs = baked.SelectMany(b => b.transform.Find("Furniture").GetComponentsInChildren<MeshFilter>()).Where(f => f.name == "Chair").ToList();
+            Assert.AreEqual(3, chairs.Count);
+            Assert.AreEqual(1, chairs.Select(f => f.sharedMesh).Distinct().Count(), "three chairs of one model, two buildings: one mesh");
+            Assert.IsTrue(EditorUtility.IsPersistent(chairs[0].sharedMesh));
+            Assert.IsTrue(chairs[0].GetComponent<MeshRenderer>().sharedMaterials.All(m => m == null || m.enableInstancing), "drawn instanced");
+
+            var combined = PlanBake.Bake(new[] { d }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled, furnitureMode = FurnitureBake.Combined }, Folder)[0];
+            var cf = combined.transform.Find("Furniture");
+            Assert.AreEqual(1, cf.GetComponentsInChildren<MeshRenderer>().Length, "Combined: one mesh, a submesh a material");
+            Assert.Greater(cf.GetComponentInChildren<MeshFilter>().sharedMesh.subMeshCount, 1);
+
+            var kept = PlanBake.Bake(new[] { d }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled, permanentFurnitureColliders = true }, Folder)[0];
+            var kf = kept.transform.Find("Furniture");
+            Assert.AreEqual(3, kf.GetComponentsInChildren<BoxCollider>(true).Length, "all made and kept");
+            Assert.IsNull(kf.GetComponent<BuildingFurnitureColliders>());
         }
 
         [Test]

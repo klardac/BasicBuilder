@@ -131,12 +131,12 @@ namespace BasicBuilder.EditorTools
                 string key = made != null ? Key(a, walls, openings, stairs, railings, columns) + FurnitureKey(a, furniture, walls) : null;
                 if (key != null && was != null && was.TryGetValue(a.id, out var m0) && m0.key == key)
                 {
-                    int w = p.walls.Count, o = p.openings.Count, st = p.stairs.Count, rl = p.railings.Count, co = p.columns.Count;
+                    int w = p.walls.Count, o = p.openings.Count, st = p.stairs.Count, rl = p.railings.Count, co = p.columns.Count, fu = p.furniture.Count;
                     p.walls.AddRange(m0.walls); p.openings.AddRange(m0.openings); p.stairs.AddRange(m0.stairs); p.railings.AddRange(m0.railings); p.columns.AddRange(m0.columns);
                     p.furniture.AddRange(m0.furniture);
                     foreach (var n in m0.notes)
                     {
-                        int at = n.kind switch { PartKind.Wall => w, PartKind.Opening => o, PartKind.Stairs => st, PartKind.Railing => rl, _ => co } + n.at;
+                        int at = n.kind switch { PartKind.Wall => w, PartKind.Opening => o, PartKind.Stairs => st, PartKind.Railing => rl, PartKind.Furniture => fu, _ => co } + n.at;
                         copies[n.id] = new ArrayCopy(a.id, n.source, n.x, n.y, at);
                     }
                     made[a.id] = m0;
@@ -185,6 +185,9 @@ namespace BasicBuilder.EditorTools
                             c.position = move(at); c.rotation = Yaw(yaw); c.height += up;
                             if (mirror && c.model != null) c.model.mirrored = !c.model.mirrored;
                             p.furniture.Add(c);
+                            // M9.9: a copy like any other (picked: its array selected; Make Unique, Remove Copy)
+                            copies[c.id] = new ArrayCopy(a.id, s, x, y, p.furniture.Count - 1);
+                            m1?.notes.Add((c.id, s, x, y, PartKind.Furniture, p.furniture.Count - 1 - f1));
                         }
                         else if (columns.TryGetValue(s, out var col))
                         {
@@ -528,11 +531,13 @@ namespace BasicBuilder.EditorTools
             var stairs = r.stairs.FindAll(x => at.Contains(x.id)).ConvertAll(Clone);
             var railings = r.railings.FindAll(x => at.Contains(x.id)).ConvertAll(Clone);
             var columns = r.columns.FindAll(x => at.Contains(x.id)).ConvertAll(Clone);
+            var furniture = (r.furniture ?? new List<PlanFurniture>()).FindAll(x => at.Contains(x.id)).ConvertAll(Clone); // M9.9
             bool ok = PlanEdits.Edit(d, "Make Unique", p =>
             {
                 var a = BuildingPlanOps.Array(p, c.array);
                 if (a == null) return false;
                 p.walls.AddRange(walls); p.openings.AddRange(openings); p.stairs.AddRange(stairs); p.railings.AddRange(railings); p.columns.AddRange(columns);
+                (p.furniture ??= new List<PlanFurniture>()).AddRange(furniture);
                 a.excluded.Add(new ArrayInstance(c.x, c.y, true));
                 return true;
             });
@@ -565,17 +570,6 @@ namespace BasicBuilder.EditorTools
             });
             PlanMeshes.Build(d);
             return ok;
-        }
-
-        /// <summary>M9.8: how many furniture copies an array makes (they are drawn, not parts: not in <see cref="Copies(BuildingData)"/>).</summary>
-        internal static int FurnitureCopies(BuildingData d, PartId array)
-        {
-            var a = BuildingPlanOps.Array(d.Plan, array);
-            int n = 0;
-            if (a != null) foreach (var s in a.sources) if (BuildingPlanOps.Furniture(d.Plan, s) != null) n++;
-            int slots = 0;
-            if (n > 0) foreach (var _ in Slots(a)) slots++;
-            return n * slots;
         }
 
         /// <summary>The parts an array can copy (M7.2a).</summary>

@@ -45,8 +45,20 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(2, copies.Count);
             var source = items.Find(i => i.id == desk);
             var step = BuildingPlanOps.Array(d.Plan, a).step;
-            Assert.AreEqual(2, PlanArrays.FurnitureCopies(d, a), "the array's inspector counts them");
+            Assert.AreEqual(2, PlanArrays.Copies(d).Values.Count(c => c.array == a), "copies like any other (M9.9): the array's inspector counts them");
             for (int k = 0; k < 2; k++) Assert.Less(Vector3.Distance(At(source) + step * (k + 1), At(copies[k])), 1e-3f, "a step apart");
+
+            // M9.9: a copy is picked like any other's: made a piece of its own, or left out
+            Assert.IsTrue(PlanArrays.CopyOf(d, copies[0].id, out var copyOf) && copyOf.array == a);
+            int own = d.Plan.furniture.Count;
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanArrays.MakeUnique(d, copies[0].id));
+            Assert.AreEqual(own + 1, d.Plan.furniture.Count, "Make Unique: a piece of the plan");
+            Assert.IsNotNull(BuildingPlanOps.Furniture(d.Plan, copies[0].id));
+            Assert.AreEqual(own + 2, PlanFurnitureDraw.Items(d).Count, "still three desks");
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanArrays.Remove(d, copies[1].id));
+            Assert.AreEqual(own + 1, PlanFurnitureDraw.Items(d).Count, "Remove Copy: two desks");
 
             Undo.IncrementCurrentGroup();
             var chair = PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Chair);
@@ -78,7 +90,7 @@ namespace BasicBuilder.Tests
             Undo.PerformUndo();
             Assert.IsFalse(BuildingPlanOps.Furniture(d.Plan, desk).model.mirrored, "one Undo step");
 
-            // one on a wall: its copy on the floor beside it, as high (a wall cabinet stays up)
+            // one on a wall: its copy on the same wall beside it, as high (M9.9)
             Undo.IncrementCurrentGroup();
             var p = d.Plan;
             BuildingPlanOps.FurniturePlace(p, f, out var deskAt, out _);
@@ -88,7 +100,11 @@ namespace BasicBuilder.Tests
                 new PlanFurnitureModel { type = FurnitureType.WallCabinet, size = FurnitureMesher.DefaultSize(FurnitureType.WallCabinet) }, 0f, 1.45f)).IsNone));
             Undo.IncrementCurrentGroup();
             var high = BuildingPlanOps.Furniture(d.Plan, PlanFurnitureRules.Duplicate(d, cabinet));
-            Assert.AreEqual(FurnitureAnchor.Floor, high.anchor);
+            var src = BuildingPlanOps.Furniture(d.Plan, cabinet);
+            Assert.AreEqual(FurnitureAnchor.Wall, high.anchor, "kept on its wall");
+            Assert.AreEqual(src.wall, high.wall);
+            Assert.AreEqual(src.edge, high.edge);
+            Assert.AreEqual(src.model.size.x + 0.1f, Mathf.Abs(high.along - src.along), 1e-4f);
             Assert.AreEqual(1.45f, high.height, 1e-5f);
 
             // a desk's pedestal is on one side: mirrored, on the other; faces still out (none inward)
@@ -139,6 +155,21 @@ namespace BasicBuilder.Tests
         {
             var d = House(out var room, out _);
             PlanFurnitureRules.AddToRoom(d, room, FurnitureType.DoubleBed);
+            // one on a wall of the room (M9.9: on the placed room's wall)
+            var rm = d.Plan.rooms[0];
+            var side = rm.sides[0];
+            var cabinet = PartId.None;
+            Undo.IncrementCurrentGroup();
+            Assert.IsTrue(PlanEdits.Edit(d, "Cabinet", q =>
+            {
+                var w = BuildingPlanOps.Wall(q, side.wall);
+                int e = BuildingPlanOps.EdgeStart(w, side.edge);
+                var inside = BuildingPlanOps.Room(q, room);
+                cabinet = BuildingPlanOps.AddFurnitureOnWall(q, side.wall, side.edge, false, BuildingPlanOps.EdgeLength(w, e) * 0.5f,
+                    new PlanFurnitureModel { type = FurnitureType.WallCabinet, size = FurnitureMesher.DefaultSize(FurnitureType.WallCabinet) }, 0f, 1.45f);
+                BuildingPlanOps.Furniture(q, cabinet).room = room;
+                return !cabinet.IsNone;
+            }));
             var t = PlanRoomTemplates.Make(d.Plan, new[] { room });
             try
             {
@@ -150,9 +181,14 @@ namespace BasicBuilder.Tests
                 Assert.IsNull(PlanRoomTemplates.Into(q, d.Plan.rooms[0].level, t, at, 1, true, false, made));
                 var placed = q.furniture.Where(f => made.Contains(f.room)).ToList();
                 Assert.AreEqual(n, placed.Count, "placed in the new room");
+                var template = new BuildingPlan { walls = t.walls };
+                Assert.AreEqual(1, t.furniture.Count(f => f.anchor == FurnitureAnchor.Wall), "the cabinet on its wall in the template");
                 for (int i = 0; i < n; i++)
                 {
-                    Assert.Less(Vector2.Distance(PlanRoomTemplates.Move(t.furniture[i].position, at, 1, true, false), placed[i].position), 1e-3f);
+                    BuildingPlanOps.FurniturePlace(template, t.furniture[i], out var was, out _);
+                    BuildingPlanOps.FurniturePlace(q, placed[i], out var now, out _);
+                    Assert.Less(Vector2.Distance(PlanRoomTemplates.Move(was, at, 1, true, false), now), 1e-3f, t.furniture[i].model.type + " where it was, moved");
+                    if (t.furniture[i].anchor == FurnitureAnchor.Wall) Assert.IsTrue(q.walls.Exists(w => w.id == placed[i].wall) && placed[i].wall != t.furniture[i].wall, "on the placed wall");
                     Assert.AreNotEqual(t.furniture[i].model.mirrored, placed[i].model.mirrored, "mirrored: its sides swapped");
                     Assert.AreNotEqual(t.furniture[i].id, placed[i].id, "an id of its own");
                 }

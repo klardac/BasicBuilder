@@ -216,7 +216,7 @@ namespace BasicBuilder.EditorTools
                     if (m == null || EditorUtility.IsPersistent(m) || (m.hideFlags & HideFlags.DontSave) == 0) { r[i] = m; continue; }
                     if (!keptMaterials.TryGetValue(m, out var k))
                     {
-                        k = new Material(m) { name = m.name.Replace("Basic Builder 3 • ", ""), hideFlags = HideFlags.None };
+                        k = new Material(m) { name = m.name.Replace("Basic Builder 3 • ", ""), hideFlags = HideFlags.None, enableInstancing = true }; // M9.9: shared models drawn instanced
                         AssetDatabase.CreateAsset(k, AssetDatabase.GenerateUniqueAssetPath($"{folder}/{Safe(k.name)}.mat"));
                         keptMaterials[m] = k;
                     }
@@ -337,7 +337,7 @@ namespace BasicBuilder.EditorTools
                     }
 
                     // M9.7: its furniture: generated as meshes by material (once for the same furniture), prefabs as instances
-                    if (o.includeFurniture && d.Plan.furniture != null && d.Plan.furniture.Count > 0)
+                    if (o.includeFurniture && o.furnitureMode != FurnitureBake.ExcludeFurniture && d.Plan.furniture != null && d.Plan.furniture.Count > 0)
                         BakeFurniture(d, o, go, path, Child, Drawn, Save, furnitureFor);
 
                     // the objects anchored to it: copied (as their prefabs where they are instances) or, in place, moved
@@ -382,6 +382,76 @@ namespace BasicBuilder.EditorTools
             var items = PlanFurnitureDraw.Items(d).FindAll(it => !o.exteriorOnly || it.f.room.IsNone && !InAnyRoom(p, it.f));
             if (items.Count == 0) return;
             var root = child("Furniture");
+            var shown = new List<Renderer>();
+            if (o.furnitureMode == FurnitureBake.SharedModels)
+            {
+                // M9.9: a renderer a piece, each model's mesh saved once for every building
+                foreach (var it in items)
+                {
+                    if (it.mesh == null) continue;
+                    var on = new GameObject(it.f.model.type.ToString()) { layer = go.layer };
+                    on.transform.SetParent(root.transform, false);
+                    on.transform.localPosition = it.local.GetColumn(3);
+                    on.transform.localRotation = it.local.rotation;
+                    GameObjectUtility.SetStaticEditorFlags(on, GameObjectUtility.GetStaticEditorFlags(go));
+                    shown.Add(drawn(on, save(it.mesh, path, false), it.mats));
+                }
+            }
+            else Combined(d, o, go, path, root, items, drawn, save, made, shown);
+            // M9.8: gone at the house's LOD1 size, as in the editor (PlanFurnitureDraw.Shows): its own LOD group, the house's size
+            if (shown.Count > 0 && d.GetComponent<MeshRenderer>() is MeshRenderer house)
+            {
+                var g = root.AddComponent<LODGroup>();
+                g.SetLODs(new[] { new LOD(PlanLod.Lod1, shown.ToArray()) });
+                var b = house.bounds;
+                g.localReferencePoint = root.transform.InverseTransformPoint(b.center);
+                g.size = b.size.magnitude;
+            }
+            // colliders (generated): made near the players from a pool (M9.9), or all kept; prefab instances, each where it stands
+            var specs = new List<FurnitureColliderSpec>();
+            foreach (var it in items)
+            {
+                if (it.f.source == FurnitureSource.Prefab)
+                {
+                    if (it.f.prefab == null) continue;
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(it.f.prefab, root.transform);
+                    inst.transform.localPosition = it.local.GetColumn(3);
+                    inst.transform.localRotation = it.local.rotation;
+                    inst.transform.localScale = Vector3.one * it.f.scale;
+                    continue;
+                }
+                if (it.f.collider == FurnitureCollider.None || it.f.collider == FurnitureCollider.Prefab) continue;
+                if (!o.permanentFurnitureColliders)
+                {
+                    specs.Add(new FurnitureColliderSpec
+                    {
+                        position = it.local.GetColumn(3), rotation = it.local.rotation, center = it.bounds.center, size = it.bounds.size,
+                        mesh = it.f.collider == FurnitureCollider.Mesh ? save(it.mesh, path, false) : null,
+                    });
+                    continue;
+                }
+                var c = new GameObject(it.f.model.type + " collider") { layer = go.layer };
+                c.transform.SetParent(root.transform, false);
+                c.transform.localPosition = it.local.GetColumn(3);
+                c.transform.localRotation = it.local.rotation;
+                if (it.f.collider == FurnitureCollider.Mesh) { var mc = c.AddComponent<MeshCollider>(); mc.sharedMesh = save(it.mesh, path, false); mc.convex = true; }
+                else { var bc = c.AddComponent<BoxCollider>(); bc.center = it.bounds.center; bc.size = it.bounds.size; }
+            }
+            if (specs.Count > 0)
+            {
+                var pool = root.AddComponent<BuildingFurnitureColliders>();
+                pool.colliders = specs;
+                var hb = d.GetComponent<MeshRenderer>() is MeshRenderer hr ? hr.bounds : new Bounds(go.transform.position, Vector3.one);
+                pool.area = new Bounds(root.transform.InverseTransformPoint(hb.center), hb.size);
+            }
+        }
+
+        // the generated pieces as one mesh a group (By Room: a room), a submesh a material, shared by identical buildings
+        static void Combined(BuildingData d, BakeOptions o, GameObject go, string path, GameObject root, List<PlanFurnitureDraw.Item> items,
+            System.Func<GameObject, Mesh, Material[], MeshRenderer> drawn, System.Func<Mesh, string, bool, Mesh> save,
+            Dictionary<string, List<(string name, Mesh mesh, Material[] mats)>> made, List<Renderer> shown)
+        {
+            var p = d.Plan;
             string Group(PlanFurniture f) => o.combine == CombineMode.ByRoom && p.rooms.Find(r => r.id == f.room) is PlanRoom room ? room.name : "";
             // the generated pieces: what they are (model, place, materials) names the meshes, shared by identical buildings
             var key = new System.Text.StringBuilder();
@@ -422,7 +492,6 @@ namespace BasicBuilder.EditorTools
                 }
                 made[key.ToString()] = meshes;
             }
-            var shown = new List<Renderer>();
             foreach (var (name, mesh, mats) in meshes)
             {
                 GameObject on;
@@ -430,35 +499,6 @@ namespace BasicBuilder.EditorTools
                 else { on = new GameObject(name) { layer = go.layer }; on.transform.SetParent(root.transform, false); }
                 GameObjectUtility.SetStaticEditorFlags(on, GameObjectUtility.GetStaticEditorFlags(go));
                 shown.Add(drawn(on, mesh, mats));
-            }
-            // M9.8: gone at the house's LOD1 size, as in the editor (PlanFurnitureDraw.Shows): its own LOD group, the house's size
-            if (shown.Count > 0 && d.GetComponent<MeshRenderer>() is MeshRenderer house)
-            {
-                var g = root.AddComponent<LODGroup>();
-                g.SetLODs(new[] { new LOD(PlanLod.Lod1, shown.ToArray()) });
-                var b = house.bounds;
-                g.localReferencePoint = root.transform.InverseTransformPoint(b.center);
-                g.size = b.size.magnitude;
-            }
-            // colliders (generated) and prefab instances, each where it stands
-            foreach (var it in items)
-            {
-                if (it.f.source == FurnitureSource.Prefab)
-                {
-                    if (it.f.prefab == null) continue;
-                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(it.f.prefab, root.transform);
-                    inst.transform.localPosition = it.local.GetColumn(3);
-                    inst.transform.localRotation = it.local.rotation;
-                    inst.transform.localScale = Vector3.one * it.f.scale;
-                    continue;
-                }
-                if (it.f.collider == FurnitureCollider.None || it.f.collider == FurnitureCollider.Prefab) continue;
-                var c = new GameObject(it.f.model.type + " collider") { layer = go.layer };
-                c.transform.SetParent(root.transform, false);
-                c.transform.localPosition = it.local.GetColumn(3);
-                c.transform.localRotation = it.local.rotation;
-                if (it.f.collider == FurnitureCollider.Mesh) { var mc = c.AddComponent<MeshCollider>(); mc.sharedMesh = save(it.mesh, path, false); mc.convex = true; }
-                else { var bc = c.AddComponent<BoxCollider>(); bc.center = it.bounds.center; bc.size = it.bounds.size; }
             }
         }
 

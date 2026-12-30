@@ -19,7 +19,7 @@ namespace BasicBuilder.EditorTools
     internal static class PlanFurnitureDraw
     {
         internal const string HolderName = "Basic Builder 3 • furniture";
-        internal static float NearbyRadius = 40f, PlayRadius = 60f;
+        internal static float NearbyRadius = 40f, PlayRadius = 60f, ReleaseRadius = 75f;
 
         internal static bool ShowNearby
         {
@@ -35,7 +35,7 @@ namespace BasicBuilder.EditorTools
             public Material[] mats;
             public Matrix4x4 local;        // in the building's space
             public Bounds bounds;          // local to the item
-            public bool copy;              // M9.8: an array's copy (drawn, baked, played; not picked: its source is edited)
+            public bool copy;              // M9.8: an array's copy (drawn, baked, played; M9.9: picked, its array selected)
         }
 
         static string KeyOf(PlanFurnitureModel m) => $"{(int)m.type}|{m.size.x:0.###}|{m.size.y:0.###}|{m.size.z:0.###}|{m.style}|{m.seed}|{(m.mirrored ? 1 : 0)}";
@@ -414,11 +414,12 @@ namespace BasicBuilder.EditorTools
                 if (d.Plan?.furniture == null || d.Plan.furniture.Count == 0) continue;
                 var r = d.GetComponent<MeshRenderer>();
                 var b = r != null ? r.bounds : new Bounds(d.transform.position, Vector3.one);
-                bool close = false;
-                foreach (var q in near) if (b.SqrDistance(q) <= PlayRadius * PlayRadius) { close = true; break; }
+                float nearest = float.PositiveInfinity;
+                foreach (var q in near) nearest = Mathf.Min(nearest, b.SqrDistance(q));
                 live.TryGetValue(d, out var l);
-                if (close && (l == null || !l.awake)) Wake(d, l ?? (live[d] = new Live()));
-                else if (!close && l != null && l.awake) Sleep(l);
+                // M9.9: made within PlayRadius (60 m), back to the pool past ReleaseRadius (75 m), as a baked house's in a player
+                if (nearest <= PlayRadius * PlayRadius && (l == null || !l.awake)) Wake(d, l ?? (live[d] = new Live()));
+                else if (nearest > ReleaseRadius * ReleaseRadius && l != null && l.awake) Sleep(l);
             }
         }
 
