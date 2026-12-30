@@ -36,6 +36,7 @@ namespace BasicBuilder.EditorTools
             public Matrix4x4 local;        // in the building's space
             public Bounds bounds;          // local to the item
             public bool copy;              // M9.8: an array's copy (drawn, baked, played; M9.9: picked, its array selected)
+            public int[] subs;             // M10.5b: its submeshes with triangles (asked once, not every frame)
         }
 
         static string KeyOf(PlanFurnitureModel m) => $"{(int)m.type}|{m.size.x:0.###}|{m.size.y:0.###}|{m.size.z:0.###}|{m.style}|{m.seed}|{(m.mirrored ? 1 : 0)}";
@@ -78,7 +79,7 @@ namespace BasicBuilder.EditorTools
             string named = FurnitureMesher.StyleNames[style];
             Material Make(string name, Color c, float metal, float smooth)
             {
-                var m = new Material(BuilderSystem.DefaultMaterial(null)) { name = $"Basic Builder 3 • furniture {name} ({named})", hideFlags = HideFlags.HideAndDontSave };
+                var m = new Material(BuilderSystem.DefaultMaterial(null)) { name = $"Basic Builder 3 • furniture {name} ({named})", hideFlags = HideFlags.HideAndDontSave, enableInstancing = true }; // M10.5b: our copies, drawn instanced
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
                 if (m.HasProperty("_Color")) m.SetColor("_Color", c);
                 if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
@@ -224,6 +225,9 @@ namespace BasicBuilder.EditorTools
                     it.mesh = MeshOf(f.model);
                     it.mats = MaterialsOf(f);
                     it.bounds = it.mesh.bounds;
+                    var subs = new List<int>();
+                    for (int s = 0; s < it.mesh.subMeshCount; s++) if (it.mesh.GetIndexCount(s) > 0) subs.Add(s);
+                    it.subs = subs.ToArray();
                 }
                 else it.bounds = PrefabBounds(f.prefab);
                 c.items.Add(it);
@@ -272,8 +276,7 @@ namespace BasicBuilder.EditorTools
             if (d == null || !d.isActiveAndEnabled) return false;
             bool play = EditorApplication.isPlaying;
             bool selected = !play && Selected().Contains(d);
-            var r = d.GetComponent<MeshRenderer>();
-            var b = r != null ? r.bounds : new Bounds(d.transform.position, Vector3.one);
+            var b = BoundsOf(d);
             float dist = Mathf.Sqrt(b.SqrDistance(cam.transform.position));
             if (!selected)
             {
@@ -284,6 +287,19 @@ namespace BasicBuilder.EditorTools
             float k = cam.orthographic ? 1f / (2f * cam.orthographicSize) : 1f / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad)) * QualitySettings.lodBias;
             float h = cam.orthographic ? b.size.magnitude * k : b.size.magnitude * k / Mathf.Max(0.01f, Vector3.Distance(cam.transform.position, b.center));
             return h >= PlanLod.Lod1;
+        }
+
+        static readonly Dictionary<BuildingData, MeshRenderer> renderers = new Dictionary<BuildingData, MeshRenderer>();
+
+        // M10.5b: the building's renderer found once (Show Nearby asks every building every frame)
+        static Bounds BoundsOf(BuildingData d)
+        {
+            if (!renderers.TryGetValue(d, out var r) || r == null)
+            {
+                if (renderers.Count >= 4096) renderers.Clear();
+                renderers[d] = r = d.GetComponent<MeshRenderer>();
+            }
+            return r != null ? r.bounds : new Bounds(d.transform.position, Vector3.one);
         }
 
         static IEnumerable<BuildingData> Candidates()
@@ -301,34 +317,92 @@ namespace BasicBuilder.EditorTools
         /// <summary>Benches: nothing drawn (a picture without the furniture, to see what it adds).</summary>
         internal static bool Off;
 
+        /// <summary>
+        /// M10.5b: the opaque pieces drawn instanced, one call per mesh, submesh, material and layer (at most 1023 a call);
+        /// see-through materials (their order kept) and a material without instancing on (the user's asset never changed)
+        /// piece by piece. Off: every piece by itself, as before (benches compare the two pictures).
+        /// </summary>
+        internal static bool Instancing = true;
+
+        readonly struct Group : System.IEquatable<Group>
+        {
+            public readonly Mesh mesh; public readonly int sub; public readonly Material mat; public readonly int layer;
+            public Group(Mesh mesh, int sub, Material mat, int layer) { this.mesh = mesh; this.sub = sub; this.mat = mat; this.layer = layer; }
+            public bool Equals(Group o) => mesh == o.mesh && sub == o.sub && mat == o.mat && layer == o.layer;
+            public override bool Equals(object o) => o is Group g && Equals(g);
+            public override int GetHashCode() => System.HashCode.Combine(mesh.GetInstanceID(), sub, mat.GetInstanceID(), layer);
+        }
+        static readonly Dictionary<Group, List<Matrix4x4>> groups = new Dictionary<Group, List<Matrix4x4>>();
+        static readonly Stack<List<Matrix4x4>> spare = new Stack<List<Matrix4x4>>();
+        const int PerCall = 1023;
+
+        static readonly Dictionary<Material, bool> batched = new Dictionary<Material, bool>();
+        static readonly Plane[] planes = new Plane[6];
+
+        // asked once a material (each second again: a material changed by hand); its tag a string, made every time it is asked
+        static bool Batched(Material m)
+        {
+            if (m == null) return false;
+            if (batched.TryGetValue(m, out bool on)) return on;
+            on = m.enableInstancing && m.renderQueue < (int)RenderQueue.Transparent && m.GetTag("RenderType", false) != "Transparent";
+            batched[m] = on;
+            return on;
+        }
+
         static void Draw(Camera cam)
         {
             if (Off) return;
             if (cam == null || cam.cameraType == CameraType.Preview || cam.cameraType == CameraType.Reflection) return;
             if (cam.cameraType == CameraType.SceneView || cam == Camera.main || cam.cameraType == CameraType.Game) { DrawnItems = 0; DrawCalls = 0; }
+            // M10.2a: from the constructor (its defaults: a rendering layer mask; an initializer's is 0, which URP draws for no camera)
+            var rp = new RenderParams((Material)null) { camera = cam, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
+            GeometryUtility.CalculateFrustumPlanes(cam, planes);
             foreach (var d in Candidates())
             {
                 if (!Shows(d, cam)) continue;
+                if (!GeometryUtility.TestPlanesAABB(planes, BoundsOf(d))) continue; // M10.5b: a house out of the view: none of its pieces
                 var items = Items(d);
                 if (items.Count == 0) continue;
                 bool iso = PlanMeshes.Isolating(d, out var only); // M10.5a: an isolated level's furniture only
                 var world = d.transform.localToWorldMatrix;
-                // M10.2a: from the constructor (its defaults: a rendering layer mask; an initializer's is 0, which URP draws for no camera)
-                var rp = new RenderParams((Material)null) { camera = cam, layer = d.gameObject.layer, shadowCastingMode = ShadowCastingMode.On, receiveShadows = true, worldBounds = new Bounds(Vector3.zero, Vector3.one * 1e5f) };
+                int layer = d.gameObject.layer;
                 foreach (var it in items)
                 {
                     if (it.mesh == null || iso && it.f != null && it.f.level != only) continue;
-                    var m = world * (Dragging.TryGetValue((d, it.id), out var drag) ? drag : it.local);
-                    for (int s = 0; s < it.mesh.subMeshCount; s++)
+                    var m = world * (Dragging.Count > 0 && Dragging.TryGetValue((d, it.id), out var drag) ? drag : it.local);
+                    foreach (int s in it.subs)
                     {
-                        if (it.mesh.GetIndexCount(s) == 0) continue;
-                        rp.material = it.mats[s];
+                        var mat = it.mats[s];
+                        if (Instancing && Batched(mat))
+                        {
+                            var g = new Group(it.mesh, s, mat, layer);
+                            if (!groups.TryGetValue(g, out var list)) groups[g] = list = spare.Count > 0 ? spare.Pop() : new List<Matrix4x4>();
+                            list.Add(m);
+                            continue;
+                        }
+                        rp.material = mat;
+                        rp.layer = layer;
                         Graphics.RenderMesh(rp, it.mesh, s, m);
                         DrawCalls++;
                     }
                     DrawnItems++;
                 }
             }
+            if (groups.Count == 0) return;
+            foreach (var kv in groups)
+            {
+                rp.material = kv.Key.mat;
+                rp.layer = kv.Key.layer;
+                var list = kv.Value;
+                for (int start = 0; start < list.Count; start += PerCall)
+                {
+                    Graphics.RenderMeshInstanced(rp, kv.Key.mesh, kv.Key.sub, list, Mathf.Min(PerCall, list.Count - start), start);
+                    DrawCalls++;
+                }
+                list.Clear();
+                spare.Push(list);
+            }
+            groups.Clear();
         }
 
         // ------------------------------------------------------------------ prefab instances (editor) and Play Mode objects
@@ -336,10 +410,16 @@ namespace BasicBuilder.EditorTools
         static readonly HashSet<BuildingData> showing = new HashSet<BuildingData>();
         static readonly Dictionary<BuildingData, int> shownRevision = new Dictionary<BuildingData, int>();
 
+        static double nextNearby, nextForget;
+
         static void Update()
         {
             var cam = EditorApplication.isPlaying ? Camera.main : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
+            double clock = EditorApplication.timeSinceStartup;
+            if (clock >= nextForget) { batched.Clear(); nextForget = clock + 1.0; }
             if (EditorApplication.isPlaying) { Play(cam); return; }
+            // M10.5b: with Show Nearby every building is looked at: ten times a second is soon enough for prefab pieces
+            if (ShowNearby) { if (clock < nextNearby) return; nextNearby = clock + 0.1; }
             // the editor: the prefab furniture of the buildings shown (in the last Scene View), made again when their plan changed
             var now = new HashSet<BuildingData>();
             if (cam != null) foreach (var d in Candidates()) if (Shows(d, cam)) now.Add(d);

@@ -109,13 +109,27 @@ namespace BasicBuilder.EditorTools
             return tex;
         }
 
+        static void Stage()
+        {
+            if (stage != null) return;
+            stage = new PreviewRenderUtility();
+            AssemblyReloadEvents.beforeAssemblyReload += () => { stage?.Cleanup(); stage = null; };
+        }
+
+        // the catalogue's light: a key from the front left and a fill from the right, a bright ambient (M10.6: more fill, for
+        // the walnut and charcoal pieces)
+        static void Light()
+        {
+            stage.lights[0].intensity = 1.15f;
+            stage.lights[0].transform.rotation = Quaternion.Euler(40f, -35f, 0f);
+            stage.lights[1].intensity = 0.95f;
+            stage.lights[1].transform.rotation = Quaternion.Euler(25f, 150f, 0f);
+            stage.ambientColor = new Color(0.58f, 0.58f, 0.6f);
+        }
+
         static Texture2D Render(FurnitureType t, int style, bool dark)
         {
-            if (stage == null)
-            {
-                stage = new PreviewRenderUtility();
-                AssemblyReloadEvents.beforeAssemblyReload += () => { stage?.Cleanup(); stage = null; };
-            }
+            Stage();
             var model = new PlanFurnitureModel { type = t, size = FurnitureMesher.DefaultSize(t), style = style, seed = 5 };
             var mb = new MeshBuilder { keepPrimitives = false };
             FurnitureMesher.Build(mb, model);
@@ -129,16 +143,11 @@ namespace BasicBuilder.EditorTools
                 cam.nearClipPlane = 0.05f;
                 cam.farClipPlane = 100f;
                 cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = dark ? new Color(0.24f, 0.25f, 0.26f) : new Color(0.86f, 0.87f, 0.88f); // neutral, like the window
+                cam.backgroundColor = Back(dark); // neutral, a little lighter than the window (M10.6: dark pieces stand out)
                 // the catalogue sheets' angle: front right, from above
                 cam.transform.position = new Vector3(r * 1.5f, s.y * 0.5f + r * 1.1f, r * 2.6f);
                 cam.transform.LookAt(new Vector3(0f, s.y * 0.45f, 0f));
-                // soft light: a key from the front left and a fill from the right, a bright ambient
-                stage.lights[0].intensity = 1.1f;
-                stage.lights[0].transform.rotation = Quaternion.Euler(40f, -35f, 0f);
-                stage.lights[1].intensity = 0.6f;
-                stage.lights[1].transform.rotation = Quaternion.Euler(20f, 140f, 0f);
-                stage.ambientColor = new Color(0.45f, 0.45f, 0.47f);
+                Light();
                 stage.BeginStaticPreview(new Rect(0, 0, PictureSize, PictureSize));
                 var mats = PlanFurnitureDraw.DefaultMaterials(style);
                 for (int i = 0; i < mesh.subMeshCount; i++) stage.DrawMesh(mesh, Matrix4x4.identity, mats[Mathf.Min(i, mats.Length - 1)], i);
@@ -152,7 +161,8 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>
         /// What a click on a model does now: a piece of furniture selected, it becomes the model (its place kept); a room
-        /// selected (or a piece in one): the model is added to it. Null when neither (with why).
+        /// selected (or a piece in one): the model is added to it. Neither, or no free place in the room: "Placing" (M10.5b:
+        /// the model follows the mouse until a click on a floor, with why).
         /// </summary>
         internal static string Click(FurnitureType t, int style, out string why)
         {
@@ -174,10 +184,65 @@ namespace BasicBuilder.EditorTools
                     return "Replaced";
                 }
                 var room = part.kind == PartKind.Room ? id : part.kind == PartKind.Furniture ? d.Plan.furniture[part.index].room : PartId.None;
-                if (!room.IsNone && !PlanFurnitureRules.AddToRoom(d, room, t, style).IsNone) { Used(t); return "Added"; }
+                if (!room.IsNone)
+                {
+                    if (!PlanFurnitureRules.AddToRoom(d, room, t, style).IsNone) { Used(t); return "Added"; }
+                    if (PlanFurnitureRules.NoPlace != null) { why = PlanFurnitureRules.NoPlace; Place(t, style, why); return "Placing"; }
+                }
             }
-            why = "Select a room (or a piece of furniture to replace it), or drag the model onto a floor.";
-            return null;
+            why = "Click a floor in the Scene view to place it (Esc: stop). A room selected takes it at once.";
+            Place(t, style, why);
+            return "Placing";
+        }
+
+        /// <summary>M10.5b: the model waiting for a click on a floor, its box shown under the mouse (Esc or a right click: stop).</summary>
+        internal static (FurnitureType type, int style)? Placing;
+
+        internal static void Place(FurnitureType t, int style, string why)
+        {
+            Placing = (t, style);
+            var v = SceneView.lastActiveSceneView;
+            if (v == null) return;
+            v.ShowNotification(new GUIContent(why), 4);
+            v.Repaint();
+        }
+
+        static void PlaceGui(SceneView view, Event e)
+        {
+            var (t, style) = Placing.Value;
+            int control = GUIUtility.GetControlID(FocusType.Passive);
+            if (e.type == EventType.Layout) HandleUtility.AddDefaultControl(control);
+            if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape || e.type == EventType.MouseDown && e.button == 1)
+            {
+                Placing = null;
+                e.Use();
+                view.Repaint();
+                return;
+            }
+            if (e.type == EventType.MouseMove) view.Repaint();
+            if (e.alt || Tools.current == Tool.View) return; // orbiting and panning still the camera's
+            var ray = HandleUtility.GUIPointToWorldRay(e.mousePosition);
+            bool floor = PlanPicking.Pick(ray, view.camera, out var d, out var target, out _) && target.IsFloor;
+            if (e.type == EventType.Repaint)
+            {
+                if (floor)
+                {
+                    var size = FurnitureMesher.DefaultSize(t);
+                    using (new Handles.DrawingScope(DirectEdit.Accent, d.transform.localToWorldMatrix * Matrix4x4.Translate(target.local)))
+                        Handles.DrawWireCube(Vector3.up * size.y * 0.5f, size);
+                }
+                Handles.BeginGUI();
+                var tip = new GUIContent($"Place {ObjectNames.NicifyVariableName(t.ToString())}: click a floor. Esc: stop");
+                var r = new Rect(e.mousePosition + new Vector2(16f, 16f), EditorStyles.helpBox.CalcSize(tip));
+                GUI.Label(r, tip, EditorStyles.helpBox);
+                Handles.EndGUI();
+            }
+            if (e.type == EventType.MouseDown && e.button == 0)
+            {
+                if (floor && Drop(ray, view.camera, t, style)) Placing = null;
+                else view.ShowNotification(new GUIContent("No floor here: click a floor to place it (Esc: stop)."), 2);
+                e.Use();
+            }
         }
 
         /// <summary>A drop on the Scene view: the model on the floor under the mouse (one Undo step, selected). False: no floor there.</summary>
@@ -196,6 +261,7 @@ namespace BasicBuilder.EditorTools
         static void OnScene(SceneView view)
         {
             var e = Event.current;
+            if (Placing.HasValue && e.type != EventType.DragUpdated && e.type != EventType.DragPerform) { PlaceGui(view, e); return; }
             if (e.type != EventType.DragUpdated && e.type != EventType.DragPerform) return;
             if (!(DragAndDrop.GetGenericData(DragKey) is ValueTuple<FurnitureType, int> dragged)) return;
             var (t, style) = dragged;
@@ -263,16 +329,7 @@ namespace BasicBuilder.EditorTools
             var star = new Rect(pic.xMax - 22f, pic.y + 3f, 20f, 18f);
             bool hover = r.Contains(e.mousePosition);
             bool on = picked == t;
-            if (e.type == EventType.Repaint)
-            {
-                var tex = Picture(t, Style);
-                if (tex != null) GUI.DrawTexture(pic, tex, ScaleMode.ScaleToFit);
-                // states: selected (the accent, thick), hover (the accent, faint), favourite (a filled star)
-                if (on) Frame(pic, DirectEdit.Accent, 2f);
-                else if (hover) Frame(pic, new Color(DirectEdit.Accent.r, DirectEdit.Accent.g, DirectEdit.Accent.b, 0.45f), 1f);
-                else Frame(pic, EditorGUIUtility.isProSkin ? new Color(0f, 0f, 0f, 0.35f) : new Color(0f, 0f, 0f, 0.15f), 1f);
-            }
-            GUI.Label(new Rect(r.x, pic.yMax + 1f, r.width, 16f), new GUIContent(Name(t), FurnitureMesher.Categories[FurnitureMesher.Category(t)]), Centered);
+            Card(pic, new Rect(r.x, pic.yMax + 1f, r.width, 16f), e.type == EventType.Repaint ? Picture(t, Style) : null, new GUIContent(Name(t), FurnitureMesher.Categories[FurnitureMesher.Category(t)]), hover, on);
             bool fav = Favorite(t);
             if (hover || fav)
             {
@@ -297,7 +354,7 @@ namespace BasicBuilder.EditorTools
                     break;
                 case EventType.MouseUp when GUIUtility.hotControl == control:
                     GUIUtility.hotControl = 0;
-                    if (pic.Contains(e.mousePosition) && Click(t, Style, out var why) == null) host.ShowNotification(new GUIContent(why), 2.5);
+                    if (pic.Contains(e.mousePosition) && Click(t, Style, out var why) == "Placing") host.ShowNotification(new GUIContent(why), 2.5);
                     e.Use();
                     break;
                 case EventType.MouseMove when r.Contains(e.mousePosition):
@@ -309,6 +366,36 @@ namespace BasicBuilder.EditorTools
         static GUIStyle centered, starStyle;
         static GUIStyle Centered => centered ??= new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter, clipping = TextClipping.Clip };
         static GUIStyle StarStyle => starStyle ??= new GUIStyle(EditorStyles.label) { alignment = TextAnchor.MiddleCenter, fontSize = 14, normal = { textColor = new Color(1f, 0.78f, 0.2f) }, onNormal = { textColor = new Color(1f, 0.78f, 0.2f) } };
+
+        /// <summary>The tiles' back: neutral, a little lighter than the window.</summary>
+        internal static Color Back(bool dark) => dark ? new Color(0.31f, 0.32f, 0.34f) : new Color(0.87f, 0.88f, 0.89f);
+
+        /// <summary>
+        /// M10.6: a tile of every catalogue (furniture, openings, materials, presets): its picture on the neutral back (an icon:
+        /// <paramref name="icon"/> pixels, in the middle), its name under it. Three states apart: selected (a thick accent frame,
+        /// its name on the accent), hover (a faint accent frame, a lighter back), neither (a quiet frame); a favourite has its gold
+        /// star (drawn by its catalogue).
+        /// </summary>
+        internal static void Card(Rect pic, Rect name, Texture tex, GUIContent label, bool hover, bool selected, float icon = 0f)
+        {
+            var e = Event.current;
+            bool dark = EditorGUIUtility.isProSkin;
+            if (e.type == EventType.Repaint)
+            {
+                EditorGUI.DrawRect(pic, Back(dark));
+                if (tex != null)
+                {
+                    var at = icon > 0f ? new Rect(pic.center.x - icon * 0.5f, pic.center.y - icon * 0.5f, icon, icon) : pic;
+                    GUI.DrawTexture(at, tex, ScaleMode.ScaleToFit);
+                }
+                var a = DirectEdit.Accent;
+                if (hover && !selected) EditorGUI.DrawRect(pic, dark ? new Color(1f, 1f, 1f, 0.06f) : new Color(1f, 1f, 1f, 0.25f));
+                if (selected) { Frame(pic, a, 2f); EditorGUI.DrawRect(name, new Color(a.r, a.g, a.b, dark ? 0.3f : 0.4f)); }
+                else if (hover) Frame(pic, new Color(a.r, a.g, a.b, 0.55f), 1f);
+                else Frame(pic, dark ? new Color(0f, 0f, 0f, 0.35f) : new Color(0f, 0f, 0f, 0.15f), 1f);
+            }
+            GUI.Label(name, label, Centered);
+        }
 
         static void Frame(Rect r, Color c, float w)
         {

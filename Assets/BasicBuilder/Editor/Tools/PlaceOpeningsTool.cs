@@ -32,7 +32,7 @@ namespace BasicBuilder.EditorTools
         public override GUIContent toolbarIcon =>
             icon ??= new GUIContent(EditorGUIUtility.IconContent("d_Prefab Icon").image, "Place Openings (Basic Builder)\nClick on a wall to add a window, door or niche.");
 
-        static GameObject Prefab
+        internal static GameObject Prefab
         {
             get
             {

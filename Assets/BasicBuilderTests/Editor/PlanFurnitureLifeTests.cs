@@ -37,7 +37,10 @@ namespace BasicBuilder.Tests
             var persistent = Prefab<CapsuleCollider>(Persistent);
             var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(11f, 9f, 2), "House");
             PlanMeshes.Build(d);
-            var room = d.Plan.rooms[0].id;
+            // M10.5b: the ground floor's largest room (the first, the stairs' hall, has no free place for all three)
+            float Area(PlanRoom r) { var b = new Bounds(); bool any = false; foreach (var q in PlanGeometry.RoomOutline(d.Plan, r)) { var v = new Vector3(q.position.x, 0f, q.position.y); if (!any) { b = new Bounds(v, Vector3.zero); any = true; } else b.Encapsulate(v); } return b.size.x * b.size.z; }
+            var ground = d.Plan.levels[0].id;
+            var room = d.Plan.rooms.Where(r => r.level == ground).OrderByDescending(Area).First().id;
             PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Chair); // a box collider
             var a = PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Table);
             var b = PlanFurnitureRules.AddToRoom(d, room, FurnitureType.Sofa);

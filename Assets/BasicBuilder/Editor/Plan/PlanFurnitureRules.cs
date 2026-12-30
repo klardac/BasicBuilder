@@ -31,16 +31,18 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>
-        /// M10.5a: where a new piece of this size (unturned) goes in a room: inside it, clear of its walls, the stairs and the
+        /// M10.5a: where a new piece of this size (M10.5b: else turned a quarter) goes in a room: inside it, clear of its walls, the stairs and the
         /// floor's holes (stair openings) on its level and the furniture there; the free place nearest the room's middle (none
         /// free: the middle, as before).
         /// </summary>
-        internal static Vector2 FreeSpot(BuildingPlan p, PlanRoom r, Vector2 size)
+        internal static bool FreeSpot(BuildingPlan p, PlanRoom r, Vector2 size, out Vector2 at, out bool turned)
         {
             var outline = Outline(p, r);
             var mid = Vector2.zero;
             foreach (var q in outline) mid += q;
-            if (outline.Count == 0) return mid;
+            at = mid;
+            turned = false;
+            if (outline.Count == 0) return false;
             mid /= outline.Count;
             var blocks = new List<Rect>();
             Rect Around(IEnumerable<Vector2> pts)
@@ -93,20 +95,31 @@ namespace BasicBuilder.EditorTools
                 }
                 return true;
             }
-            if (Free(mid)) return mid;
             Vector2 lo = outline[0], hi = outline[0];
             foreach (var q in outline) { lo = Vector2.Min(lo, q); hi = Vector2.Max(hi, q); }
-            const float step = 0.1f;
-            Vector2 best = mid;
-            float bestD = float.MaxValue;
-            for (float x = lo.x + half.x; x <= hi.x - half.x + 1e-4f; x += step)
-                for (float y = lo.y + half.y; y <= hi.y - half.y + 1e-4f; y += step)
-                {
-                    var c = new Vector2(x, y);
-                    float dd = (c - mid).sqrMagnitude;
-                    if (dd < bestD && Free(c)) { best = c; bestD = dd; }
-                }
-            return best;
+            bool Search(out Vector2 spot)
+            {
+                spot = mid;
+                if (Free(mid)) return true;
+                const float step = 0.1f;
+                bool found = false;
+                float bestD = float.MaxValue;
+                for (float x = lo.x + half.x; x <= hi.x - half.x + 1e-4f; x += step)
+                    for (float y = lo.y + half.y; y <= hi.y - half.y + 1e-4f; y += step)
+                    {
+                        var c = new Vector2(x, y);
+                        float dd = (c - mid).sqrMagnitude;
+                        if (dd < bestD && Free(c)) { spot = c; bestD = dd; found = true; }
+                    }
+                return found;
+            }
+            if (Search(out at)) return true;
+            // M10.5b: turned a quarter (a sofa along a hall); never the middle when nothing is free (it put pieces into each other)
+            if (Mathf.Approximately(size.x, size.y)) return false;
+            size = new Vector2(size.y, size.x);
+            half = size * 0.5f;
+            turned = true;
+            return Search(out at);
         }
 
         static List<Vector2> Outline(BuildingPlan p, PlanRoom room)
@@ -258,20 +271,33 @@ namespace BasicBuilder.EditorTools
             }
         }
 
-        /// <summary>A generated model of its usual size at the room's middle, on its floor, in the room; one Undo step; selected.</summary>
+        /// <summary>M10.5b: why the last <see cref="AddToRoom"/> added nothing (null when it did).</summary>
+        internal static string NoPlace;
+
+        /// <summary>
+        /// A generated model of its usual size on the room's floor, the free place nearest its middle (clear of the walls, the
+        /// stairs, the floor's holes and the other furniture); one Undo step; selected. None, with <see cref="NoPlace"/>, when no
+        /// place is free (M10.5b: the caller has it placed by hand).
+        /// </summary>
         internal static PartId AddToRoom(BuildingData d, PartId room, FurnitureType type, int style = 0)
         {
             var id = PartId.None;
+            NoPlace = null;
             PlanEdits.Edit(d, "Add Furniture", p =>
             {
                 var r = p.rooms.Find(x => x.id == room);
                 if (r == null) return false;
                 var size = FurnitureMesher.DefaultSize(type);
-                var at = FreeSpot(p, r, new Vector2(size.x, size.z)); // M10.5a: not on the others, the stairs or a wall
+                if (!FreeSpot(p, r, new Vector2(size.x, size.z), out var at, out bool turned)) // M10.5a: not on the others, the stairs or a wall
+                {
+                    NoPlace = $"No free place for the {UnityEditor.ObjectNames.NicifyVariableName(type.ToString())} in this room: walls, stairs or other furniture are in the way. Click a floor to place it.";
+                    return false;
+                }
                 id = BuildingPlanOps.AddFurniture(p, r.level, at, new PlanFurnitureModel { type = type, size = size, style = style, seed = Random.Range(0, 10000) }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(type));
                 if (id.IsNone) return false;
                 var f = BuildingPlanOps.Furniture(p, id);
                 f.room = room;
+                if (turned) f.rotation = 90f;
                 var floor = p.floors.Find(x => x.source == OutlineSource.FollowRoom && x.follow == room);
                 if (floor != null) f.floor = floor.id;
                 return true;

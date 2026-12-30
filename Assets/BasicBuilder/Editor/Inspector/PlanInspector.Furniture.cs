@@ -89,7 +89,7 @@ namespace BasicBuilder.EditorTools
         {
             if (!GUILayout.Button("Add Furniture...", EditorStyles.miniButton)) return;
             var menu = new GenericMenu();
-            PlanFurnitureRules.Menu(menu, "", type => PlanFurnitureRules.AddToRoom(d, room, type));
+            PlanFurnitureRules.Menu(menu, "", type => { if (PlanFurnitureRules.AddToRoom(d, room, type).IsNone && PlanFurnitureRules.NoPlace != null) FurnitureCatalog.Place(type, 0, PlanFurnitureRules.NoPlace); });
             menu.ShowAsContext();
         }
     }

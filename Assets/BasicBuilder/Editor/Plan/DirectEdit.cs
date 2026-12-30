@@ -605,6 +605,7 @@ namespace BasicBuilder.EditorTools
                 return;
             }
 
+            if (FurnitureCatalog.Placing.HasValue) return; // M10.5b: a model waiting for a click on a floor
             if (FurnitureTurn(view)) return; // M9.9
             if ((ContextToolbar.Over(view, e.mousePosition) || DimensionLabels.Over(view, e.mousePosition)) && e.type != EventType.Repaint) return; // M10.2/M10.3: the toolbar's and the size labels', not a pick
             bool down = e.type == EventType.MouseDown && e.button == 0;

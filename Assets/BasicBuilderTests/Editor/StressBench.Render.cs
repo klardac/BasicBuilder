@@ -519,8 +519,13 @@ namespace BasicBuilder.Tests
         static Color32[] Picture(SceneView view, string file)
         {
             Paint(view);
+            return Picture(view.camera, file);
+        }
+
+        /// <summary>M10.5b: a camera drawn into a texture of our own, saved as a PNG; its pixels (null when it cannot be read).</summary>
+        static Color32[] Picture(Camera cam, string file)
+        {
             // the Scene View camera drawn again into a texture of our own (its own target is not readable as it is)
-            var cam = view.camera;
             var rt = RenderTexture.GetTemporary(Mathf.Max(1, cam.pixelWidth), Mathf.Max(1, cam.pixelHeight), 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
             var request = new RenderPipeline.StandardRequest { destination = rt };
             if (!RenderPipeline.SupportsRenderRequest(cam, request)) { RenderTexture.ReleaseTemporary(rt); return null; }
@@ -632,7 +637,7 @@ namespace BasicBuilder.Tests
 
         static readonly string[] Columns =
         {
-            "FPS", "FPS spread %", "furniture drawn (pieces)", "furniture pixels %", "frame median ms", "frame P95 ms", "frame P99 ms", "frame max ms", "Scene View draw (CPU) ms", "main thread ms",
+            "FPS", "FPS spread %", "furniture drawn (pieces)", "furniture pixels %", "furniture draw calls", "instanced vs per piece (mean diff / pixels %)", "furniture pixels % (2nd Scene view / Game view)", "frame median ms", "frame P95 ms", "frame P99 ms", "frame max ms", "Scene View draw (CPU) ms", "main thread ms",
             "render thread ms", "render thread ms (frame timing)", "GPU ms (frame timing)", "draw calls", "batches", "set pass calls",
             "triangles", "GC alloc KB", "renderers in view", "buildings in view", "GPU Resident Drawer", "switch on ms", "switch off ms",
             "picture vs A", "detail looks", "detail look ms (mean / max)", "buildings looked at (mean)", "detail changes",
@@ -649,6 +654,8 @@ namespace BasicBuilder.Tests
             var setups = Env("BB_STRESS_CONFIGS", "A,B,C,D").Split(',');
             var visSetups = Env("BB_STRESS_VISIBILITY", "1") == "0" ? new string[0] : Env("BB_STRESS_VIS_CONFIGS", "A,C").Split(',');
             var visCameras = Env("BB_STRESS_VIS_CAMERAS", "overview,district").Split(',');
+            bool instanced = Env("BB_STRESS_PER_PIECE", "0") != "1"; // M10.5b: 1 counts with the furniture drawn piece by piece
+            PlanFurnitureDraw.Instancing = instanced;
 
             // the neighbourhood: the kept one, opened (never saved again), or built now (and kept)
             string refPath = $"{RefFolder}/houses_{houses}.unity";
@@ -716,11 +723,28 @@ namespace BasicBuilder.Tests
                 while (settle.MoveNext()) yield return null;
                 var px = Picture(view, $"Logs/stress_render/{picture}.png");
                 // M10.5a: what the furniture adds to the picture (the same view drawn without it): it is seen, not only counted
-                int drawn = PlanFurnitureDraw.DrawnItems;
+                int drawn = PlanFurnitureDraw.DrawnItems, calls = PlanFurnitureDraw.DrawCalls;
                 PlanFurnitureDraw.Off = true;
                 var bare = Picture(view, $"Logs/stress_render/{picture}_no_furniture.png");
+                // M10.5b: the other cameras of the multi shot, each against itself without the furniture
+                if (shot.name == "multi" && extra != null && extra[0] is SceneView second)
+                {
+                    var game = GameObject.Find("Bench Game Camera")?.GetComponent<Camera>();
+                    var secondBare = Picture(second, $"Logs/stress_render/{picture}_second_no_furniture.png");
+                    var gameBare = game != null ? Picture(game, $"Logs/stress_render/{picture}_game_no_furniture.png") : null;
+                    PlanFurnitureDraw.Off = false;
+                    var secondPx = Picture(second, $"Logs/stress_render/{picture}_second.png");
+                    var gamePx = game != null ? Picture(game, $"Logs/stress_render/{picture}_game.png") : null;
+                    row.v["furniture pixels % (2nd Scene view / Game view)"] = $"{Changed(secondPx, secondBare)} / {Changed(gamePx, gameBare)}";
+                }
                 PlanFurnitureDraw.Off = false;
+                // M10.5b: the instanced drawing against every piece by itself (the same camera, the same frame)
+                PlanFurnitureDraw.Instancing = false;
+                var single = Picture(view, $"Logs/stress_render/{picture}_per_piece.png");
+                PlanFurnitureDraw.Instancing = instanced;
+                row.v["instanced vs per piece (mean diff / pixels %)"] = $"{Difference(px, single)} / {Changed(px, single)}";
                 row.v["furniture drawn (pieces)"] = drawn.ToString("N0");
+                row.v["furniture draw calls"] = calls.ToString("N0");
                 row.v["furniture pixels %"] = Changed(px, bare);
                 string key = row.camera + "/" + row.variant;
                 if (row.setup == "A") pictures[key] = px;

@@ -36,13 +36,14 @@ namespace BasicBuilder.EditorTools
             if (!DirectEdit.SelectedPart(out var d, out var id) || d == null || !d.Usable || !d.TryFind(id, out var part)) return;
             pointsNow.Clear();
             if (!Points(d, part, pointsNow)) return;
-            var view0 = new Rect(4f, 4f, view.position.width - 8f, view.position.height - 22f - 8f);
             var items = Items(d, id, part, false);
             if (items == null) return;
+            Handles.BeginGUI();
+            // M10.6: the view less the overlays at its sides (Unity's Tools column, the toolbars): never under one
+            var view0 = Unhidden(view, new Rect(4f, 4f, view.position.width - 8f, view.position.height - 22f - 8f));
             const float height = 26f;
             float width = Width(items);
             if (width > view0.width) { items = Items(d, id, part, true); width = Width(items); } // compact: fields without their names
-            Handles.BeginGUI();
             // the part's extent on the screen, and the Unity handle's (the toolbar keeps off both)
             var bounds = new Rect();
             bool first = true;
@@ -82,6 +83,54 @@ namespace BasicBuilder.EditorTools
         }
 
         static readonly List<Vector3> pointsNow = new List<Vector3>();
+        static readonly List<UnityEngine.UIElements.VisualElement> overlays = new List<UnityEngine.UIElements.VisualElement>();
+
+        /// <summary>M10.6: a view's room (in its GUI) less the overlays shown in it (in a Handles GUI block).</summary>
+        /// <summary>The overlays the last toolbar kept off (benches and screenshots).</summary>
+        internal static string Seen = "";
+        static readonly System.Text.StringBuilder seen = new System.Text.StringBuilder();
+
+        static Rect Unhidden(SceneView view, Rect r)
+        {
+            var root = view.rootVisualElement;
+            if (root == null) return r;
+            var corner = GUIUtility.GUIToScreenPoint(Vector2.zero);
+            overlays.Clear();
+            var tree = root.panel?.visualTree ?? root; // the overlays are on the window's panel, beside its root
+            UnityEngine.UIElements.UQueryExtensions.Query(tree, className: "unity-overlay").ToList(overlays);
+            seen.Append($"{overlays.Count} found: ");
+            var room = r;
+            foreach (var o in overlays)
+            {
+                if (o.resolvedStyle.display == UnityEngine.UIElements.DisplayStyle.None || o.resolvedStyle.visibility == UnityEngine.UIElements.Visibility.Hidden) continue;
+                var b = o.worldBound;
+                if (!(b.width > 0f && b.height > 0f)) continue;
+                var g = new Rect(view.position.position + (b.position - root.worldBound.position) - corner, b.size);
+                if (g.width > r.width * 0.6f && g.height > r.height * 0.6f) continue; // one over the whole view (a container): not a side's
+                seen.Append($"{o.name ?? o.GetType().Name} {g}; ");
+                room = Around(room, g);
+            }
+            Seen = seen.ToString();
+            seen.Clear();
+            return room.width >= 160f && room.height >= 60f ? room : r; // a view too small for that: as before
+        }
+
+        /// <summary>
+        /// The room left beside an overlay: one taller than wide (a column) moves the view's side it is at in; a bar moves its top
+        /// or its bottom.
+        /// </summary>
+        internal static Rect Around(Rect view, Rect overlay)
+        {
+            if (!view.Overlaps(overlay)) return view;
+            if (overlay.height >= overlay.width)
+            {
+                if (overlay.center.x < view.center.x) view.xMin = Mathf.Max(view.xMin, overlay.xMax + 4f);
+                else view.xMax = Mathf.Min(view.xMax, overlay.xMin - 4f);
+            }
+            else if (overlay.center.y < view.center.y) view.yMin = Mathf.Max(view.yMin, overlay.yMax + 4f);
+            else view.yMax = Mathf.Min(view.yMax, overlay.yMin - 4f);
+            return view;
+        }
         const float Gap = 6f;
 
         static float Width(List<Item> items)

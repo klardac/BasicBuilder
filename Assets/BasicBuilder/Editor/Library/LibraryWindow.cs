@@ -27,14 +27,63 @@ namespace BasicBuilder.EditorTools
 
         // M10.1: drawn in the Basic Builder window too (one tab there, its tool's)
         EditorWindow host;
-        Rect Area => host != null ? new Rect(0f, 0f, host.position.width - BasicBuilderWindow.ToolWidth - 12f, host.position.height) : position;
+        float hostWidth;
+        bool Hosted => host != null;
+        Rect Area => host != null ? new Rect(0f, 0f, hostWidth, host.position.height) : position;
         void Redraw() { if (host != null) host.Repaint(); else Repaint(); }
 
-        internal void DrawIn(EditorWindow w, int t)
+        /// <summary>
+        /// A tab drawn in the Basic Builder window, <paramref name="width"/> wide, in its furniture catalogue's look (M10.6: All /
+        /// Favorites / Recent, a category menu, the same tiles and states). With <paramref name="find"/>: the windows, doors,
+        /// materials and presets whose names have its words (the window's search); how many.
+        /// </summary>
+        internal int DrawIn(EditorWindow w, int t, float width, string find = null)
         {
             host = w;
+            hostWidth = width;
+            if (find != null) return Found(find);
             tab = t;
             Body();
+            return 0;
+        }
+
+        int Found(string find)
+        {
+            string wasSearch = search, wasCategory = category;
+            int n = 0;
+            try
+            {
+                search = find;
+                category = "All";
+                if (Library.Installed)
+                {
+                    int openings = Library.Openings.Count(d => Matches(d.name, find)), materials = Library.Materials.Count(d => Matches(d.name, find));
+                    if (openings > 0) { GUILayout.Label("Windows & Doors", EditorStyles.boldLabel); tab = 0; Openings(); n += openings; }
+                    if (materials > 0) { GUILayout.Label("Materials", EditorStyles.boldLabel); tab = 1; Materials(); n += materials; }
+                }
+                var presets = PlanPresets.All().Where(x => Matches(x.name, find) || Matches(x.kind.ToString(), find)).ToList();
+                if (presets.Count > 0) { GUILayout.Label("Presets", EditorStyles.boldLabel); PresetTiles(presets); n += presets.Count; }
+            }
+            finally { search = wasSearch; category = wasCategory; }
+            return n;
+        }
+
+        // the catalogue's controls: the shelf (All, Favorites, Recent), the category menu, what a click does
+        void Controls()
+        {
+            var shelves = tab == 0 ? new[] { "All", "Favorites" } : new[] { "All", "Favorites", "Recent" };
+            var kinds = tab == 0 ? new[] { "Windows", "Doors", "Niches" } : new[] { "Floor", "Wall", "Roof", "Openings", "Mine" };
+            if (!shelves.Contains(category) && !kinds.Contains(category)) category = "All";
+            int was = System.Array.IndexOf(shelves, category);
+            int s = GUILayout.Toolbar(Mathf.Max(0, was), shelves, EditorStyles.miniButton, GUILayout.Width(Mathf.Min(hostWidth, 260f)));
+            if (s != Mathf.Max(0, was)) category = shelves[s];
+            var names = new string[kinds.Length + 1];
+            names[0] = "Every Category";
+            System.Array.Copy(kinds, 0, names, 1, kinds.Length);
+            int k = System.Array.IndexOf(kinds, category) + 1;
+            int c = EditorGUILayout.Popup(k, names, GUILayout.Width(Mathf.Min(150f, hostWidth * 0.5f - 4f)));
+            if (c != k) category = c == 0 ? "All" : kinds[c - 1];
+            EditorGUILayout.LabelField(tab == 0 ? "Click: place it on walls. Drag: onto a wall." : "Click: paint with it. Drag: onto a face or into a material field.", EditorStyles.miniLabel);
         }
 
         void OnGUI()
@@ -61,15 +110,24 @@ namespace BasicBuilder.EditorTools
                                         "you made to the library's own materials and prefabs.", MessageType.Warning);
                 if (GUILayout.Button("Update")) UpdateLibrary();
             }
-            var cats = tab == 0 ? new[] { "All", "Favorites", "Windows", "Doors", "Niches" } : new[] { "All", "Favorites", "Recent", "Floor", "Wall", "Roof", "Openings", "Mine" };
-            if (!cats.Contains(category)) category = "All";
-            category = cats[GUILayout.Toolbar(System.Array.IndexOf(cats, category), cats, EditorStyles.miniButton)];
-            search = EditorGUILayout.TextField(search, EditorStyles.toolbarSearchField);
-            EditorGUILayout.LabelField(tab == 0 ? "Drag onto a wall, or click to place with the Place Openings tool." : "Drag onto a part's face in the Scene view or into a material field.",
-                EditorStyles.centeredGreyMiniLabel);
-            scroll = EditorGUILayout.BeginScrollView(scroll);
-            if (tab == 0) Openings(); else Materials();
-            EditorGUILayout.EndScrollView();
+            if (Hosted)
+            {
+                search = ""; // the window's search finds them
+                Controls();
+                if (tab == 0) Openings(); else Materials();
+            }
+            else
+            {
+                var cats = tab == 0 ? new[] { "All", "Favorites", "Windows", "Doors", "Niches" } : new[] { "All", "Favorites", "Recent", "Floor", "Wall", "Roof", "Openings", "Mine" };
+                if (!cats.Contains(category)) category = "All";
+                category = cats[GUILayout.Toolbar(System.Array.IndexOf(cats, category), cats, EditorStyles.miniButton)];
+                search = EditorGUILayout.TextField(search, EditorStyles.toolbarSearchField);
+                EditorGUILayout.LabelField(tab == 0 ? "Drag onto a wall, or click to place with the Place Openings tool." : "Drag onto a part's face in the Scene view or into a material field.",
+                    EditorStyles.centeredGreyMiniLabel);
+                scroll = EditorGUILayout.BeginScrollView(scroll);
+                if (tab == 0) Openings(); else Materials();
+                EditorGUILayout.EndScrollView();
+            }
             using (new EditorGUILayout.HorizontalScope())
             {
                 GUILayout.FlexibleSpace();
@@ -94,8 +152,9 @@ namespace BasicBuilder.EditorTools
                 if (GUILayout.Button(part != null ? $"Save Selected {ObjectNames.NicifyVariableName(part.GetType().Name.Replace("Builder", ""))} As Preset" : "Select a part to save it as a preset"))
                     EditorGUIUtility.PingObject(PresetOps.Save(part, part.name));
             EditorGUILayout.LabelField("Applying a preset copies the settings, not the part's corners.", EditorStyles.centeredGreyMiniLabel);
-            scroll = EditorGUILayout.BeginScrollView(scroll);
-            presetSearch = EditorGUILayout.TextField(presetSearch, EditorStyles.toolbarSearchField);
+            if (!Hosted) scroll = EditorGUILayout.BeginScrollView(scroll);
+            if (Hosted) presetSearch = ""; // the window's search finds them
+            else presetSearch = EditorGUILayout.TextField(presetSearch, EditorStyles.toolbarSearchField);
             var list = PresetOps.All().Where(x => Matches(x.name, presetSearch)).ToList();
             using (new EditorGUILayout.HorizontalScope())
             {
@@ -123,7 +182,7 @@ namespace BasicBuilder.EditorTools
                         if (GUILayout.Button(new GUIContent("Apply", "Apply to the selected parts of this kind."), GUILayout.Width(56)))
                             foreach (var t in targets) PresetOps.Apply(p, t);
                 }
-            EditorGUILayout.EndScrollView();
+            if (!Hosted) EditorGUILayout.EndScrollView();
         }
 
         /// <summary>
@@ -135,6 +194,13 @@ namespace BasicBuilder.EditorTools
         {
             var all = PlanPresets.All().Where(x => Matches(x.name, presetSearch) || Matches(x.kind.ToString(), presetSearch)).ToList();
             if (all.Count == 0) return;
+            if (Hosted)
+            {
+                EditorGUILayout.LabelField("3.0 parts: click one to give it to the selected part, or drag it onto a part.", EditorStyles.miniLabel);
+                PresetTiles(all);
+                EditorGUILayout.Space(4);
+                return;
+            }
             EditorGUILayout.LabelField("3.0 parts (drag one onto a part in the Scene view)", EditorStyles.miniBoldLabel);
             bool picked = PlanPresets.Selected(out var d, out var kind, out int index);
             foreach (var p in all)
@@ -159,6 +225,45 @@ namespace BasicBuilder.EditorTools
             }
             EditorGUILayout.Space(4);
         }
+
+        // M10.6: the 3.0 presets as the catalogue's tiles: their kind's icon, their name; selected: the one that fits the selection
+        void PresetTiles(List<PlanPartPreset> all)
+        {
+            bool picked = PlanPresets.Selected(out var d, out var kind, out int index);
+            Grid(all.Count, 0f, 0f, (i, r) =>
+            {
+                var p = all[i];
+                bool fits = picked && PlanPresets.Fits(p, d.Plan, kind, index);
+                var pic = new Rect(r.x, r.y, r.width, r.width);
+                string what = p.kind == PartKind.Opening ? p.opening.kind.ToString() : ObjectNames.NicifyVariableName(p.kind.ToString());
+                FurnitureCatalog.Card(pic, new Rect(r.x, pic.yMax + 1f, r.width, 16f), ToolIcons.Get(IconOf(p.kind)),
+                    new GUIContent(p.name, fits ? $"{what}: click to give it to the selected {kind} of {d.name}." : $"{what}: select a 3.0 part of this kind, or drag it onto one."),
+                    r.Contains(Event.current.mousePosition), fits, Mathf.Min(48f, pic.width * 0.4f));
+                Interact(pic, p, () =>
+                {
+                    if (fits) PlanPresets.Apply(d, p, kind, index);
+                    else { EditorGUIUtility.PingObject(p); host?.ShowNotification(new GUIContent($"Select a 3.0 {what.ToLowerInvariant()} first, or drag the preset onto one."), 2.5); }
+                }, false);
+            });
+        }
+
+        static string IconOf(PartKind k) => k switch
+        {
+            PartKind.Wall or PartKind.Edge => "walls",
+            PartKind.Opening => "openings",
+            PartKind.Floor => "floor",
+            PartKind.Roof or PartKind.RoofPart => "roof",
+            PartKind.Stairs => "stairs",
+            PartKind.Railing => "railing",
+            PartKind.Column => "columns",
+            PartKind.Array => "array",
+            PartKind.Cutter => "cutter",
+            PartKind.Moulding => "moulding",
+            PartKind.Rug => "rug",
+            PartKind.Room => "room",
+            PartKind.Furniture => "furniture",
+            _ => "styles",
+        };
 
         bool roomsTab;
 
@@ -287,6 +392,15 @@ namespace BasicBuilder.EditorTools
                 var d = defs[i];
                 var prefab = Library.Prefab(d.name);
                 var icon = Library.Icon(d.name);
+                if (Hosted)
+                {
+                    var pic = new Rect(r.x, r.y, r.width, r.width);
+                    bool on = prefab != null && UnityEditor.EditorTools.ToolManager.activeToolType == typeof(PlaceOpeningsTool) && PlaceOpeningsTool.Prefab == prefab;
+                    FurnitureCatalog.Card(pic, new Rect(r.x, pic.yMax + 1f, r.width, 16f), icon, new GUIContent(d.name, d.category), r.Contains(Event.current.mousePosition), on);
+                    Star(pic, d.name);
+                    Interact(pic, prefab, () => { if (prefab != null) PlaceOpeningsTool.Use(prefab); }, false);
+                    return;
+                }
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.height - 26);
                 EditorGUI.DrawRect(img, new Color(0.16f, 0.16f, 0.17f));
                 if (icon != null) GUI.DrawTexture(img, icon, ScaleMode.ScaleToFit);
@@ -306,6 +420,17 @@ namespace BasicBuilder.EditorTools
             {
                 var d = defs[i];
                 var m = Library.Mat(d.name);
+                if (Hosted)
+                {
+                    var pic = new Rect(r.x, r.y, r.width, r.width);
+                    var tex = m != null ? AssetPreview.GetAssetPreview(m) : null;
+                    if (tex == null && m != null && Ids.PreviewLoading(m)) Redraw();
+                    FurnitureCatalog.Card(pic, new Rect(r.x, pic.yMax + 1f, r.width, 16f), tex, new GUIContent(d.name, d.category), r.Contains(Event.current.mousePosition), m != null && Selection.activeObject == m);
+                    if (tex == null && Event.current.type == EventType.Repaint) EditorGUI.DrawRect(new Rect(pic.x + 1, pic.y + 1, pic.width - 2, pic.height - 2), d.tint);
+                    Star(pic, d.name);
+                    Interact(pic, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); } }, false);
+                    return;
+                }
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = m != null ? AssetPreview.GetAssetPreview(m) : null;
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
@@ -356,6 +481,7 @@ namespace BasicBuilder.EditorTools
             Grid(mine.Count, w, h, (i, r) =>
             {
                 var m = mine[i];
+                if (Tile(r, m)) return;
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = AssetPreview.GetAssetPreview(m);
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
@@ -367,6 +493,18 @@ namespace BasicBuilder.EditorTools
 
         string presetSearch = "";
         bool rules;
+
+        // M10.6: a material's tile in the Basic Builder window (false: not in it, drawn as before)
+        bool Tile(Rect r, Material m)
+        {
+            if (!Hosted) return false;
+            var pic = new Rect(r.x, r.y, r.width, r.width);
+            var tex = AssetPreview.GetAssetPreview(m);
+            if (tex == null && Ids.PreviewLoading(m)) Redraw();
+            FurnitureCatalog.Card(pic, new Rect(r.x, pic.yMax + 1f, r.width, 16f), tex, new GUIContent(m.name), r.Contains(Event.current.mousePosition), Selection.activeObject == m);
+            Interact(pic, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); }, false);
+            return true;
+        }
 
         /// <summary>Case-blind search in names (all words must appear).</summary>
         internal static bool Matches(string name, string query) =>
@@ -394,6 +532,7 @@ namespace BasicBuilder.EditorTools
             Grid(list.Count, w, h, (i, r) =>
             {
                 var m = list[i];
+                if (Tile(r, m)) return;
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = AssetPreview.GetAssetPreview(m);
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
@@ -406,6 +545,15 @@ namespace BasicBuilder.EditorTools
         /// <summary>Lays out cells in rows that fit the window.</summary>
         void Grid(int count, float w, float h, System.Action<int, Rect> cell)
         {
+            if (Hosted)
+            {
+                // M10.6: the furniture catalogue's columns and sizes (the window scrolls; every tile drawn)
+                var (columns, size) = FurnitureCatalog.Layout(hostWidth);
+                float row = size + 18f + FurnitureCatalog.Gap;
+                var at = GUILayoutUtility.GetRect(hostWidth, ((count + columns - 1) / columns) * row);
+                for (int i = 0; i < count; i++) cell(i, new Rect(at.x + (i % columns) * (size + FurnitureCatalog.Gap), at.y + (i / columns) * row, size, size + 18f));
+                return;
+            }
             int cols = Mathf.Max(1, Mathf.FloorToInt((Area.width - 20f) / w));
             int rows = (count + cols - 1) / cols;
             var area = GUILayoutUtility.GetRect(cols * w, rows * h);
@@ -447,11 +595,11 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Click (the action) or drag (the asset) from a cell.</summary>
-        static void Interact(Rect r, Object asset, System.Action click)
+        static void Interact(Rect r, Object asset, System.Action click, bool line = true)
         {
             var e = Event.current;
             int id = GUIUtility.GetControlID(FocusType.Passive, r);
-            if (r.Contains(e.mousePosition)) EditorGUI.DrawRect(new Rect(r.x, r.y, r.width, 2f), new Color(1f, 0.55f, 0.15f));
+            if (line && r.Contains(e.mousePosition)) EditorGUI.DrawRect(new Rect(r.x, r.y, r.width, 2f), new Color(1f, 0.55f, 0.15f));
             switch (e.GetTypeForControl(id))
             {
                 case EventType.MouseDown when r.Contains(e.mousePosition) && e.button == 0:

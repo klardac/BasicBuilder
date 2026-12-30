@@ -134,7 +134,7 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(d.Plan.walls[0].corners[0].edge, BuilderContext.ActivePlanPart.id);
             Assert.AreEqual(PartKind.Edge, BuilderContext.ActiveSubElement);
             Assert.AreEqual(d.Plan.walls[0].level, BuilderContext.ActiveLevelId);
-            StringAssert.Contains("Level 1", SystemIndicator.Look().text);
+            StringAssert.DoesNotContain("Level", SystemIndicator.Look().text, "M10.6: the level is on the level menu beside it, once");
             Assert.AreEqual(0, Selection.objects.Length, "Unity's selection is left alone");
             Assert.AreEqual(group, Undo.GetCurrentGroup(), "selecting is no Undo step");
             Assert.AreEqual(name, Undo.GetCurrentGroupName());

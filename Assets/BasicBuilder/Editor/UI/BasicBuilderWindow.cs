@@ -88,11 +88,10 @@ namespace BasicBuilder.EditorTools
                 Rail();
                 using (new EditorGUILayout.VerticalScope())
                 {
-                    // the library's tabs scroll themselves
-                    bool own = string.IsNullOrEmpty(search) && (tool == Tool.Openings || tool == Tool.Materials || tool == Tool.Presets);
-                    if (!own) scroll = EditorGUILayout.BeginScrollView(scroll);
+                    // M10.6: one scroll for every tool (the library's tabs too), up and down only: the tiles fit the width
+                    scroll = EditorGUILayout.BeginScrollView(scroll, false, false, GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none);
                     if (string.IsNullOrEmpty(search)) Panel(); else Results();
-                    if (!own) EditorGUILayout.EndScrollView();
+                    EditorGUILayout.EndScrollView();
                 }
             }
             Bottom();
@@ -100,7 +99,7 @@ namespace BasicBuilder.EditorTools
 
         internal const float ToolWidth = 112f, NarrowWidth = 40f;
 
-        float PanelWidth => position.width - (Narrow ? NarrowWidth : ToolWidth) - 36f; // its scroll bar and margins
+        internal float PanelWidth => position.width - (Narrow ? NarrowWidth : ToolWidth) - 36f; // its scroll bar and margins
 
         // the tools, each with its icon (folded: icons only)
         void Rail()
@@ -112,7 +111,7 @@ namespace BasicBuilder.EditorTools
                     var icon = ToolIcons.Get(IconOf(t));
                     var content = Narrow ? new GUIContent(icon, t + ": " + tip) : new GUIContent(" " + t, icon, tip);
                     var r = GUILayoutUtility.GetRect(content, RailStyle, GUILayout.Height(30f), GUILayout.ExpandWidth(true));
-                    bool on = tool == t;
+                    bool on = tool == t && string.IsNullOrEmpty(search); // M10.6: a search goes through every tool: none is lit
                     if (on) EditorGUI.DrawRect(r, new Color(DirectEdit.Accent.r, DirectEdit.Accent.g, DirectEdit.Accent.b, 0.22f));
                     if (on) EditorGUI.DrawRect(new Rect(r.x, r.y, 3f, r.height), DirectEdit.Accent);
                     else if (r.Contains(Event.current.mousePosition)) EditorGUI.DrawRect(r, new Color(0.5f, 0.5f, 0.5f, 0.12f));
@@ -141,7 +140,7 @@ namespace BasicBuilder.EditorTools
         // what the search finds: every tool's commands, the furniture, the presets
         void Results()
         {
-            GUILayout.Label("Results", EditorStyles.largeLabel);
+            GUILayout.Label("Results in every tool", EditorStyles.largeLabel);
             var found = new List<Cmd>();
             foreach (var (t, _) in Tools) foreach (var c in Commands(t)) if (FurnitureCatalog.Matches(c.name + " " + t + " " + c.tip, search)) found.Add(c);
             if (found.Count > 0) Tiles(found);
@@ -151,9 +150,8 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label("Furniture", EditorStyles.boldLabel);
                 FurnitureCatalog.Draw(this, PanelWidth, search, false);
             }
-            if (FurnitureCatalog.Matches("presets styles windows doors walls library", search))
-                Tiles(new List<Cmd> { new Cmd("Presets", "Saved windows, doors and walls; your presets and buildings.", "styles", () => { tool = Tool.Presets; search = ""; }) });
-            if (found.Count == 0 && models.Count == 0) EditorGUILayout.HelpBox("Nothing matches \"" + search + "\".", MessageType.None);
+            int library = Lib().DrawIn(this, -1, PanelWidth, search); // M10.6: windows, doors, materials and presets that match
+            if (found.Count == 0 && models.Count == 0 && library == 0) EditorGUILayout.HelpBox("Nothing matches \"" + search + "\".", MessageType.None);
         }
 
         // ------------------------------------------------------------------ header: the building, its level, the system
@@ -195,7 +193,8 @@ namespace BasicBuilder.EditorTools
         {
             public readonly string name, tip, icon;
             public readonly Action run;
-            public Cmd(string name, string tip, string icon, Action run) { this.name = name; this.tip = tip; this.icon = icon; this.run = run; }
+            public readonly Func<bool> on; // M10.6: on now (its tool active, its view on)
+            public Cmd(string name, string tip, string icon, Action run, Func<bool> on = null) { this.name = name; this.tip = tip; this.icon = icon; this.run = run; this.on = on; }
         }
 
         /// <summary>A tool's commands (its tiles; the search goes through them all).</summary>
@@ -205,26 +204,26 @@ namespace BasicBuilder.EditorTools
             switch (t)
             {
                 case Tool.Build:
-                    l.Add(new Cmd("House", "A finished house in a rectangle.", "house", () => DrawTool.Activate(DrawTool.Mode.House)));
-                    l.Add(new Cmd("Wall", "Walls by their corners.", "walls", () => DrawTool.Activate(DrawTool.Mode.Walls)));
-                    l.Add(new Cmd("Room", "A room by two corners.", "room", () => DrawTool.Activate(DrawTool.Mode.Room)));
-                    l.Add(new Cmd("Floor", "A floor by its corners.", "floor", () => DrawTool.Activate(DrawTool.Mode.Floor)));
-                    l.Add(new Cmd("Column", "Click to place columns.", "columns", PlaceColumnsTool.Activate));
-                    l.Add(new Cmd("Railing", "A railing by its corners.", "railing", () => DrawTool.Activate(DrawTool.Mode.Railing)));
-                    l.Add(new Cmd("Mirror / Array", "Mirror the selection, or give it an array.", "mirror", MirrorArrayTool.Activate));
-                    l.Add(new Cmd("Measure", "Click two points for their distance.", "measure", MeasureTool.Activate));
+                    l.Add(new Cmd("House", "A finished house in a rectangle.", "house", () => DrawTool.Activate(DrawTool.Mode.House), () => Drawing(DrawTool.Mode.House)));
+                    l.Add(new Cmd("Wall", "Walls by their corners.", "walls", () => DrawTool.Activate(DrawTool.Mode.Walls), () => Drawing(DrawTool.Mode.Walls)));
+                    l.Add(new Cmd("Room", "A room by two corners.", "room", () => DrawTool.Activate(DrawTool.Mode.Room), () => Drawing(DrawTool.Mode.Room)));
+                    l.Add(new Cmd("Floor", "A floor by its corners.", "floor", () => DrawTool.Activate(DrawTool.Mode.Floor), () => Drawing(DrawTool.Mode.Floor)));
+                    l.Add(new Cmd("Column", "Click to place columns.", "columns", PlaceColumnsTool.Activate, Active<PlaceColumnsTool>));
+                    l.Add(new Cmd("Railing", "A railing by its corners.", "railing", () => DrawTool.Activate(DrawTool.Mode.Railing), () => Drawing(DrawTool.Mode.Railing)));
+                    l.Add(new Cmd("Mirror / Array", "Mirror the selection, or give it an array.", "mirror", MirrorArrayTool.Activate, Active<MirrorArrayTool>));
+                    l.Add(new Cmd("Measure", "Click two points for their distance.", "measure", MeasureTool.Activate, Active<MeasureTool>));
                     l.Add(new Cmd("Buildings", "Every building of the scene: its levels, its system, bake and export (the Building Manager).", "fit", BuildingManager.Open));
                     break;
                 case Tool.Openings:
-                    l.Add(new Cmd("Place Openings", "Click walls to add windows, doors and niches.", "openings", PlaceOpeningsTool.Activate));
+                    l.Add(new Cmd("Place Openings", "Click walls to add windows, doors and niches.", "openings", PlaceOpeningsTool.Activate, Active<PlaceOpeningsTool>));
                     break;
                 case Tool.Rooms:
-                    l.Add(new Cmd("Draw Room", "A room by two corners.", "room", () => DrawTool.Activate(DrawTool.Mode.Room)));
-                    l.Add(new Cmd("Show Rooms", "Every room's name and floor area in the Scene view (again: off).", "rooms", () => { RoomLabels.Show = !RoomLabels.Show; SceneView.RepaintAll(); }));
+                    l.Add(new Cmd("Draw Room", "A room by two corners.", "room", () => DrawTool.Activate(DrawTool.Mode.Room), () => Drawing(DrawTool.Mode.Room)));
+                    l.Add(new Cmd("Show Rooms", "Every room's name and floor area in the Scene view (again: off).", "rooms", () => { RoomLabels.Show = !RoomLabels.Show; SceneView.RepaintAll(); }, () => RoomLabels.Show));
                     break;
                 case Tool.Roof:
                     l.Add(new Cmd("Add Roof", "A roof on the selected closed wall, or at the view's centre.", "roof", AddRoof.Place));
-                    l.Add(new Cmd("Hide Roofs", "Roofs out of the view and of picking, to edit under them (again: back).", "roof window", () => ViewCommands.HideRoofs(!PlanMeshes.HideRoofs)));
+                    l.Add(new Cmd("Hide Roofs", "Roofs out of the view and of picking, to edit under them (again: back).", "roof window", () => ViewCommands.HideRoofs(!PlanMeshes.HideRoofs), () => PlanMeshes.HideRoofs));
                     break;
                 case Tool.Stairs:
                     foreach (StairPreset p in Enum.GetValues(typeof(StairPreset)))
@@ -236,7 +235,7 @@ namespace BasicBuilder.EditorTools
                     l.Add(new Cmd("Spiral", "Spiral stairs at the view's centre, on the active level.", "stairs", AddStairs.Spiral));
                     break;
                 case Tool.Materials:
-                    l.Add(new Cmd("Paint", "Click faces to give them the library's selected material.", "paint", () => ToolManager.SetActiveTool<PaintTool>()));
+                    l.Add(new Cmd("Paint", "Click faces to give them the library's selected material.", "paint", () => ToolManager.SetActiveTool<PaintTool>(), Active<PaintTool>));
                     break;
                 case Tool.Presets:
                     l.Add(new Cmd("Styles", "Saved windows, doors and walls.", "styles", StylesWindow.Open));
@@ -244,6 +243,9 @@ namespace BasicBuilder.EditorTools
             }
             return l;
         }
+
+        static bool Active<T>() => ToolManager.activeToolType == typeof(T);
+        static bool Drawing(DrawTool.Mode m) => Active<DrawTool>() && DrawTool.CurrentMode == m;
 
         void Panel()
         {
@@ -272,10 +274,14 @@ namespace BasicBuilder.EditorTools
                 var c = cmds[i];
                 var r = new Rect(area.x + (i % cols) * (w + gap), area.y + (i / cols) * (h + gap), w, h);
                 bool hover = r.Contains(e.mousePosition);
+                bool on = c.on != null && c.on();
                 if (e.type == EventType.Repaint)
                 {
+                    // M10.6: on (the accent's back and a thick frame), hover (a lighter back, a thin frame), neither
+                    var a = DirectEdit.Accent;
                     EditorGUI.DrawRect(r, EditorGUIUtility.isProSkin ? new Color(1f, 1f, 1f, hover ? 0.1f : 0.05f) : new Color(0f, 0f, 0f, hover ? 0.1f : 0.05f));
-                    if (hover) EditorGUI.DrawRect(new Rect(r.x, r.yMax - 2f, r.width, 2f), DirectEdit.Accent);
+                    if (on) { EditorGUI.DrawRect(r, new Color(a.r, a.g, a.b, 0.22f)); Outline(r, a, 2f); }
+                    else if (hover) Outline(r, new Color(a.r, a.g, a.b, 0.55f), 1f);
                     var icon = ToolIcons.Get(c.icon);
                     if (icon != null) GUI.DrawTexture(new Rect(r.center.x - 16f, r.y + 8f, 32f, 32f), icon, ScaleMode.ScaleToFit);
                 }
@@ -284,6 +290,14 @@ namespace BasicBuilder.EditorTools
                 if (e.type == EventType.MouseMove && hover) Repaint();
             }
             EditorGUILayout.Space(4f);
+        }
+
+        static void Outline(Rect r, Color c, float w)
+        {
+            EditorGUI.DrawRect(new Rect(r.x, r.y, r.width, w), c);
+            EditorGUI.DrawRect(new Rect(r.x, r.yMax - w, r.width, w), c);
+            EditorGUI.DrawRect(new Rect(r.x, r.y, w, r.height), c);
+            EditorGUI.DrawRect(new Rect(r.xMax - w, r.y, w, r.height), c);
         }
 
         static GUIStyle tileName;
@@ -295,13 +309,18 @@ namespace BasicBuilder.EditorTools
             EditorGUILayout.HelpBox("Or right-click a floor in the Scene view: Add Furniture Here. A selected piece: drag it, turn it with its ring, its handles size it; right-click it for Duplicate, Mirror and Make Array.", MessageType.None);
         }
 
-        // the library's tab, drawn here (its own window draws the same)
+        LibraryWindow Lib()
+        {
+            if (library == null) library = CreateInstance<LibraryWindow>();
+            library.hideFlags = HideFlags.HideAndDontSave;
+            return library;
+        }
+
+        // the library's tab, drawn here in the catalogue's tiles (M10.6; its own window keeps its look)
         void Library(int tab)
         {
             EditorGUILayout.Space(6f);
-            if (library == null) library = CreateInstance<LibraryWindow>();
-            library.hideFlags = HideFlags.HideAndDontSave;
-            library.DrawIn(this, tab);
+            Lib().DrawIn(this, tab, PanelWidth);
         }
 
         // ------------------------------------------------------------------ bottom bar

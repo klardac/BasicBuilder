@@ -42,6 +42,14 @@ namespace BasicBuilder.EditorTools
 
         static Vector3 Flat(Vector2 v, float y) => new Vector3(v.x, y, v.y);
 
+        // M10.6: where an array's source stands (a column's foot: PartPoint knows no columns, an array of columns had no handles)
+        static bool SourcePoint(BuildingPlan p, PartId id, out Vector3 at)
+        {
+            var c = p.columns.Find(x => x.id == id);
+            if (c != null) { at = Flat(c.position, Elevation(p, c.level) + c.baseOffset); return true; }
+            return PlanGeometry.PartPoint(p, id, out at);
+        }
+
         // a column's height as drawn (Auto Height: its level's clear height)
         static float ColumnHeight(BuildingPlan p, PlanColumn c)
         {
@@ -148,7 +156,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.Array:
                 {
                     var a = p.arrays[part.index];
-                    if (a.type != ArrayType.Linear && a.type != ArrayType.Grid || a.sources.Count == 0 || !PlanGeometry.PartPoint(p, a.sources[0], out var o)) break;
+                    if (a.type != ArrayType.Linear && a.type != ArrayType.Grid || a.sources.Count == 0 || !SourcePoint(p, a.sources[0], out var o)) break;
                     void Axis(Vector3 step, int count, Grip spacing, Grip number)
                     {
                         if (step.sqrMagnitude < 1e-6f) return;

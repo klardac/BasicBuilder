@@ -29,12 +29,7 @@ namespace BasicBuilder.EditorTools
         {
             var kind = BuilderContext.ActiveBackend;
             string where = BuilderContext.ActiveBuilding != null ? " · " + BuilderContext.ActiveBuilding.name : "";
-            if (BuilderContext.ActiveBuilding is Building b && b.ActiveLevel != null) where += " · " + b.ActiveLevel.name;
-            if (BuilderContext.ActiveBuilding is BuildingData d && !BuilderContext.ActiveLevelId.IsNone)
-            {
-                int i = d.Plan.levels.FindIndex(l => l.id == BuilderContext.ActiveLevelId);
-                if (i >= 0) where += " · Level " + (i + 1);
-            }
+            // M10.6: the level is the level menu's, beside it (once)
             return kind switch
             {
                 BackendKind.Legacy => ("Legacy 2.x" + where, "This building is made with Basic Builder 2.x (its parts are GameObjects).", Mark(0.6f, 0.6f, 0.6f)),

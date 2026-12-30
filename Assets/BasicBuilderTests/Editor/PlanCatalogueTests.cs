@@ -1,3 +1,4 @@
+using System.Linq;
 using BasicBuilder.EditorTools;
 using NUnit.Framework;
 using UnityEditor;
@@ -77,8 +78,10 @@ namespace BasicBuilder.Tests
             var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(11f, 9f, 1), "House");
             PlanMeshes.Build(d);
             DirectEdit.ClearSelection();
-            Assert.IsNull(FurnitureCatalog.Click(FurnitureType.Chair, 0, out var why), "nothing selected");
+            Assert.AreEqual("Placing", FurnitureCatalog.Click(FurnitureType.Chair, 0, out var why), "nothing selected: placed by hand");
             Assert.IsNotNull(why);
+            Assert.AreEqual((FurnitureType.Chair, 0), FurnitureCatalog.Placing);
+            FurnitureCatalog.Placing = null;
             var room = d.Plan.rooms[0].id;
             DirectEdit.SelectId(d, room);
             Assert.AreEqual("Added", FurnitureCatalog.Click(FurnitureType.Chair, 1, out _));
@@ -94,6 +97,35 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(f.position, g.position, "its place kept");
             Undo.PerformUndo();
             Assert.AreEqual(FurnitureType.Chair, BuildingPlanOps.Furniture(d.Plan, id).model.type, "one Undo step");
+        }
+
+        [Test]
+        public void AFullRoom_AddsNothing_AndThePieceIsPlacedByHand()
+        {
+            // M10.5b (Astra): no free place never puts the piece at the room's middle (into the others)
+            var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(5f, 4f, 1), "House");
+            PlanMeshes.Build(d);
+            float Area(PlanRoom r) { var b = new Bounds(); bool any = false; foreach (var q in PlanGeometry.RoomOutline(d.Plan, r)) { var v = new Vector3(q.position.x, 0f, q.position.y); if (!any) { b = new Bounds(v, Vector3.zero); any = true; } else b.Encapsulate(v); } return b.size.x * b.size.z; }
+            var room = d.Plan.rooms.OrderByDescending(Area).First().id; // the largest (the hall takes no bed)
+            PartId last = PartId.None;
+            int added = 0;
+            for (int i = 0; i < 40; i++)
+            {
+                Undo.IncrementCurrentGroup();
+                last = PlanFurnitureRules.AddToRoom(d, room, FurnitureType.DoubleBed);
+                if (last.IsNone) break;
+                added++;
+            }
+            Assert.IsTrue(last.IsNone, "the room fills up");
+            Assert.Greater(added, 0);
+            Assert.AreEqual(added, d.Plan.furniture.Count, "nothing added by the call that found no place");
+            Assert.IsNotNull(PlanFurnitureRules.NoPlace);
+            StringAssert.Contains("Click a floor", PlanFurnitureRules.NoPlace);
+            DirectEdit.SelectId(d, room);
+            Assert.AreEqual("Placing", FurnitureCatalog.Click(FurnitureType.DoubleBed, 0, out var why));
+            Assert.AreEqual(PlanFurnitureRules.NoPlace, why, "the reason shown");
+            Assert.AreEqual(added, d.Plan.furniture.Count);
+            FurnitureCatalog.Placing = null;
         }
     }
 }

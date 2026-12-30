@@ -152,6 +152,25 @@ namespace BasicBuilder.EditorTools
             return false;
         }
 
+        static readonly List<Rect> taken = new List<Rect>();
+
+        /// <summary>
+        /// M10.6: a label's place off <paramref name="taken"/> (handles, the toolbar, the other labels): where it is, else moved
+        /// below, above, right or left, a step further each round; where it is when nothing is free.
+        /// </summary>
+        internal static Rect Clear(Rect r, List<Rect> taken)
+        {
+            bool Hit(Rect t) { foreach (var x in taken) if (t.Overlaps(x)) return true; return false; }
+            if (!Hit(r)) return r;
+            for (int k = 1; k <= 3; k++)
+                foreach (var o in new[] { new Vector2(0f, 24f), new Vector2(0f, -24f), new Vector2(r.width + 6f, 0f), new Vector2(-r.width - 6f, 0f) })
+                {
+                    var t = new Rect(r.position + o * k, r.size);
+                    if (!Hit(t)) return t;
+                }
+            return r;
+        }
+
         static void OnGUI(SceneView view)
         {
             var e = Event.current;
@@ -164,13 +183,24 @@ namespace BasicBuilder.EditorTools
             Handles.BeginGUI();
             var rects = new List<Rect>();
             var cam = view.camera.transform;
+            // M10.6: what a label keeps off: the part's handles and each other (a small part's labels and handles apart)
+            taken.Clear();
+            foreach (var h in SmartHandles.Of(d, part))
+            {
+                var w = d.transform.TransformPoint(h.at);
+                if (Vector3.Dot(w - cam.position, cam.forward) <= 0f) continue;
+                var hg = HandleUtility.WorldToGUIPoint(w);
+                taken.Add(new Rect(hg.x - 10f, hg.y - 10f, 20f, 20f));
+            }
+            if (ContextToolbar.Shown(view, out var bar)) taken.Add(bar);
             foreach (var l in labels)
             {
                 if (Vector3.Dot(l.world - cam.position, cam.forward) <= 0f) continue;
                 var g = HandleUtility.WorldToGUIPoint(l.world);
                 bool mine = editing == l.size;
                 string shownText = Units.Length(l.value);
-                var r = new Rect(g.x - 34f, g.y - 10f, 68f, 20f);
+                var r = Clear(new Rect(g.x - 34f, g.y - 10f, 68f, 20f), taken);
+                taken.Add(r);
                 rects.Add(r);
                 if (mine)
                 {

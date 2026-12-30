@@ -67,7 +67,20 @@ namespace BasicBuilder.EditorTools
             m.AddItem(new GUIContent(path + "Focus Selection"), false, FocusSelection);
             m.AddItem(new GUIContent(path + "Hide Roofs"), PlanMeshes.HideRoofs, () => HideRoofs(!PlanMeshes.HideRoofs));
             m.AddItem(new GUIContent(path + "Show All"), false, ShowAll);
+            m.AddSeparator(path);
+            m.AddItem(new GUIContent(path + "Hide Collider Lines..."), false, ColliderLinesHelp);
         }
+
+        /// <summary>
+        /// M10.6 (Astra, B): the green lines over a selected building are Unity's collider gizmos. Basic Builder never changes
+        /// Unity's Gizmos settings; this says where they are switched off (and back).
+        /// </summary>
+        internal const string ColliderLines =
+            "The green lines over a selected building are Unity's collider gizmos (its walls' and floors' colliders). Basic Builder leaves Unity's Gizmos settings as they are.\n\n" +
+            "To hide them: in the Scene view's top bar, open the Gizmos menu (the sphere's arrow), find Mesh Collider and Box Collider under Built-in Components and untick their boxes. " +
+            "Tick them again to see the colliders. Or switch every gizmo off and on with the Gizmos button itself. The colliders themselves are unchanged.";
+
+        static void ColliderLinesHelp() => EditorUtility.DisplayDialog("Hide Collider Lines", ColliderLines, "OK");
     }
 
     /// <summary>The View menu on the Basic Builder toolbar.</summary>
