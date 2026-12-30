@@ -17,6 +17,14 @@ namespace BasicBuilder.EditorTools
             step = 2f;
             lo = hi = Vector2.zero;
             if (BuildingPlanOps.Column(p, source) is PlanColumn c) { step = Mathf.Max(c.width, c.depth) + 1.6f; lo = hi = c.position; return true; }
+            if (BuildingPlanOps.Furniture(p, source) is PlanFurniture fu) // M9.8
+            {
+                BuildingPlanOps.FurniturePlace(p, fu, out var at, out _);
+                var half = fu.model != null ? fu.model.size * 0.5f : Vector3.one * 0.5f;
+                lo = at - new Vector2(half.x, half.z); hi = at + new Vector2(half.x, half.z);
+                step = (fu.model != null ? Mathf.Max(fu.model.size.x, fu.model.size.z) : 1f) + 0.2f;
+                return true;
+            }
             if (BuildingPlanOps.Stairs(p, source) is PlanStairs st) { step = st.width + 1f; lo = hi = st.position; return true; }
             if (BuildingPlanOps.Wall(p, source) is PlanWall w)
             {

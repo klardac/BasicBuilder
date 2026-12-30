@@ -58,6 +58,7 @@ namespace BasicBuilder.EditorTools
                 case FurnitureType.Bench: Bench(mb, s, style); break;
                 case FurnitureType.ShoeCabinet: Case(mb, s, style, true, Wood, 0.025f, 0.01f, (1f, s.x > 0.6f ? 2 : 1, false)); break;
             }
+            if (m.mirrored) mb.MirrorX();
         }
 
         internal static readonly string[] Categories = { "Living Room", "Bedroom", "Kitchen", "Study", "Bathroom", "General" };

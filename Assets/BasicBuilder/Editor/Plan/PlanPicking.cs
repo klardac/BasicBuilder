@@ -223,6 +223,7 @@ namespace BasicBuilder.EditorTools
             var toLocal = d.transform.worldToLocalMatrix;
             foreach (var it in PlanFurnitureDraw.Items(d))
             {
+                if (it.copy) continue;
                 var inv = it.local.inverse * toLocal;
                 var r = new Ray(inv.MultiplyPoint3x4(ray.origin), inv.MultiplyVector(ray.direction));
                 float scale = r.direction.magnitude;

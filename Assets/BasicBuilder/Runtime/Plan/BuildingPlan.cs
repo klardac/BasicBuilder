@@ -67,6 +67,12 @@ namespace BasicBuilder
     public enum FurnitureSource { Generated = 0, Prefab = 1 }
 
     /// <summary>The generated models (M9.7b).</summary>
+    /// <summary>
+    /// M9.8: what a prefab piece of furniture is in Play Mode. Persistent: made once near the camera or a player and kept (its
+    /// state is the game's). Stateless: made near them and, when they are gone, back to a pool for the next house.
+    /// </summary>
+    public enum FurnitureLife { Persistent = 0, Stateless = 1 }
+
     public enum FurnitureType
     {
         Table = 0, Chair = 1, Sofa = 2, DoubleBed = 3, Wardrobe = 4, Bookcase = 5,
@@ -110,6 +116,8 @@ namespace BasicBuilder
         /// <summary>Prefab source: the prefab and its scale.</summary>
         public GameObject prefab;
         [Min(0.01f)] public float scale = 1f;
+        /// <summary>M9.8: a prefab's Play Mode life.</summary>
+        public FurnitureLife life;
         public FurnitureCollider collider;
         /// <summary>The generated model's materials by slot (an empty or missing one: the model's own).</summary>
         public List<Material> materials = new List<Material>();
@@ -123,6 +131,8 @@ namespace BasicBuilder
         public Vector3 size = new Vector3(1.6f, 0.75f, 0.9f);
         [Min(0)] public int style;
         public int seed;
+        /// <summary>M9.8: its left and right swapped (a mirror's copy; a desk's pedestal on the other side).</summary>
+        public bool mirrored;
     }
 
     /// <summary>

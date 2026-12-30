@@ -217,7 +217,7 @@ namespace BasicBuilder
                     if (f == null || f.model == null) { Bad("a piece of furniture is missing"); continue; }
                     Id(f.id, "furniture");
                     if (!levels.Contains(f.level)) Bad("furniture " + f.id + " is on no level");
-                    if ((int)f.anchor < 0 || (int)f.anchor > 3 || (int)f.source < 0 || (int)f.source > 1 || (int)f.collider < 0 || (int)f.collider > 3 || (int)f.model.type < 0 || (int)f.model.type > 5)
+                    if ((int)f.anchor < 0 || (int)f.anchor > 3 || (int)f.source < 0 || (int)f.source > 1 || (int)f.collider < 0 || (int)f.collider > 3 || (int)f.model.type < 0 || (int)f.model.type > (int)FurnitureType.ShoeCabinet || (int)f.life < 0 || (int)f.life > 1)
                         Bad("furniture " + f.id + " has an unknown kind");
                     if (!Finite(f.position.x) || !Finite(f.position.y) || !Finite(f.height) || !Finite(f.rotation) || !Finite(f.along) || !Finite(f.offset) || !(f.scale > 0f)
                         || !(f.model.size.x > 0f) || !(f.model.size.y > 0f) || !(f.model.size.z > 0f)) Bad("furniture " + f.id + " has a bad size or place");

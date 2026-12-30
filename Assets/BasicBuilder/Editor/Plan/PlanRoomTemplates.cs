@@ -17,6 +17,8 @@ namespace BasicBuilder.EditorTools
         public List<PlanFloor> floors = new List<PlanFloor>();
         public List<PlanRoom> rooms = new List<PlanRoom>();
         public List<PlanArray> arrays = new List<PlanArray>();
+        /// <summary>M9.8: the rooms' furniture, where it stands (one on a wall: on the floor there, turned as it is).</summary>
+        public List<PlanFurniture> furniture = new List<PlanFurniture>();
         /// <summary>What the rooms had that the template does not keep (it reached outside them), said when saved.</summary>
         public List<string> leftOut = new List<string>();
     }
@@ -111,6 +113,16 @@ namespace BasicBuilder.EditorTools
                     if (a.sources.Count > 0 && a.sources.All(openingIds.Contains)) { t.arrays.Add(Clone(a)); continue; }
                     if (a.sources.Exists(s => used.ContainsKey(s) || openingIds.Contains(s))) t.leftOut.Add("An array of its walls or openings that reaches outside the rooms");
                 }
+            if (p.furniture != null)
+                foreach (var f in p.furniture)
+                {
+                    if (!roomIds2.Contains(f.room)) continue;
+                    var c = Clone(f);
+                    BuildingPlanOps.FurniturePlace(p, f, out c.position, out c.rotation);
+                    if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; }
+                    if (c.source == FurnitureSource.Prefab && c.prefab != null && !EditorUtility.IsPersistent(c.prefab)) t.leftOut.Add("A model that is not an asset");
+                    t.furniture.Add(c);
+                }
             foreach (var rf in p.roofs) if (rf.source == OutlineSource.FollowRoom && roomIds2.Contains(rf.follow) || rf.source == OutlineSource.FollowWall && used.ContainsKey(rf.follow)) t.leftOut.Add("A roof over them (roofs are not in room templates)");
             foreach (var c in p.cutters) if (c.targets.Exists(x => used.ContainsKey(x) || openingIds.Contains(x) || t.floors.Exists(f => f.id == x))) t.leftOut.Add("A cutter through them");
             foreach (var o in t.openings) if (o.fill == OpeningFill.Prefab && o.prefab != null && !EditorUtility.IsPersistent(o.prefab)) t.leftOut.Add("A model that is not an asset");
@@ -124,6 +136,7 @@ namespace BasicBuilder.EditorTools
                 foreach (var h in f.holes) for (int k = 0; k < h.corners.Count; k++) { var c = h.corners[k]; c.position -= origin; h.corners[k] = c; }
                 foreach (var rug in f.rugs) rug.at -= origin;
             }
+            foreach (var f in t.furniture) f.position -= origin;
             foreach (var a in t.arrays) { a.mirrorPoint -= new Vector3(origin.x, 0f, origin.y); for (int k = 0; k < a.path.Count; k++) a.path[k] -= origin; }
             // materials that are not assets would be lost with the scene: left out (their part takes the building's)
             bool lost = false;
@@ -207,7 +220,11 @@ namespace BasicBuilder.EditorTools
             {
                 if (t.rooms.Count != 1 || walls.Exists(w => w.alignment != WallAlignment.Center) || !Box(t.rooms[0], walls, out var box, out float th))
                     return $"The template's walls would lie along walls already there ({where}). Only a template of one rectangular room shares them: place it clear of them.";
-                return Shared(q, level, t, walls, openings, box, th, M, T, Yaw, made);
+                var shared = new List<PartId>();
+                if (Shared(q, level, t, walls, openings, box, th, M, T, Yaw, shared) is string refused) return refused;
+                made?.AddRange(shared);
+                Furnish(q, level, t, _ => shared.Count > 0 ? shared[0] : PartId.None, T, Yaw, flip);
+                return null;
             }
 
             q.walls.AddRange(walls);
@@ -229,7 +246,24 @@ namespace BasicBuilder.EditorTools
                 for (int k = 0; k < a.sources.Count; k++) a.sources[k] = M(a.sources[k]);
                 q.arrays.Add(a);
             }
+            Furnish(q, level, t, M, T, Yaw, flip);
             return null;
+        }
+
+        // M9.8: the template's furniture, moved, in its room (on the room's floor, if it has one); mirrored: left and right swapped
+        static void Furnish(BuildingPlan q, PartId level, PlanRoomTemplate t, System.Func<PartId, PartId> room, System.Func<Vector2, Vector2> T, System.Func<float, float> Yaw, bool flip)
+        {
+            if (t.furniture == null || t.furniture.Count == 0) return;
+            q.furniture ??= new List<PlanFurniture>();
+            foreach (var f0 in t.furniture)
+            {
+                var f = Clone(f0);
+                f.id = PartId.New(); f.level = level; f.room = room(f0.room);
+                f.floor = q.floors.Find(x => x.source == OutlineSource.FollowRoom && x.follow == f.room)?.id ?? PartId.None;
+                f.position = T(f0.position); f.rotation = Yaw(f0.rotation);
+                if (flip && f.model != null) f.model.mirrored = !f.model.mirrored;
+                q.furniture.Add(f);
+            }
         }
 
         static PlanFloor Floor(PlanFloor f0, PartId level, System.Func<PartId, PartId> M, System.Func<Vector2, Vector2> T, System.Func<float, float> Yaw, bool flip)

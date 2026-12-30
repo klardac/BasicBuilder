@@ -70,6 +70,99 @@ namespace BasicBuilder.EditorTools
             return !wall.IsNone;
         }
 
+        // ------------------------------------------------------------------ M9.8: tools
+
+        /// <summary>How near a wall face a piece dragged on the floor gets its back put against it, turned to face out (metres).</summary>
+        internal static float SnapDistance = 0.3f;
+
+        /// <summary>
+        /// A generated piece on the floor near a wall face: its back against the face, facing out; true if it was. It stays
+        /// anchored to the floor (its plan place and turn set).
+        /// </summary>
+        internal static bool Snap(BuildingPlan p, PlanFurniture f, Vector2 to)
+        {
+            if (f.anchor != FurnitureAnchor.Floor || f.source != FurnitureSource.Generated || f.model == null || SnapDistance <= 0f) return false;
+            if (!NearestFace(p, f.level, to, out var wall, out var edge, out bool left, out float along)) return false;
+            var probe = new PlanFurniture { anchor = FurnitureAnchor.Wall, wall = wall, edge = edge, left = left, along = along, model = f.model };
+            if (!BuildingPlanOps.FurniturePlace(p, probe, out var at, out float yaw) || Vector2.Distance(at, to) > SnapDistance) return false;
+            f.position = at;
+            f.rotation = Mathf.Repeat(yaw + 180f, 360f) - 180f;
+            return true;
+        }
+
+        static PlanFurniture Copy(PlanFurniture f) => JsonUtility.FromJson<PlanFurniture>(JsonUtility.ToJson(f));
+
+        // beside a piece: its width and 0.1 m along its right
+        static Vector2 Beside(BuildingPlan p, PlanFurniture f, out float yaw)
+        {
+            BuildingPlanOps.FurniturePlace(p, f, out var at, out yaw);
+            float w = (f.model != null && f.source == FurnitureSource.Generated ? f.model.size.x : 0.5f * f.scale) + 0.1f;
+            var right = Quaternion.Euler(0f, yaw, 0f) * Vector3.right;
+            return at + new Vector2(right.x, right.z) * w;
+        }
+
+        /// <summary>
+        /// A copy of a piece beside it (<paramref name="mirrored"/>: its left and right swapped), on the floor where it lands,
+        /// turned as it is; one Undo step; selected. Its id (None: refused).
+        /// </summary>
+        internal static PartId Duplicate(BuildingData d, PartId id, bool mirrored = false)
+        {
+            var made = PartId.None;
+            PlanEdits.Edit(d, mirrored ? "Mirror Furniture" : "Duplicate Furniture", p =>
+            {
+                var f = BuildingPlanOps.Furniture(p, id);
+                if (f == null) return false;
+                var c = Copy(f);
+                c.id = PartId.New();
+                c.position = Beside(p, f, out float yaw);
+                c.rotation = yaw;
+                if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; c.height = 0f; }
+                if (mirrored && c.model != null) c.model.mirrored = !c.model.mirrored;
+                p.furniture.Add(c);
+                made = c.id;
+                return true;
+            });
+            if (!made.IsNone) DirectEdit.SelectId(d, made);
+            return made;
+        }
+
+        /// <summary>A piece's left and right swapped where it stands; one Undo step.</summary>
+        internal static bool MirrorInPlace(BuildingData d, PartId id) =>
+            PlanEdits.Edit(d, "Mirror Furniture", p => BuildingPlanOps.Furniture(p, id) is PlanFurniture f && f.model != null && (f.model.mirrored = !f.model.mirrored) | true);
+
+        /// <summary>A generated model of its usual size at a plan point of a level (in the room there, if any); one Undo step; selected.</summary>
+        internal static PartId AddAt(BuildingData d, PartId level, Vector2 at, FurnitureType type)
+        {
+            var id = PartId.None;
+            PlanEdits.Edit(d, "Add Furniture", p =>
+            {
+                id = BuildingPlanOps.AddFurniture(p, level, at, new PlanFurnitureModel { type = type, size = FurnitureMesher.DefaultSize(type), seed = Random.Range(0, 10000) }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(type));
+                if (id.IsNone) return false;
+                var f = BuildingPlanOps.Furniture(p, id);
+                var room = p.rooms.Find(r => r.level == level && Inside(Outline(p, r), at));
+                if (room != null)
+                {
+                    f.room = room.id;
+                    var floor = p.floors.Find(x => x.source == OutlineSource.FollowRoom && x.follow == room.id);
+                    if (floor != null) f.floor = floor.id;
+                }
+                Snap(p, f, at);
+                return true;
+            });
+            if (!id.IsNone) DirectEdit.SelectId(d, id);
+            return id;
+        }
+
+        /// <summary>The Add Furniture menu's items (by category) under <paramref name="prefix"/>, each calling <paramref name="add"/>.</summary>
+        internal static void Menu(UnityEditor.GenericMenu menu, string prefix, System.Action<FurnitureType> add)
+        {
+            foreach (FurnitureType t in System.Enum.GetValues(typeof(FurnitureType)))
+            {
+                var type = t;
+                menu.AddItem(new GUIContent(prefix + FurnitureMesher.Categories[FurnitureMesher.Category(t)] + "/" + UnityEditor.ObjectNames.NicifyVariableName(t.ToString())), false, () => add(type));
+            }
+        }
+
         /// <summary>A generated model of its usual size at the room's middle, on its floor, in the room; one Undo step; selected.</summary>
         internal static PartId AddToRoom(BuildingData d, PartId room, FurnitureType type)
         {

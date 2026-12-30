@@ -79,7 +79,7 @@ namespace BasicBuilder.EditorTools
                     if (len > 1e-6f) fu.along = Mathf.Clamp(Vector2.Dot(to[0] - a, (b - a) / len), 0f, len);
                     BuildingPlanOps.FurniturePlace(p, fu, out fu.position, out _);
                 }
-                else fu.position = to[0];
+                else if (!PlanFurnitureRules.Snap(p, fu, to[0])) fu.position = to[0]; // M9.8: near a wall, against it
                 return;
             }
             var rl = BuildingPlanOps.Railing(p, id);

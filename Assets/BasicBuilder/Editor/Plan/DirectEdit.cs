@@ -634,8 +634,16 @@ namespace BasicBuilder.EditorTools
                         menu.AddItem(new GUIContent("Delete Array"), false, () => { if (RemovePart(d, copyOf.array)) ClearSelection(); });
                     }
                     if (BuildingPlanOps.Furniture(p, pid) != null) // M9.7
+                    {
                         foreach (var (name, by) in new[] { ("Turn Left", -90f), ("Turn Right", 90f) })
                             menu.AddItem(new GUIContent(name), false, () => PlanEdits.Edit(d, name, q => { var f = BuildingPlanOps.Furniture(q, pid); if (f == null) return false; f.rotation = Mathf.Repeat(f.rotation + by + 180f, 360f) - 180f; return true; }));
+                        // M9.8
+                        menu.AddItem(new GUIContent("Duplicate"), false, () => PlanFurnitureRules.Duplicate(d, pid));
+                        menu.AddItem(new GUIContent("Mirror/Mirror Copy"), false, () => PlanFurnitureRules.Duplicate(d, pid, mirrored: true));
+                        menu.AddItem(new GUIContent("Mirror/Mirror In Place"), false, () => PlanFurnitureRules.MirrorInPlace(d, pid));
+                        foreach (var (name, type) in new[] { ("Linear", ArrayType.Linear), ("Grid", ArrayType.Grid), ("Mirror", ArrayType.Mirror), ("Path", ArrayType.Path) })
+                            menu.AddItem(new GUIContent("Make Array/" + name), false, () => { var a = PlanInspector.MakeArray(d, pid, type); if (!a.IsNone) SelectId(d, a); });
+                    }
                     if (BuildingPlanOps.Stairs(p, pid) != null)
                     {
                         foreach (var (name, by) in new[] { ("Turn Left", -90f), ("Turn Right", 90f) })
@@ -681,6 +689,7 @@ namespace BasicBuilder.EditorTools
                     menu.AddItem(new GUIContent("Add Stairs Here"), false, () => AddStairs(d, level, at));
                     menu.AddItem(new GUIContent("Add Spiral Stairs Here"), false, () => AddSpiralStairs(d, level, at));
                     menu.AddItem(new GUIContent("Add Rug Here"), false, () => PlanInspector.AddRug(d, fid, at));
+                    PlanFurnitureRules.Menu(menu, "Add Furniture Here/", type => PlanFurnitureRules.AddAt(d, level, at, type)); // M9.8
                     if (t.kind == DragKind.Hole) { var hid = f.holes[t.floorHole].id; menu.AddItem(new GUIContent("Remove Hole"), false, () => RemoveHole(d, hid)); }
                     else menu.AddItem(new GUIContent("Add Hole Here"), false, () => AddHole(d, fid, at));
                     if (f.source != OutlineSource.Independent) menu.AddItem(new GUIContent("Unlink Floor"), false, () => UnlinkFloor(d, fid));

@@ -75,6 +75,18 @@ namespace BasicBuilder.EditorTools
             return positions.Count - 1;
         }
 
+        /// <summary>M9.8: mirrored across its x = 0 plane (x and the normals' x negated, the triangles wound the other way).</summary>
+        public void MirrorX()
+        {
+            for (int i = 0; i < positions.Count; i++)
+            {
+                var v = positions[i]; v.x = -v.x; positions[i] = v;
+                var n = normals[i]; n.x = -n.x; normals[i] = n;
+            }
+            foreach (var t in triangles) for (int i = 0; i + 2 < t.Count; i += 3) (t[i + 1], t[i + 2]) = (t[i + 2], t[i + 1]);
+            foreach (var (_, idx) in primitives) System.Array.Reverse(idx);
+        }
+
         /// <summary>
         /// M9.8: a copy holding exactly what this one holds, in lists of that size (none grown): what is kept of a builder
         /// filled again for each part, so making a part leaves no garbage of grown lists behind.

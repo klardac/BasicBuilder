@@ -21,6 +21,7 @@ namespace BasicBuilder.Tests
         public void Close()
         {
             PlanFurnitureDraw.ShowNearby = false;
+            PlanFurnitureRules.SnapDistance = 0.3f;
             Selection.activeObject = null;
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
             if (AssetDatabase.IsValidFolder(Folder)) AssetDatabase.DeleteAsset(Folder);
@@ -71,6 +72,7 @@ namespace BasicBuilder.Tests
             var start = BuildingPlanOps.Furniture(d.Plan, chair).position;
             var mesh = d.GetComponent<MeshFilter>().sharedMesh;
             var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Part, part = chair, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1 });
+            PlanFurnitureRules.SnapDistance = 0f; // M9.8: moved freely here (put against a wall: PlanFurnitureToolsTests); set back in Close
             Assert.IsTrue(drag.Move(new Vector2(0.5f, 0.25f), false));
             drag.Show();
             Assert.IsTrue(PlanFurnitureDraw.Dragging.ContainsKey((d, chair)), "drawn where it is dragged");
@@ -128,6 +130,14 @@ namespace BasicBuilder.Tests
             foreach (var r in baked.GetComponentsInChildren<MeshRenderer>(true))
                 foreach (var m in r.sharedMaterials) Assert.IsTrue(m == null || EditorUtility.IsPersistent(m), r.name + ": " + (m != null ? m.name : "") + " is saved (the LOD glass, the furniture's defaults)");
             Assert.AreEqual(2, furniture.GetComponentsInChildren<BoxCollider>(true).Length, "a box each");
+            // M9.8: gone at the house's LOD1 size, as in the editor
+            var g = furniture.GetComponent<LODGroup>();
+            Assert.IsNotNull(g, "a LOD group of its own");
+            var lods = g.GetLODs();
+            Assert.AreEqual(1, lods.Length);
+            Assert.AreEqual(PlanLod.Lod1, lods[0].screenRelativeTransitionHeight, 1e-5f);
+            CollectionAssert.Contains(lods[0].renderers, mr);
+            Assert.AreEqual(d.GetComponent<MeshRenderer>().bounds.size.magnitude, g.size, 1e-3f, "the house's size");
             var outside = PlanBake.Bake(new[] { d }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled, exteriorOnly = true }, Folder)[0];
             Assert.IsNull(outside.transform.Find("Furniture"), "the room's furniture is inside");
             var none = PlanBake.Bake(new[] { d }, BakeMode.Copy, new BakeOptions { uv2 = BakeUv2.Disabled, includeFurniture = false }, Folder)[0];

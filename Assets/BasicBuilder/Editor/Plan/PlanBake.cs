@@ -422,13 +422,23 @@ namespace BasicBuilder.EditorTools
                 }
                 made[key.ToString()] = meshes;
             }
+            var shown = new List<Renderer>();
             foreach (var (name, mesh, mats) in meshes)
             {
                 GameObject on;
                 if (name.Length == 0) { on = new GameObject("Generated") { layer = go.layer }; on.transform.SetParent(root.transform, false); }
                 else { on = new GameObject(name) { layer = go.layer }; on.transform.SetParent(root.transform, false); }
                 GameObjectUtility.SetStaticEditorFlags(on, GameObjectUtility.GetStaticEditorFlags(go));
-                drawn(on, mesh, mats);
+                shown.Add(drawn(on, mesh, mats));
+            }
+            // M9.8: gone at the house's LOD1 size, as in the editor (PlanFurnitureDraw.Shows): its own LOD group, the house's size
+            if (shown.Count > 0 && d.GetComponent<MeshRenderer>() is MeshRenderer house)
+            {
+                var g = root.AddComponent<LODGroup>();
+                g.SetLODs(new[] { new LOD(PlanLod.Lod1, shown.ToArray()) });
+                var b = house.bounds;
+                g.localReferencePoint = root.transform.InverseTransformPoint(b.center);
+                g.size = b.size.magnitude;
             }
             // colliders (generated) and prefab instances, each where it stands
             foreach (var it in items)

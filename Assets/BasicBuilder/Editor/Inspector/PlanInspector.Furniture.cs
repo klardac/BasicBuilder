@@ -25,12 +25,14 @@ namespace BasicBuilder.EditorTools
                     f.Length("Height", x.model.size.y, (q, v) => q.furniture[i].model.size.y = v, 0.1f, 4f);
                     f.Length("Depth", x.model.size.z, (q, v) => q.furniture[i].model.size.z = v, 0.1f, 6f);
                     f.Int("Seed", x.model.seed, (q, v) => q.furniture[i].model.seed = v, 0, 9999, "Varies the details (books, pillows).");
+                    f.Toggle("Mirrored", x.model.mirrored, (q, v) => q.furniture[i].model.mirrored = v, "Its left and right swapped.");
                 }
                 else
                 {
                     var prefab = (GameObject)EditorGUILayout.ObjectField("Prefab", x.prefab, typeof(GameObject), false);
                     if (prefab != x.prefab) PlanFields.Commit(d, "Furniture Prefab", q => q.furniture[i].prefab = prefab);
                     f.Number("Scale", x.scale, (q, v) => q.furniture[i].scale = v, 0.01f, 100f);
+                    f.Enum("Play Mode", x.life, (q, v) => q.furniture[i].life = v, "Persistent: made once near the camera or a player, kept (its state is the game's). Stateless: back to a pool when they are gone.");
                 }
             }
             if (Fold("Place"))
@@ -87,11 +89,7 @@ namespace BasicBuilder.EditorTools
         {
             if (!GUILayout.Button("Add Furniture...", EditorStyles.miniButton)) return;
             var menu = new GenericMenu();
-            foreach (FurnitureType t in System.Enum.GetValues(typeof(FurnitureType)))
-            {
-                var type = t;
-                menu.AddItem(new GUIContent(FurnitureMesher.Categories[FurnitureMesher.Category(t)] + "/" + ObjectNames.NicifyVariableName(t.ToString())), false, () => PlanFurnitureRules.AddToRoom(d, room, type));
-            }
+            PlanFurnitureRules.Menu(menu, "", type => PlanFurnitureRules.AddToRoom(d, room, type));
             menu.ShowAsContext();
         }
     }

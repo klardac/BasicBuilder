@@ -35,7 +35,10 @@ namespace BasicBuilder.EditorTools
             public Material[] mats;
             public Matrix4x4 local;        // in the building's space
             public Bounds bounds;          // local to the item
+            public bool copy;              // M9.8: an array's copy (drawn, baked, played; not picked: its source is edited)
         }
+
+        static string KeyOf(PlanFurnitureModel m) => $"{(int)m.type}|{m.size.x:0.###}|{m.size.y:0.###}|{m.size.z:0.###}|{m.style}|{m.seed}|{(m.mirrored ? 1 : 0)}";
 
         sealed class Cache { public int revision = int.MinValue; public readonly List<Item> items = new List<Item>(); }
 
@@ -59,7 +62,7 @@ namespace BasicBuilder.EditorTools
             RenderPipelineManager.beginCameraRendering += (_, cam) => Draw(cam);
             Camera.onPreCull += cam => { if (GraphicsSettings.currentRenderPipeline == null) Draw(cam); };
             EditorApplication.update += Update;
-            EditorApplication.playModeStateChanged += s => { if (s == PlayModeStateChange.ExitingPlayMode || s == PlayModeStateChange.EnteredEditMode) played.Clear(); };
+            EditorApplication.playModeStateChanged += s => { if (s == PlayModeStateChange.ExitingPlayMode || s == PlayModeStateChange.EnteredEditMode) { live.Clear(); pools.Clear(); poolRoot = null; nextPlay = 0; } };
         }
 
         // ------------------------------------------------------------------ models and materials
@@ -130,13 +133,44 @@ namespace BasicBuilder.EditorTools
         /// <summary>The model's mesh, made once for every piece of furniture with the same model.</summary>
         internal static Mesh MeshOf(PlanFurnitureModel m)
         {
-            string key = $"{(int)m.type}|{m.size.x:0.###}|{m.size.y:0.###}|{m.size.z:0.###}|{m.style}|{m.seed}";
-            if (meshes.TryGetValue(key, out var mesh) && mesh != null) return mesh;
+            string key = KeyOf(m);
+            double now = EditorApplication.timeSinceStartup;
+            if (meshes.TryGetValue(key, out var mesh) && mesh != null) { meshUsed[key] = now; return mesh; }
             FurnitureMesher.Build(builder, m);
             mesh = builder.ToMesh("Basic Builder 3 • " + m.type, null, false);
             mesh.hideFlags = HideFlags.HideAndDontSave;
-            meshes[key] = mesh; // shortcut: never let go (a few dozen models); a cap if catalogues grow
+            meshes[key] = mesh;
+            meshUsed[key] = now;
+            if (meshes.Count > MeshCap) LetMeshesGo();
             return mesh;
+        }
+
+        /// <summary>M9.8: how many models' meshes are kept before the least used of those no building shows go.</summary>
+        internal static int MeshCap = 512;
+        internal static int MeshCount => meshes.Count;
+        internal static int MeshesLetGo;
+        static readonly Dictionary<string, double> meshUsed = new Dictionary<string, double>();
+
+        // the least used quarter of the meshes no building's furniture has (those it has are never let go)
+        static void LetMeshesGo()
+        {
+            var inUse = new HashSet<Mesh>();
+            foreach (var d in new List<BuildingData>(caches.Keys))
+            {
+                if (d == null) { caches.Remove(d); continue; }
+                foreach (var it in caches[d].items) if (it.mesh != null) inUse.Add(it.mesh);
+            }
+            var old = new List<KeyValuePair<string, Mesh>>();
+            foreach (var kv in meshes) if (kv.Value == null || !inUse.Contains(kv.Value)) old.Add(kv);
+            old.Sort((a, b) => meshUsed[a.Key].CompareTo(meshUsed[b.Key]));
+            int go = Mathf.Min(old.Count, Mathf.Max(1, meshes.Count - MeshCap * 3 / 4));
+            for (int i = 0; i < go; i++)
+            {
+                if (old[i].Value != null) Object.DestroyImmediate(old[i].Value);
+                meshes.Remove(old[i].Key);
+                meshUsed.Remove(old[i].Key);
+                MeshesLetGo++;
+            }
         }
 
         /// <summary>A piece of furniture's materials: its own by slot, else the defaults.</summary>
@@ -171,11 +205,13 @@ namespace BasicBuilder.EditorTools
             if (c.revision == d.Revision) return c.items;
             c.revision = d.Revision;
             c.items.Clear();
-            var p = d.Plan;
+            var p = PlanArrays.Resolved(d); // M9.8: with the arrays' copies
             if (p?.furniture == null) return c.items;
-            foreach (var f in p.furniture)
+            int own = d.Plan.furniture?.Count ?? 0;
+            for (int i = 0; i < p.furniture.Count; i++)
             {
-                var it = new Item { id = f.id, f = f, local = Pose(p, f) };
+                var f = p.furniture[i];
+                var it = new Item { id = f.id, f = f, local = Pose(p, f), copy = i >= own };
                 if (f.source == FurnitureSource.Generated)
                 {
                     it.mesh = MeshOf(f.model);
@@ -284,20 +320,13 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ prefab instances (editor) and Play Mode objects
 
-        static readonly HashSet<BuildingData> played = new HashSet<BuildingData>();
         static readonly HashSet<BuildingData> showing = new HashSet<BuildingData>();
         static readonly Dictionary<BuildingData, int> shownRevision = new Dictionary<BuildingData, int>();
 
         static void Update()
         {
             var cam = EditorApplication.isPlaying ? Camera.main : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
-            if (EditorApplication.isPlaying)
-            {
-                if (cam == null) return;
-                foreach (var d in Candidates())
-                    if (!played.Contains(d) && Shows(d, cam) && d.Plan?.furniture != null && d.Plan.furniture.Count > 0) { played.Add(d); Play(d); }
-                return;
-            }
+            if (EditorApplication.isPlaying) { Play(cam); return; }
             // the editor: the prefab furniture of the buildings shown (in the last Scene View), made again when their plan changed
             var now = new HashSet<BuildingData>();
             if (cam != null) foreach (var d in Candidates()) if (Shows(d, cam)) now.Add(d);
@@ -342,22 +371,112 @@ namespace BasicBuilder.EditorTools
             }
         }
 
-        // Play Mode: the prefabs as instances and the generated furniture's colliders, kept till Play Mode ends
-        static void Play(BuildingData d)
+        // ------------------------------------------------------------------ M9.8: Play Mode lifecycles
+
+        /// <summary>Players besides the objects tagged Player: near any of them or the main camera, a house's furniture has its physics.</summary>
+        internal static readonly List<Transform> Players = new List<Transform>();
+        internal static int PoolMade, PoolReused;
+
+        sealed class Live
         {
-            Instances(d, HideFlags.None);
-            Transform holder = d.transform.Find(HolderName);
+            public Transform holder;
+            public bool awake;
+            public readonly List<(GameObject go, object pool)> taken = new List<(GameObject, object)>();
+            public readonly HashSet<PartId> kept = new HashSet<PartId>(); // its persistent prefabs, made once
+        }
+        static readonly Dictionary<BuildingData, Live> live = new Dictionary<BuildingData, Live>();
+        static readonly Dictionary<object, Stack<GameObject>> pools = new Dictionary<object, Stack<GameObject>>();
+        static readonly object BoxPool = "box", MeshPool = "mesh";
+        static readonly List<Vector3> near = new List<Vector3>();
+        static Transform poolRoot;
+        static double nextPlay;
+
+        // ten times a second: the houses within PlayRadius of the camera or a player get their furniture's physics, the others
+        // give theirs back (the camera going never takes it from under a player)
+        static void Play(Camera cam)
+        {
+            double now = EditorApplication.timeSinceStartup;
+            if (now < nextPlay) return;
+            nextPlay = now + 0.1;
+            near.Clear();
+            if (cam != null) near.Add(cam.transform.position);
+            foreach (var t in Players) if (t != null) near.Add(t.position);
+            foreach (var go in GameObject.FindGameObjectsWithTag("Player")) near.Add(go.transform.position);
+            foreach (var d in Candidates())
+            {
+                if (d.Plan?.furniture == null || d.Plan.furniture.Count == 0) continue;
+                var r = d.GetComponent<MeshRenderer>();
+                var b = r != null ? r.bounds : new Bounds(d.transform.position, Vector3.one);
+                bool close = false;
+                foreach (var q in near) if (b.SqrDistance(q) <= PlayRadius * PlayRadius) { close = true; break; }
+                live.TryGetValue(d, out var l);
+                if (close && (l == null || !l.awake)) Wake(d, l ?? (live[d] = new Live()));
+                else if (!close && l != null && l.awake) Sleep(l);
+            }
+        }
+
+        static GameObject Take(object pool, System.Func<GameObject> make)
+        {
+            if (pools.TryGetValue(pool, out var s))
+                while (s.Count > 0) { var go = s.Pop(); if (go != null) { PoolReused++; return go; } }
+            PoolMade++;
+            return make();
+        }
+
+        static GameObject Put(GameObject go, Item it, Transform holder)
+        {
+            go.transform.SetParent(holder, false);
+            go.transform.localPosition = it.local.GetColumn(3);
+            go.transform.localRotation = it.local.rotation;
+            go.transform.localScale = Vector3.one * (it.f.source == FurnitureSource.Prefab ? it.f.scale : 1f);
+            go.SetActive(true);
+            return go;
+        }
+
+        static void Wake(BuildingData d, Live l)
+        {
+            l.awake = true;
+            if (l.holder == null) l.holder = d.transform.Find(HolderName) ?? Holder(d, HideFlags.None);
             foreach (var it in Items(d))
             {
-                if (it.f.source != FurnitureSource.Generated || it.f.collider == FurnitureCollider.None || it.f.collider == FurnitureCollider.Prefab) continue;
-                holder ??= Holder(d, HideFlags.None);
-                var go = new GameObject(it.f.model.type.ToString()) { layer = d.gameObject.layer };
-                go.transform.SetParent(holder, false);
-                go.transform.localPosition = it.local.GetColumn(3);
-                go.transform.localRotation = it.local.rotation;
-                if (it.f.collider == FurnitureCollider.Mesh) { var mc = go.AddComponent<MeshCollider>(); mc.sharedMesh = it.mesh; mc.convex = true; }
-                else { var bc = go.AddComponent<BoxCollider>(); bc.center = it.bounds.center; bc.size = it.bounds.size; }
+                if (it.f.source == FurnitureSource.Prefab)
+                {
+                    var prefab = it.f.prefab;
+                    if (prefab == null) continue;
+                    if (it.f.life == FurnitureLife.Persistent) { if (l.kept.Add(it.id)) Put(Object.Instantiate(prefab), it, l.holder); continue; }
+                    l.taken.Add((Put(Take(prefab, () => Object.Instantiate(prefab)), it, l.holder), prefab));
+                    continue;
+                }
+                if (it.f.collider == FurnitureCollider.None || it.f.collider == FurnitureCollider.Prefab || it.mesh == null) continue;
+                bool mesh = it.f.collider == FurnitureCollider.Mesh;
+                var c = Take(mesh ? MeshPool : BoxPool, () =>
+                {
+                    var g = new GameObject("collider");
+                    if (mesh) g.AddComponent<MeshCollider>().convex = true; else g.AddComponent<BoxCollider>();
+                    return g;
+                });
+                c.name = it.f.model.type.ToString();
+                c.layer = d.gameObject.layer;
+                Put(c, it, l.holder);
+                if (mesh) c.GetComponent<MeshCollider>().sharedMesh = it.mesh;
+                else { var bc = c.GetComponent<BoxCollider>(); bc.center = it.bounds.center; bc.size = it.bounds.size; }
+                l.taken.Add((c, mesh ? MeshPool : BoxPool));
             }
+        }
+
+        static void Sleep(Live l)
+        {
+            l.awake = false;
+            if (poolRoot == null) poolRoot = new GameObject("Basic Builder 3 • furniture pool").transform;
+            foreach (var (go, pool) in l.taken)
+            {
+                if (go == null) continue;
+                go.SetActive(false);
+                go.transform.SetParent(poolRoot, false);
+                if (!pools.TryGetValue(pool, out var s)) pools[pool] = s = new Stack<GameObject>();
+                s.Push(go);
+            }
+            l.taken.Clear();
         }
     }
 }

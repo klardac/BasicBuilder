@@ -37,6 +37,7 @@ namespace BasicBuilder.EditorTools
             public readonly List<PlanStairs> stairs = new List<PlanStairs>();
             public readonly List<PlanRailing> railings = new List<PlanRailing>();
             public readonly List<PlanColumn> columns = new List<PlanColumn>();
+            public readonly List<PlanFurniture> furniture = new List<PlanFurniture>(); // M9.8
             public readonly List<(PartId id, PartId source, int x, int y, PartKind kind, int at)> notes = new List<(PartId, PartId, int, int, PartKind, int)>();
         }
 
@@ -120,15 +121,19 @@ namespace BasicBuilder.EditorTools
             var railings = new List<PlanRailing>(p.railings);
             var columns = new Dictionary<PartId, PlanColumn>();
             foreach (var c in p.columns) columns[c.id] = c;
+            p.furniture ??= new List<PlanFurniture>();
+            var furniture = new Dictionary<PartId, PlanFurniture>();
+            foreach (var f in p.furniture) furniture[f.id] = f;
 
             foreach (var a in p.arrays)
             {
                 // the copies made last when the array and its sources are as they were: the parts are only read, so shared
-                string key = made != null ? Key(a, walls, openings, stairs, railings, columns) : null;
+                string key = made != null ? Key(a, walls, openings, stairs, railings, columns) + FurnitureKey(a, furniture, walls) : null;
                 if (key != null && was != null && was.TryGetValue(a.id, out var m0) && m0.key == key)
                 {
                     int w = p.walls.Count, o = p.openings.Count, st = p.stairs.Count, rl = p.railings.Count, co = p.columns.Count;
                     p.walls.AddRange(m0.walls); p.openings.AddRange(m0.openings); p.stairs.AddRange(m0.stairs); p.railings.AddRange(m0.railings); p.columns.AddRange(m0.columns);
+                    p.furniture.AddRange(m0.furniture);
                     foreach (var n in m0.notes)
                     {
                         int at = n.kind switch { PartKind.Wall => w, PartKind.Opening => o, PartKind.Stairs => st, PartKind.Railing => rl, _ => co } + n.at;
@@ -137,7 +142,7 @@ namespace BasicBuilder.EditorTools
                     made[a.id] = m0;
                     continue;
                 }
-                int w1 = p.walls.Count, o1 = p.openings.Count, s1 = p.stairs.Count, r1 = p.railings.Count, c1 = p.columns.Count;
+                int w1 = p.walls.Count, o1 = p.openings.Count, s1 = p.stairs.Count, r1 = p.railings.Count, c1 = p.columns.Count, f1 = p.furniture.Count;
                 var m1 = made != null ? new Made { key = key } : null;
                 // M7.9b: a Fill Wall array's places on its opening's side; the source at the first (it is one of them)
                 List<float> fill = null;
@@ -170,7 +175,18 @@ namespace BasicBuilder.EditorTools
                     }
                     foreach (var s in a.sources)
                     {
-                        if (columns.TryGetValue(s, out var col))
+                        if (furniture.TryGetValue(s, out var fu))
+                        {
+                            // M9.8: a copy stands where its source stands, moved (one on a wall: on the floor there, turned as it is)
+                            var c = Clone(fu);
+                            c.id = D(fu.id);
+                            BuildingPlanOps.FurniturePlace(p, fu, out var at, out float yaw);
+                            if (c.anchor == FurnitureAnchor.Wall) { c.anchor = FurnitureAnchor.Floor; c.wall = c.edge = PartId.None; }
+                            c.position = move(at); c.rotation = Yaw(yaw); c.height += up;
+                            if (mirror && c.model != null) c.model.mirrored = !c.model.mirrored;
+                            p.furniture.Add(c);
+                        }
+                        else if (columns.TryGetValue(s, out var col))
                         {
                             var c = Clone(col);
                             c.id = D(col.id); c.position = move(col.position); c.rotation = Yaw(col.rotation); c.baseOffset += up;
@@ -268,6 +284,7 @@ namespace BasicBuilder.EditorTools
                 m1.walls.AddRange(p.walls.GetRange(w1, p.walls.Count - w1)); m1.openings.AddRange(p.openings.GetRange(o1, p.openings.Count - o1));
                 m1.stairs.AddRange(p.stairs.GetRange(s1, p.stairs.Count - s1)); m1.railings.AddRange(p.railings.GetRange(r1, p.railings.Count - r1));
                 m1.columns.AddRange(p.columns.GetRange(c1, p.columns.Count - c1));
+                m1.furniture.AddRange(p.furniture.GetRange(f1, p.furniture.Count - f1));
                 made[a.id] = m1;
             }
         }
@@ -291,6 +308,19 @@ namespace BasicBuilder.EditorTools
                 sb.Append('|');
             }
             return sb.ToString();
+        }
+
+        // M9.8: what furniture copies are made from: the furniture sources, a wall-anchored one's wall
+        static string FurnitureKey(PlanArray a, Dictionary<PartId, PlanFurniture> furniture, Dictionary<PartId, PlanWall> walls)
+        {
+            System.Text.StringBuilder sb = null;
+            foreach (var s in a.sources)
+                if (furniture.TryGetValue(s, out var f))
+                {
+                    (sb ??= new System.Text.StringBuilder("F")).Append(JsonUtility.ToJson(f));
+                    if (f.anchor == FurnitureAnchor.Wall && walls.TryGetValue(f.wall, out var w)) sb.Append(JsonUtility.ToJson(w));
+                }
+            return sb?.ToString() ?? "";
         }
 
         /// <summary>How far a copy at (x, y) of a Linear or Grid array is from its source, in the building's space.</summary>
@@ -541,7 +571,8 @@ namespace BasicBuilder.EditorTools
         public static bool Copies(BuildingPlan p, PartId id) =>
             BuildingPlanOps.Column(p, id) != null || BuildingPlanOps.Stairs(p, id) != null || BuildingPlanOps.Wall(p, id) != null
             || BuildingPlanOps.Railing(p, id) is PlanRailing r && r.stairs.IsNone
-            || p.openings.Exists(o => o.id == id && o.fill != OpeningFill.Prefab); // M7.9b: in a row, or filling its side
+            || p.openings.Exists(o => o.id == id && o.fill != OpeningFill.Prefab) // M7.9b: in a row, or filling its side
+            || BuildingPlanOps.Furniture(p, id) != null; // M9.8
 
         /// <summary>The arrays a part is a source of.</summary>
         public static IEnumerable<PlanArray> Of(BuildingPlan p, PartId source)
