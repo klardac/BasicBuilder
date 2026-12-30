@@ -104,12 +104,21 @@ namespace BasicBuilder.Tests
                 var zero = Shot(name + "-lod0", 0);
                 var one = Shot(name + "-lod1", 1);
                 int house = 0, changed = 0;
+                Vector3 sum0 = Vector3.zero, sum1 = Vector3.zero;
+                double diff = 0;
                 for (int i = 0; i < zero.Length; i++)
                 {
                     if (Far(zero[i], empty[i]) || Far(one[i], empty[i])) house++; else continue;
-                    if (Far(zero[i], one[i])) changed++;
+                    diff += Mathf.Abs(zero[i].r - one[i].r) + Mathf.Abs(zero[i].g - one[i].g) + Mathf.Abs(zero[i].b - one[i].b);
+                    if (!Far(zero[i], one[i])) continue;
+                    changed++;
+                    sum0 += new Vector3(zero[i].r, zero[i].g, zero[i].b);
+                    sum1 += new Vector3(one[i].r, one[i].g, one[i].b);
                 }
-                sb.Append($"- {name}: the house covers {house:N0} px; {changed:N0} change at the switch ({100.0 * changed / Math.Max(1, house):0.0}%).\n");
+                var m0 = sum0 / Math.Max(1, changed);
+                var m1 = sum1 / Math.Max(1, changed);
+                sb.Append($"- {name}: the house covers {house:N0} px; {changed:N0} change at the switch ({100.0 * changed / Math.Max(1, house):0.0}%); "
+                    + $"mean difference over the house {diff / Math.Max(1, house) / 3:0.0} of 255 a channel; where they change, LOD0 averages ({m0.x:0}, {m0.y:0}, {m0.z:0}), LOD1 ({m1.x:0}, {m1.y:0}, {m1.z:0}).\n");
             }
             g.ForceLOD(-1);
             PlanLod.On = false;

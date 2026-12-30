@@ -413,17 +413,21 @@ namespace BasicBuilder.EditorTools
         }
 
         static Material lodGlass;
-        // a dark, glossy stand-in for a window seen from afar (one for every building; never saved)
+        internal static Color LodGlassColor = new Color(0.56f, 0.57f, 0.59f);
+        internal static float LodGlassSmoothness = 0.5f;
+        // a stand-in for a window seen from afar (one for every building; never saved). M9.8: light grey, near what LOD0's
+        // frames and panes average from LOD1's distance (the pixels changing at the switch 13% -> 6.4-7%; a light frame
+        // round each pane, 4 quads a side, measured 7.6-7.8%: not kept)
         static Material LodGlass
         {
             get
             {
                 if (lodGlass != null) return lodGlass;
                 lodGlass = new Material(BuilderSystem.DefaultMaterial(null)) { name = "Basic Builder 3 • LOD glass", hideFlags = HideFlags.HideAndDontSave };
-                var c = new Color(0.16f, 0.2f, 0.25f);
+                var c = LodGlassColor;
                 if (lodGlass.HasProperty("_BaseColor")) lodGlass.SetColor("_BaseColor", c);
                 if (lodGlass.HasProperty("_Color")) lodGlass.SetColor("_Color", c);
-                if (lodGlass.HasProperty("_Smoothness")) lodGlass.SetFloat("_Smoothness", 0.8f);
+                if (lodGlass.HasProperty("_Smoothness")) lodGlass.SetFloat("_Smoothness", LodGlassSmoothness);
                 return lodGlass;
             }
         }
