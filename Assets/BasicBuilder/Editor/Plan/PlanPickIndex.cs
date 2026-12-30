@@ -28,10 +28,10 @@ namespace BasicBuilder.EditorTools
         }
 
         /// <summary>Every building filed again before the next pick.</summary>
-        internal static void Rebuild() => all = true;
+        internal static void Rebuild() { all = true; dirty.Clear(); grid.Clear(); } // M9.8: holding no building that went
 
         /// <summary>The building filed again (where it is now, or taken out) before the next pick.</summary>
-        internal static void Dirty(BuildingData d) { if (d is null) all = true; else dirty.Add(d); }
+        internal static void Dirty(BuildingData d) { if (d is null) Rebuild(); else if (!all) dirty.Add(d); }
 
         static void Changed(ref ObjectChangeEventStream stream)
         {
@@ -50,7 +50,7 @@ namespace BasicBuilder.EditorTools
                         stream.GetCreateGameObjectHierarchyEvent(i, out var c); Mark(c.instanceId); break;
                     case ObjectChangeKind.DestroyGameObjectHierarchy:
                     case ObjectChangeKind.ChangeScene:
-                        all = true; break;
+                        Rebuild(); break;
                 }
         }
 
@@ -59,7 +59,7 @@ namespace BasicBuilder.EditorTools
         {
             var o = EditorUtility.InstanceIDToObject(id);
             var go = o as GameObject ?? (o is Component k ? k.gameObject : null);
-            if (go == null) return;
+            if (go == null || all) return; // all are filed again anyway
             if (go.TryGetComponent(out BuildingData own)) { dirty.Add(own); return; }
             foreach (var d in go.GetComponentsInChildren<BuildingData>(true)) dirty.Add(d); // allocates; edits only, not picks
         }

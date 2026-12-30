@@ -134,14 +134,14 @@ namespace BasicBuilder.EditorTools
         internal static Mesh MeshOf(PlanFurnitureModel m)
         {
             string key = KeyOf(m);
-            double now = EditorApplication.timeSinceStartup;
+            long now = ++useClock; // a count, not a time: a loop making many models is all one moment
             if (meshes.TryGetValue(key, out var mesh) && mesh != null) { meshUsed[key] = now; return mesh; }
             FurnitureMesher.Build(builder, m);
             mesh = builder.ToMesh("Basic Builder 3 • " + m.type, null, false);
             mesh.hideFlags = HideFlags.HideAndDontSave;
             meshes[key] = mesh;
             meshUsed[key] = now;
-            if (meshes.Count > MeshCap) LetMeshesGo();
+            if (meshes.Count > MeshCap) LetMeshesGo(mesh);
             return mesh;
         }
 
@@ -149,17 +149,20 @@ namespace BasicBuilder.EditorTools
         internal static int MeshCap = 512;
         internal static int MeshCount => meshes.Count;
         internal static int MeshesLetGo;
-        static readonly Dictionary<string, double> meshUsed = new Dictionary<string, double>();
+        static readonly Dictionary<string, long> meshUsed = new Dictionary<string, long>();
+        static long useClock;
+
+        static void LetCachesGo()
+        {
+            foreach (var d in new List<BuildingData>(caches.Keys)) if (d == null) caches.Remove(d);
+        }
 
         // the least used quarter of the meshes no building's furniture has (those it has are never let go)
-        static void LetMeshesGo()
+        static void LetMeshesGo(Mesh made)
         {
-            var inUse = new HashSet<Mesh>();
-            foreach (var d in new List<BuildingData>(caches.Keys))
-            {
-                if (d == null) { caches.Remove(d); continue; }
-                foreach (var it in caches[d].items) if (it.mesh != null) inUse.Add(it.mesh);
-            }
+            LetCachesGo();
+            var inUse = new HashSet<Mesh> { made };
+            foreach (var c in caches.Values) foreach (var it in c.items) if (it.mesh != null) inUse.Add(it.mesh);
             var old = new List<KeyValuePair<string, Mesh>>();
             foreach (var kv in meshes) if (kv.Value == null || !inUse.Contains(kv.Value)) old.Add(kv);
             old.Sort((a, b) => meshUsed[a.Key].CompareTo(meshUsed[b.Key]));
@@ -201,7 +204,11 @@ namespace BasicBuilder.EditorTools
         /// <summary>The building's furniture as shown (made again when its plan changed).</summary>
         internal static List<Item> Items(BuildingData d)
         {
-            if (!caches.TryGetValue(d, out var c)) caches[d] = c = new Cache();
+            if (!caches.TryGetValue(d, out var c))
+            {
+                if (caches.Count >= 256 && caches.Count % 256 == 0) LetCachesGo(); // M9.8: none kept for a building that went
+                caches[d] = c = new Cache();
+            }
             if (c.revision == d.Revision) return c.items;
             c.revision = d.Revision;
             c.items.Clear();

@@ -84,6 +84,32 @@ namespace BasicBuilder.Tests
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
 
+        static readonly FurnitureType[] Kinds =
+        {
+            FurnitureType.Sofa, FurnitureType.CoffeeTable, FurnitureType.Armchair, FurnitureType.TvUnit, FurnitureType.Bookcase, FurnitureType.DoubleBed,
+            FurnitureType.Wardrobe, FurnitureType.Nightstand, FurnitureType.Desk, FurnitureType.OfficeChair, FurnitureType.Table, FurnitureType.Chair,
+        };
+
+        // four pieces a room, near its corners, without Undo (the plan as data); grow: their models' sizes scaled (new models)
+        internal static void Furnish(BuildingData d, int seed, float grow = 1f)
+        {
+            var p = d.Plan;
+            int k = seed;
+            foreach (var r in p.rooms)
+            {
+                var lo = new Vector2(float.MaxValue, float.MaxValue); var hi = -lo;
+                foreach (var c in PlanGeometry.RoomOutline(p, r)) { lo = Vector2.Min(lo, c.position); hi = Vector2.Max(hi, c.position); }
+                for (int j = 0; j < 4; j++)
+                {
+                    var t = Kinds[k++ % Kinds.Length];
+                    var at = new Vector2(Mathf.Lerp(lo.x + 0.9f, hi.x - 0.9f, j % 2), Mathf.Lerp(lo.y + 0.9f, hi.y - 0.9f, j / 2));
+                    var id = BuildingPlanOps.AddFurniture(p, r.level, at, new PlanFurnitureModel { type = t, size = FurnitureMesher.DefaultSize(t) * grow, style = (seed + j) % FurnitureMesher.Styles, seed = seed % 7 }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(t));
+                    BuildingPlanOps.Furniture(p, id).room = r.id;
+                }
+            }
+            d.Changed();
+        }
+
         [Test, Timeout(7200000)]
         public void APlayer_OfABakedAndAnEditableHouse_And3000More()
         {
@@ -99,10 +125,26 @@ namespace BasicBuilder.Tests
             int side = Mathf.CeilToInt(Mathf.Sqrt(n));
             // M9.4f: BB_PLAYER_VARIED=1 gives each house its own size and seed (as StressBench's varied town)
             bool varied = System.Environment.GetEnvironmentVariable("BB_PLAYER_VARIED") == "1";
+            // M9.8: BB_PLAYER_FURNISHED=1 furnishes each room (four pieces, the styles and models varied) and bakes every house in
+            // place with its furniture (a player has no editor to draw it); =bare bakes them the same with none, to compare
+            string furnished = System.Environment.GetEnvironmentVariable("BB_PLAYER_FURNISHED");
+            var houses = new List<BuildingData>();
             for (int i = 0; i < n; i++)
             {
                 var o = varied ? HouseOptions.Box(8f + i % 7, 7f + i % 5, 1 + i / 7 % 2, theme, HouseSide.MinusZ, i) : HouseOptions.Box(11f, 9f, 2, theme, HouseSide.MinusZ);
-                PlanMeshes.Build(PlanHouse.Create(new Vector3(i % side * 18f, 0f, i / side * 16f), o, "House " + i));
+                var h = PlanHouse.Create(new Vector3(i % side * 18f, 0f, i / side * 16f), o, "House " + i);
+                if (furnished == "1") Furnish(h, i);
+                PlanMeshes.Build(h);
+                houses.Add(h);
+            }
+            string bakeNote = "";
+            if (furnished == "1" || furnished == "bare")
+            {
+                var bw = Stopwatch.StartNew();
+                int pieces = houses.Sum(h => h.Plan.furniture?.Count ?? 0);
+                var bakedAll = PlanBake.Bake(houses, BakeMode.InPlace, new BakeOptions { uv2 = BakeUv2.Disabled, generateLods = true, includeFurniture = furnished == "1" }, folder, false);
+                Assert.AreEqual(n, bakedAll.Count, "every house baked");
+                bakeNote = $" Baked in place ({(furnished == "1" ? $"with {pieces} pieces of furniture" : "no furniture")}, Generate LODs) in {bw.Elapsed.TotalSeconds:0} s.";
             }
             var centre = new Vector3(side * 9f, 0f, side * 8f);
             var cam = Camera.main;
@@ -136,9 +178,9 @@ namespace BasicBuilder.Tests
                 Assert.IsTrue(run.WaitForExit(600000), "the player ran and quit");
                 string said = File.ReadAllText(output);
                 long size = new DirectoryInfo(Path.GetDirectoryName(exe)).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
-                File.WriteAllText(Out, $"# M9.3 Windows player (development build)\n\nBuild {build:0} s, {size / 1048576.0:0} MB. The scene: an editable 3.0 room (Interactive door at 2 m, Interactive glass door at 6 m), its Bake As Copy 15 m to the east, an object tagged EditorOnly, {n} generated 3.0 houses ({(varied ? "varied: 8-14 x 7-11 m, 1-2 storeys, each its own seed" : "11 x 9 m, 2 storeys")}) seen whole from the main camera at 1920 x 1080. Ways 0-1: the editable house's doors; 2-3: the baked one's.\n\n```\n{said}```\n");
+                File.WriteAllText(Out, $"# M9.3 Windows player (development build)\n\nBuild {build:0} s, {size / 1048576.0:0} MB.{bakeNote} The scene: an editable 3.0 room (Interactive door at 2 m, Interactive glass door at 6 m), its Bake As Copy 15 m to the east, an object tagged EditorOnly, {n} generated 3.0 houses ({(varied ? "varied: 8-14 x 7-11 m, 1-2 storeys, each its own seed" : "11 x 9 m, 2 storeys")}) seen whole from the main camera at 1920 x 1080. Ways 0-1: the editable house's doors; 2-3: the baked one's.\n\n```\n{said}```\n");
                 Debug.Log("Player probe:\n" + said);
-                StringAssert.Contains($"buildings {n + 1} usable {n + 1}", said);
+                if (bakeNote.Length == 0) StringAssert.Contains($"buildings {n + 1} usable {n + 1}", said);
                 StringAssert.Contains("baked True", said);
                 StringAssert.Contains("editor only gone True", said);
                 StringAssert.DoesNotContain("open through False", said);
