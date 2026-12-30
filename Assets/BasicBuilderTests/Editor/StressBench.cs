@@ -329,11 +329,21 @@ namespace BasicBuilder.Tests
                 if (float.TryParse(Environment.GetEnvironmentVariable("BB_STRESS_LOD1"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float l1)) PlanLod.Lod1 = l1;
                 if (float.TryParse(Environment.GetEnvironmentVariable("BB_STRESS_LOD2"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float l2)) PlanLod.Lod2 = l2;
                 var sw = Stopwatch.StartNew();
+                // M9.5: LOD2 for every house first; then LOD1 for every one too (to measure its size), let go past the cap
                 PlanLod.On = true;
                 PlanLod.Flush();
-                var (meshes, t0, t1, t2, kb) = PlanLod.Stats();
-                notes.AppendLine($"- M9.4e LOD prototype on (LOD1 below {PlanLod.Lod1:0.###}, LOD2 below {PlanLod.Lod2:0.###} of the screen's height): levels made in {sw.Elapsed.TotalSeconds:0.0} s, " +
-                                 $"{meshes} distinct meshes, triangles LOD0 / LOD1 / LOD2 {t0:N0} / {t1:N0} / {t2:N0} (the distinct meshes'), LOD meshes {kb / 1024.0:0.0} MB.");
+                double two = sw.Elapsed.TotalSeconds;
+                var (meshes, t0, _, t2, kb2, _) = PlanLod.Stats();
+                float cap = PlanLod.CapMB;
+                PlanLod.CapMB = float.PositiveInfinity;
+                PlanLod.Flush(one: true);
+                var (_, _, t1, _, kbAll, ones) = PlanLod.Stats();
+                PlanLod.CapMB = cap;
+                PlanLod.Flush();
+                var (_, _, _, _, kbKept, kept) = PlanLod.Stats();
+                notes.AppendLine($"- M9.5 LOD on (LOD1 below {PlanLod.Lod1:0.###}, LOD2 below {PlanLod.Lod2:0.###} of the screen's height): LOD2 made in {two:0.0} s, LOD1 for all in {sw.Elapsed.TotalSeconds - two:0.0} s more; " +
+                                 $"{meshes} distinct meshes, triangles LOD0 / LOD1 / LOD2 {t0:N0} / {t1:N0} ({100.0 * t1 / Math.Max(1, t0):0}%) / {t2:N0} ({100.0 * t2 / Math.Max(1, t0):0.0}%); " +
+                                 $"LOD2 meshes {kb2 / 1024.0:0.0} MB, with every LOD1 {kbAll / 1024.0:0.0} MB ({ones} LOD1 meshes), kept under the {cap:0} MB cap {kbKept / 1024.0:0.0} MB ({kept} LOD1 meshes; the rest made again when a camera needs them).");
             }
             return list;
         }

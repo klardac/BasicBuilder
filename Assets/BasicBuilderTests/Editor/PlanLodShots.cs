@@ -35,7 +35,7 @@ namespace BasicBuilder.Tests
                 tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
                 tex.Apply();
                 RenderTexture.active = null;
-                File.WriteAllBytes(Path.Combine(folder, "m94e-" + name + ".png"), tex.EncodeToPNG());
+                File.WriteAllBytes(Path.Combine(folder, "m95-" + name + ".png"), tex.EncodeToPNG());
                 UnityEngine.Object.DestroyImmediate(tex);
             }
             foreach (var (name, at, look) in views)
@@ -45,7 +45,7 @@ namespace BasicBuilder.Tests
                 PlanLod.On = false;
                 Shot(name + "-off");
                 PlanLod.On = true;
-                PlanLod.Flush();
+                PlanLod.Flush(one: true); // as a camera asks for LOD1 where it is seen
                 Shot(name + "-on");
             }
             PlanLod.On = false;

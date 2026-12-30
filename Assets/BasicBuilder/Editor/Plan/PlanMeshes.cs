@@ -130,48 +130,94 @@ namespace BasicBuilder.EditorTools
         internal static bool Dragged(BuildingData d) => live.TryGetValue(d, out var l) && l.own != null;
 
         /// <summary>
-        /// M9.4e prototype: the building's geometry at a lower detail level, into <paramref name="into"/>; its materials, submesh
-        /// by submesh (null: not built). 1: its closed (outer) walls, openings, roofs and roof parts (no inner walls, floors,
-        /// mouldings, rugs, stairs, railings or columns); 2: the outline of its biggest closed wall as a box from the lowest
-        /// level to the highest's top, in that wall's outer material, and its roofs.
+        /// M9.5: the building's geometry at a lower detail level, into <paramref name="into"/>; its materials, submesh by submesh
+        /// (null: not built). 1: its closed (outer) walls without their holes, a flat pane on each face where an opening is
+        /// (glass for a window, the reveal's material for a door), and its roofs (no roof parts, inner walls, floors, stairs,
+        /// railings, opening models, trims, sills or mouldings). 2: each level's outline (its largest closed wall, L and U
+        /// shapes kept) as a solid from its walls' bottom to their top, and its roofs.
         /// </summary>
         internal static Material[] LodMesh(BuildingData d, int level, Mesh into)
         {
             if (!live.TryGetValue(d, out var l) || l.resolved == null || l.order.Count == 0) return null;
             var p = l.resolved;
             var pick = new List<Piece>();
-            Piece Copy(Piece x) => new Piece { kind = x.kind, index = x.index, mb = x.mb, mats = x.mats, uv = x.uv }; // its slots laid out for this mesh alone
-            int outer = -1; float area = -1f;
-            for (int i = 0; i < p.walls.Count; i++)
-            {
-                if (!p.walls[i].closed || p.walls[i].corners.Count < 3) continue;
-                float a = 0f;
-                var c = p.walls[i].corners;
-                for (int k = 0; k < c.Count; k++) { var u = c[k].position; var v = c[(k + 1) % c.Count].position; a += u.x * v.y - v.x * u.y; }
-                if (Mathf.Abs(a) > area) { area = Mathf.Abs(a); outer = i; }
-            }
-            Material wallMat = null;
             foreach (var x in l.order)
+                if (x.kind == PartKind.Roof) pick.Add(new Piece { kind = x.kind, index = x.index, mb = x.mb, mats = x.mats, uv = x.uv }); // its slots laid out for this mesh alone
+            if (level == 1)
             {
-                bool closedWall = x.kind == PartKind.Wall && x.index >= 0 && x.index < p.walls.Count && p.walls[x.index].closed;
-                if (closedWall && x.index == outer && x.mats.Length > 0) wallMat = x.mats[0];
-                bool keep = level == 1
-                    ? closedWall || x.kind == PartKind.Opening || x.kind == PartKind.Roof || x.kind == PartKind.RoofPart
-                    : x.kind == PartKind.Roof;
-                if (keep) pick.Add(Copy(x));
+                for (int i = 0; i < p.walls.Count; i++)
+                {
+                    if (!p.walls[i].closed) continue;
+                    var mats = new List<Material>();
+                    var spec = PlanGeometry.Spec(p, i, mats);
+                    var holes = new List<OpeningSpec>(spec.openings);
+                    spec.openings.Clear();
+                    var mb = new MeshBuilder { keepPrimitives = false };
+                    var res = WallMesher.Build(mb, spec);
+                    if (res.path == null || mb.VertexCount == 0) continue;
+                    while (mats.Count < WallMesher.SlotCount) mats.Add(mats.Count > 0 ? mats[0] : null);
+                    int glass = mats.Count, door = mats.Count + 1;
+                    mats.Add(LodGlass);
+                    mats.Add(mats[WallMesher.SlotJamb] ?? mats[0]);
+                    float t = Mathf.Max(0.01f, spec.thickness);
+                    foreach (var h in holes)
+                        for (int side = 1; side >= -1; side -= 2)
+                        {
+                            float x = spec.offset + side * (t * 0.5f + 0.01f);
+                            float sm = (h.s0 + h.s1) * 0.5f;
+                            var n = res.path.Normal(sm, res.path.Piece(sm)) * side;
+                            int q0 = mb.AddVertex(res.path.Position(h.s0, x, h.v0), n, new Vector2(h.s0, h.v0));
+                            int q1 = mb.AddVertex(res.path.Position(h.s1, x, h.v0), n, new Vector2(h.s1, h.v0));
+                            int q2 = mb.AddVertex(res.path.Position(h.s1, x, h.v1), n, new Vector2(h.s1, h.v1));
+                            int q3 = mb.AddVertex(res.path.Position(h.s0, x, h.v1), n, new Vector2(h.s0, h.v1));
+                            var geo = Vector3.Cross(mb.Position(q1) - mb.Position(q0), mb.Position(q2) - mb.Position(q0));
+                            int slot = h.kind == OpeningKind.Door ? door : glass;
+                            if (Vector3.Dot(geo, n) >= 0f) mb.AddQuad(q0, q1, q2, q3, slot); else mb.AddQuad(q0, q3, q2, q1, slot);
+                        }
+                    pick.Add(new Piece { kind = PartKind.Wall, index = i, mb = mb, mats = mats.ToArray() });
+                }
             }
-            if (level == 2 && outer >= 0)
+            else
             {
-                float bottom = float.MaxValue, top = float.MinValue;
-                foreach (var lv in p.levels) { bottom = Mathf.Min(bottom, lv.elevation); top = Mathf.Max(top, lv.elevation + lv.height); }
-                var outline = new List<Node2>();
-                foreach (var c in p.walls[outer].corners) outline.Add(new Node2(c.position));
-                var mb = new MeshBuilder { keepPrimitives = false };
-                Shapes.Slab(mb, outline, new List<List<Node2>>(), bottom, top, 0, 0, 0);
-                pick.Add(new Piece { kind = PartKind.Wall, index = outer, mb = mb, mats = new[] { wallMat } });
+                foreach (var lv in p.levels)
+                {
+                    int outer = -1; float area = -1f;
+                    for (int i = 0; i < p.walls.Count; i++)
+                    {
+                        var w = p.walls[i];
+                        if (w.level != lv.id || !w.closed || w.corners.Count < 3) continue;
+                        float a = 0f;
+                        for (int k = 0; k < w.corners.Count; k++) { var u = w.corners[k].position; var v = w.corners[(k + 1) % w.corners.Count].position; a += u.x * v.y - v.x * u.y; }
+                        if (Mathf.Abs(a) > area) { area = Mathf.Abs(a); outer = i; }
+                    }
+                    if (outer < 0) continue;
+                    var mats = new List<Material>();
+                    var spec = PlanGeometry.Spec(p, outer, mats);
+                    var outline = new List<Node2>();
+                    foreach (var c in p.walls[outer].corners) outline.Add(new Node2(c.position));
+                    var mb = new MeshBuilder { keepPrimitives = false };
+                    Shapes.Slab(mb, outline, new List<List<Node2>>(), spec.bottom, spec.top, 0, 0, 0);
+                    pick.Add(new Piece { kind = PartKind.Wall, index = outer, mb = mb, mats = new[] { mats.Count > 0 ? mats[0] : null } });
+                }
             }
             if (pick.Count == 0) return null;
             return Combine(pick, into).ToArray();
+        }
+
+        static Material lodGlass;
+        // a dark, glossy stand-in for a window seen from afar (one for every building; never saved)
+        static Material LodGlass
+        {
+            get
+            {
+                if (lodGlass != null) return lodGlass;
+                lodGlass = new Material(BuilderSystem.DefaultMaterial(null)) { name = "Basic Builder 3 • LOD glass", hideFlags = HideFlags.HideAndDontSave };
+                var c = new Color(0.16f, 0.2f, 0.25f);
+                if (lodGlass.HasProperty("_BaseColor")) lodGlass.SetColor("_BaseColor", c);
+                if (lodGlass.HasProperty("_Color")) lodGlass.SetColor("_Color", c);
+                if (lodGlass.HasProperty("_Smoothness")) lodGlass.SetFloat("_Smoothness", 0.8f);
+                return lodGlass;
+            }
         }
 
         /// <summary>Whether the building's geometry is kept here (it is enabled in an open scene).</summary>

@@ -1,16 +1,19 @@
 using System.Collections.Generic;
+using System.Diagnostics;
 using UnityEditor;
 using UnityEngine;
 
 namespace BasicBuilder.EditorTools
 {
     /// <summary>
-    /// M9.4e prototype (off unless <see cref="On"/>): each 3.0 building drawn at three detail levels by a LODGroup, so the
-    /// Scene View's cost falls with distance. LOD0 its own mesh (and array cells); LOD1 its outer walls, openings and roofs;
-    /// LOD2 its outline as a box to the walls' top, and its roofs. A selected building always shows LOD0. The plan, its
-    /// colliders and the building's own renderer are not changed; the LOD objects are hidden and never saved. Unity's LODGroup
-    /// picks the level per camera (so cameras never change each other's view) by the building's height on screen; it has no
-    /// hysteresis (an object at a threshold may switch back and forth): shortcut: none, a custom selector if switches flicker.
+    /// M9.5: each 3.0 building drawn at three detail levels by a LODGroup (off unless <see cref="On"/>; a performance option).
+    /// LOD0 its own mesh (and array cells); LOD1 its outer walls with flat panes and its roofs; LOD2 each level's outline and
+    /// its roofs (<see cref="PlanMeshes.LodMesh"/>). LOD2 is made for every building first; LOD1 only for the buildings a
+    /// camera sees at that size, and till it is made the building goes from LOD0 straight to LOD2. Both are made within
+    /// <see cref="BudgetMs"/> a frame, once for every building sharing a mesh; LOD1 meshes past <see cref="CapMB"/> are let go,
+    /// the least recently used first. A selected building always shows LOD0. The plan, its colliders and the building's
+    /// renderer are not changed; the LOD objects are hidden and never saved. Unity's LODGroup picks the level per camera (no
+    /// camera changes another's view); it has no hysteresis: shortcut: none, a per-camera selector if switching flickers.
     /// </summary>
     [InitializeOnLoad]
     internal static class PlanLod
@@ -18,10 +21,28 @@ namespace BasicBuilder.EditorTools
         internal const string HolderName = "Basic Builder 3 • LOD";
         /// <summary>Screen heights (of the building, relative) where LOD1 and LOD2 start.</summary>
         internal static float Lod1 = 0.15f, Lod2 = 0.04f;
+        /// <summary>Main-thread time a frame for making levels, and the LOD1 meshes kept at most.</summary>
+        internal static float BudgetMs = 2f, CapMB = 384f;
         static bool on;
-        static readonly HashSet<BuildingData> dirty = new HashSet<BuildingData>();
-        // a shared mesh's detail levels, made once for every building that shares it
-        static readonly Dictionary<Mesh, (Mesh one, Material[] oneMats, Mesh two, Material[] twoMats)> made = new Dictionary<Mesh, (Mesh, Material[], Mesh, Material[])>();
+
+        sealed class Levels
+        {
+            public Mesh one, two;
+            public Material[] oneMats, twoMats;
+            public long oneBytes, twoBytes;
+            public double used; // when a building of it last needed LOD1
+            public readonly HashSet<BuildingData> users = new HashSet<BuildingData>();
+        }
+
+        // by the building's shared mesh: its levels, made once for every building sharing it
+        static readonly Dictionary<Mesh, Levels> made = new Dictionary<Mesh, Levels>();
+        static readonly Dictionary<BuildingData, Mesh> source = new Dictionary<BuildingData, Mesh>();
+        static readonly List<BuildingData> waitingTwo = new List<BuildingData>();
+        static readonly HashSet<BuildingData> queuedTwo = new HashSet<BuildingData>();
+        static readonly List<BuildingData> waitingOne = new List<BuildingData>();
+        static readonly HashSet<BuildingData> queuedOne = new HashSet<BuildingData>();
+        static long oneBytes;
+        static double looked;
 
         static PlanLod()
         {
@@ -30,7 +51,7 @@ namespace BasicBuilder.EditorTools
             AssemblyReloadEvents.beforeAssemblyReload += () => On = false;
         }
 
-        /// <summary>The prototype on (every building given its levels) or off (taken away).</summary>
+        /// <summary>The LOD on (every building given its levels over the next frames) or off (taken away).</summary>
         internal static bool On
         {
             get => on;
@@ -38,71 +59,170 @@ namespace BasicBuilder.EditorTools
             {
                 if (on == value) return;
                 on = value;
-                if (on) foreach (var d in PlanMeshes.Buildings) dirty.Add(d);
+                if (on) foreach (var d in PlanMeshes.Buildings) Dirty(d);
                 else
                 {
-                    dirty.Clear();
+                    waitingTwo.Clear(); queuedTwo.Clear(); waitingOne.Clear(); queuedOne.Clear();
                     foreach (var d in PlanMeshes.Buildings) if (d != null) Remove(d);
-                    foreach (var m in made.Values) { Object.DestroyImmediate(m.one); Object.DestroyImmediate(m.two); }
-                    made.Clear();
+                    foreach (var lv in made.Values) { Object.DestroyImmediate(lv.one); Object.DestroyImmediate(lv.two); }
+                    made.Clear(); source.Clear();
+                    oneBytes = 0;
                 }
             }
         }
 
-        /// <summary>Levels made again before the next frame (the building was built again).</summary>
-        internal static void Dirty(BuildingData d) { if (on && d != null) dirty.Add(d); }
+        /// <summary>Its levels made again (it was built again).</summary>
+        internal static void Dirty(BuildingData d)
+        {
+            if (!on || d == null) return;
+            if (queuedTwo.Add(d)) waitingTwo.Add(d);
+        }
 
-        /// <summary>Every dirty building given its levels now (benches).</summary>
-        internal static void Flush() => Update();
+        /// <summary>Everything waiting made now, with no budget (tests and benches); LOD1 too when <paramref name="one"/>.</summary>
+        internal static void Flush(bool one = false)
+        {
+            float budget = BudgetMs;
+            BudgetMs = float.PositiveInfinity;
+            try
+            {
+                Work(Stopwatch.StartNew());
+                if (one)
+                {
+                    foreach (var d in PlanMeshes.Buildings) if (d != null && queuedOne.Add(d)) waitingOne.Add(d);
+                    Work(Stopwatch.StartNew());
+                }
+            }
+            finally { BudgetMs = budget; }
+            Selected();
+        }
 
         /// <summary>The distinct meshes given levels, the triangles at each level (summed over them) and the LOD meshes' size.</summary>
-        internal static (int meshes, long t0, long t1, long t2, long kb) Stats()
+        internal static (int meshes, long t0, long t1, long t2, long kb, int ones) Stats()
         {
             long t0 = 0, t1 = 0, t2 = 0, bytes = 0;
+            int ones = 0;
             foreach (var kv in made)
             {
-                t0 += Triangles(kv.Key); t1 += Triangles(kv.Value.one); t2 += Triangles(kv.Value.two);
-                bytes += UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(kv.Value.one) + UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(kv.Value.two);
+                t0 += Triangles(kv.Key); t2 += Triangles(kv.Value.two); bytes += kv.Value.twoBytes;
+                if (kv.Value.one != null) { t1 += Triangles(kv.Value.one); bytes += kv.Value.oneBytes; ones++; }
             }
-            return (made.Count, t0, t1, t2, bytes / 1024);
+            return (made.Count, t0, t1, t2, bytes / 1024, ones);
         }
 
         static long Triangles(Mesh m)
         {
             long n = 0;
-            for (int s = 0; s < m.subMeshCount; s++) n += m.GetIndexCount(s) / 3;
+            if (m != null) for (int s = 0; s < m.subMeshCount; s++) n += m.GetIndexCount(s) / 3;
             return n;
         }
 
         static void Update()
         {
-            if (!on || dirty.Count == 0) return;
-            foreach (var d in dirty) if (d != null) Give(d);
-            dirty.Clear();
-            Selected();
+            if (!on) return;
+            var sw = Stopwatch.StartNew();
+            if (EditorApplication.timeSinceStartup - looked > 0.1) { looked = EditorApplication.timeSinceStartup; Need(); } // the cameras looked at ten times a second
+            Work(sw);
+        }
+
+        // the buildings some Scene View sees at LOD1's size: their LOD1 asked for (and kept as used)
+        static void Need()
+        {
+            double now = EditorApplication.timeSinceStartup;
+            foreach (SceneView view in SceneView.sceneViews)
+            {
+                var cam = view != null ? view.camera : null;
+                if (cam == null) continue;
+                var pos = cam.transform.position;
+                float k = 1f / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad)) * QualitySettings.lodBias;
+                foreach (var kv in source)
+                {
+                    var d = kv.Key;
+                    if (d == null || !made.TryGetValue(kv.Value, out var lv)) continue;
+                    var b = d.GetComponent<MeshRenderer>().bounds;
+                    float dist = Mathf.Max(0.01f, Vector3.Distance(pos, b.center));
+                    float h = (cam.orthographic ? b.size.magnitude / (2f * cam.orthographicSize) : b.size.magnitude * k / dist);
+                    if (h >= Lod1 * 1.15f || h < Lod2 * 0.85f) continue; // a little wider than the band: made before it is reached
+                    lv.used = now;
+                    if (lv.one == null && queuedOne.Add(d)) waitingOne.Add(d);
+                }
+            }
+        }
+
+        static void Work(Stopwatch sw)
+        {
+            int i = 0;
+            for (; i < waitingTwo.Count && sw.Elapsed.TotalMilliseconds < BudgetMs; i++) { queuedTwo.Remove(waitingTwo[i]); Give(waitingTwo[i]); }
+            waitingTwo.RemoveRange(0, i);
+            i = 0;
+            for (; i < waitingOne.Count && sw.Elapsed.TotalMilliseconds < BudgetMs; i++) { queuedOne.Remove(waitingOne[i]); One(waitingOne[i]); }
+            waitingOne.RemoveRange(0, i);
+            Trim();
         }
 
         static void Remove(BuildingData d)
         {
             var t = d.transform.Find(HolderName);
             if (t != null) Object.DestroyImmediate(t.gameObject);
+            if (source.TryGetValue(d, out var m) && made.TryGetValue(m, out var lv)) lv.users.Remove(d);
+            source.Remove(d);
         }
 
+        // LOD2 (and LOD1, if its mesh has one) given to the building
         static void Give(BuildingData d)
         {
-            var r = d.GetComponent<MeshRenderer>();
+            if (d == null) return;
             var mf = d.GetComponent<MeshFilter>();
-            var source = mf != null ? mf.sharedMesh : null;
-            if (r == null || source == null || PlanMeshes.Dragged(d)) { Remove(d); return; }
-            if (!made.TryGetValue(source, out var lv))
+            var mesh = mf != null ? mf.sharedMesh : null;
+            if (mesh == null || PlanMeshes.Dragged(d) || PlanMeshes.ShowsProxy(d)) { Remove(d); return; }
+            if (source.TryGetValue(d, out var was) && was != mesh) Remove(d);
+            if (!made.TryGetValue(mesh, out var lv))
             {
-                var one = new Mesh { name = source.name + " (LOD1)", hideFlags = HideFlags.HideAndDontSave };
-                var two = new Mesh { name = source.name + " (LOD2)", hideFlags = HideFlags.HideAndDontSave };
-                var m1 = PlanMeshes.LodMesh(d, 1, one);
-                var m2 = PlanMeshes.LodMesh(d, 2, two);
-                if (m1 == null || m2 == null) { Object.DestroyImmediate(one); Object.DestroyImmediate(two); Remove(d); return; }
-                made[source] = lv = (one, m1, two, m2);
+                var two = new Mesh { name = mesh.name + " (LOD2)", hideFlags = HideFlags.HideAndDontSave };
+                var mats = PlanMeshes.LodMesh(d, 2, two);
+                if (mats == null) { Object.DestroyImmediate(two); Remove(d); return; }
+                made[mesh] = lv = new Levels { two = two, twoMats = mats, twoBytes = UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(two) };
             }
+            lv.users.Add(d);
+            source[d] = mesh;
+            Group(d, lv);
+        }
+
+        static void One(BuildingData d)
+        {
+            if (d == null || !source.TryGetValue(d, out var mesh) || !made.TryGetValue(mesh, out var lv) || PlanMeshes.Dragged(d)) return;
+            if (lv.one == null)
+            {
+                var one = new Mesh { name = mesh.name + " (LOD1)", hideFlags = HideFlags.HideAndDontSave };
+                var mats = PlanMeshes.LodMesh(d, 1, one);
+                if (mats == null) { Object.DestroyImmediate(one); return; }
+                lv.one = one; lv.oneMats = mats;
+                lv.oneBytes = UnityEngine.Profiling.Profiler.GetRuntimeMemorySizeLong(one);
+                oneBytes += lv.oneBytes;
+                lv.used = EditorApplication.timeSinceStartup;
+            }
+            foreach (var u in lv.users) if (u != null) Group(u, lv);
+        }
+
+        // over the cap: the least recently used LOD1 meshes let go (their buildings go from LOD0 to LOD2 again)
+        static void Trim()
+        {
+            if (oneBytes <= CapMB * 1048576L) return;
+            var order = new List<Levels>();
+            foreach (var lv in made.Values) if (lv.one != null) order.Add(lv);
+            order.Sort((a, b) => a.used.CompareTo(b.used));
+            foreach (var lv in order)
+            {
+                if (oneBytes <= CapMB * 1048576L) break;
+                oneBytes -= lv.oneBytes;
+                Object.DestroyImmediate(lv.one);
+                lv.one = null; lv.oneMats = null; lv.oneBytes = 0;
+                foreach (var u in lv.users) if (u != null) Group(u, lv);
+            }
+        }
+
+        static void Group(BuildingData d, Levels lv)
+        {
+            var r = d.GetComponent<MeshRenderer>();
             var holder = d.transform.Find(HolderName);
             if (holder == null)
             {
@@ -114,12 +234,24 @@ namespace BasicBuilder.EditorTools
                 go.AddComponent<LODGroup>().hideFlags = HideFlags.HideAndDontSave;
             }
             holder.gameObject.layer = d.gameObject.layer;
-            var r1 = Show(holder.GetChild(0), lv.one, lv.oneMats, r);
-            var r2 = Show(holder.GetChild(1), lv.two, lv.twoMats, r);
             var zero = new List<Renderer> { r };
             foreach (var c in PlanMeshes.CellsOf(d)) if (c.renderer != null) zero.Add(c.renderer);
+            var r2 = Show(holder.GetChild(1), lv.two, lv.twoMats, r);
+            var one = holder.GetChild(0);
+            LOD[] lods;
+            if (lv.one != null)
+            {
+                var r1 = Show(one, lv.one, lv.oneMats, r);
+                lods = new[] { new LOD(Lod1, zero.ToArray()), new LOD(Lod2, new Renderer[] { r1 }), new LOD(0f, new Renderer[] { r2 }) };
+            }
+            else
+            {
+                one.GetComponent<MeshFilter>().sharedMesh = null;
+                one.GetComponent<MeshRenderer>().enabled = false;
+                lods = new[] { new LOD(Lod2, zero.ToArray()), new LOD(0f, new Renderer[] { r2 }) };
+            }
             var g = holder.GetComponent<LODGroup>();
-            g.SetLODs(new[] { new LOD(Lod1, zero.ToArray()), new LOD(Lod2, new Renderer[] { r1 }), new LOD(0f, new Renderer[] { r2 }) });
+            g.SetLODs(lods);
             g.RecalculateBounds();
         }
 
@@ -136,6 +268,7 @@ namespace BasicBuilder.EditorTools
             t.gameObject.layer = like.gameObject.layer;
             t.GetComponent<MeshFilter>().sharedMesh = mesh;
             var mr = t.GetComponent<MeshRenderer>();
+            mr.enabled = true;
             mr.sharedMaterials = mats;
             mr.shadowCastingMode = like.shadowCastingMode;
             mr.receiveShadows = like.receiveShadows;
@@ -148,7 +281,7 @@ namespace BasicBuilder.EditorTools
             if (!on) return;
             var picked = new HashSet<BuildingData>();
             foreach (var go in Selection.gameObjects) { var d = go.GetComponentInParent<BuildingData>(); if (d != null) picked.Add(d); }
-            foreach (var d in PlanMeshes.Buildings)
+            foreach (var d in source.Keys)
             {
                 if (d == null) continue;
                 var t = d.transform.Find(HolderName);
