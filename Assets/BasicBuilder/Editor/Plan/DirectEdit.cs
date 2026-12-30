@@ -518,6 +518,8 @@ namespace BasicBuilder.EditorTools
         // M9.9: a selected piece of furniture turns freely with a ring round it (15° steps with Ctrl), drawn turned while the ring
         // is dragged, one Undo step when it is let go
         static bool turning;
+        /// <summary>M10.2: a part dragged or a piece of furniture turned now (the context toolbar hides).</summary>
+        internal static bool Busy => drag != null || turning;
         static float turnBy;
         static BuildingData turnData;
         static PartId turnPart;
@@ -568,7 +570,7 @@ namespace BasicBuilder.EditorTools
                 if (view != owner) return;
                 if (drag.data == null || GUIUtility.hotControl != control || e.type == EventType.Ignore) { Cancel(); return; }
                 if (e.type == EventType.KeyDown && e.keyCode == KeyCode.Escape) { Cancel(); e.Use(); return; }
-                bool free = e.control || e.command;
+                bool free = e.control || e.command || !BasicBuilderWindow.Snap; // M10.1: Snap off in the window's bottom bar
                 if ((e.type == EventType.KeyDown || e.type == EventType.KeyUp) && free != freeHeld)
                 {
                     freeHeld = free; // snap off while Ctrl / Cmd is held, on again when it is let go
@@ -604,6 +606,7 @@ namespace BasicBuilder.EditorTools
             }
 
             if (FurnitureTurn(view)) return; // M9.9
+            if (ContextToolbar.Over(view, e.mousePosition) && e.type != EventType.Repaint) return; // M10.2: the toolbar's, not a pick
             bool down = e.type == EventType.MouseDown && e.button == 0;
             if (GUIUtility.hotControl != 0 || e.alt || Tools.current == Tool.View || Tools.current == Tool.Custom)
             {

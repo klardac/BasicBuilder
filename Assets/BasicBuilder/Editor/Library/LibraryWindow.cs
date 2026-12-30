@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -25,9 +25,26 @@ namespace BasicBuilder.EditorTools
 
         void OnProjectChange() => Repaint();
 
+        // M10.1: drawn in the Basic Builder window too (one tab there, its tool's)
+        EditorWindow host;
+        Rect Area => host != null ? new Rect(0f, 0f, host.position.width - BasicBuilderWindow.ToolWidth - 12f, host.position.height) : position;
+        void Redraw() { if (host != null) host.Repaint(); else Repaint(); }
+
+        internal void DrawIn(EditorWindow w, int t)
+        {
+            host = w;
+            tab = t;
+            Body();
+        }
+
         void OnGUI()
         {
             tab = GUILayout.Toolbar(tab, Tabs, GUILayout.Height(26));
+            Body();
+        }
+
+        void Body()
+        {
             if (tab == 2) { Presets(); return; }
             if (tab == 3) { BuildingsTab(); return; }
             if (!Library.Installed)
@@ -292,7 +309,7 @@ namespace BasicBuilder.EditorTools
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = m != null ? AssetPreview.GetAssetPreview(m) : null;
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
-                else { EditorGUI.DrawRect(img, d.tint); if (m != null && Ids.PreviewLoading(m)) Repaint(); }
+                else { EditorGUI.DrawRect(img, d.tint); if (m != null && Ids.PreviewLoading(m)) Redraw(); }
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), d.name, EditorStyles.centeredGreyMiniLabel);
                 Star(r, d.name);
                 Interact(r, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); } });
@@ -342,7 +359,7 @@ namespace BasicBuilder.EditorTools
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = AssetPreview.GetAssetPreview(m);
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
-                else if (Ids.PreviewLoading(m)) Repaint();
+                else if (Ids.PreviewLoading(m)) Redraw();
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
                 Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
             });
@@ -380,7 +397,7 @@ namespace BasicBuilder.EditorTools
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
                 var preview = AssetPreview.GetAssetPreview(m);
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
-                else if (Ids.PreviewLoading(m)) Repaint();
+                else if (Ids.PreviewLoading(m)) Redraw();
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
                 Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
             });
@@ -389,11 +406,11 @@ namespace BasicBuilder.EditorTools
         /// <summary>Lays out cells in rows that fit the window.</summary>
         void Grid(int count, float w, float h, System.Action<int, Rect> cell)
         {
-            int cols = Mathf.Max(1, Mathf.FloorToInt((position.width - 20f) / w));
+            int cols = Mathf.Max(1, Mathf.FloorToInt((Area.width - 20f) / w));
             int rows = (count + cols - 1) / cols;
             var area = GUILayoutUtility.GetRect(cols * w, rows * h);
             // only the cells in view: the others would load their assets and ask for previews for nothing
-            float top = scroll.y, bottom = scroll.y + position.height;
+            float top = scroll.y, bottom = scroll.y + Area.height;
             for (int i = 0; i < count; i++)
             {
                 var r = new Rect(area.x + (i % cols) * w, area.y + (i / cols) * h, w - 4f, h - 4f);
@@ -425,7 +442,7 @@ namespace BasicBuilder.EditorTools
             if (!on && !r.Contains(Event.current.mousePosition)) return;
             var c = GUI.color;
             GUI.color = on ? new Color(1f, 0.75f, 0.2f) : new Color(1f, 1f, 1f, 0.6f);
-            if (GUI.Button(s, new GUIContent(on ? "â˜…" : "â˜†", on ? "Remove from favorites" : "Add to favorites"), EditorStyles.boldLabel)) { SetFavorite(name, !on); Repaint(); }
+            if (GUI.Button(s, new GUIContent(on ? "â˜…" : "â˜†", on ? "Remove from favorites" : "Add to favorites"), EditorStyles.boldLabel)) { SetFavorite(name, !on); Redraw(); }
             GUI.color = c;
         }
 
