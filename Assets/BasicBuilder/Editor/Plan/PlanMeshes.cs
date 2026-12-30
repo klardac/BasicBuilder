@@ -204,6 +204,23 @@ namespace BasicBuilder.EditorTools
             return Combine(pick, into).ToArray();
         }
 
+        /// <summary>
+        /// M9.5: the building's drawn walls, floors, roofs, stairs, railings and columns as one new mesh, without its window and
+        /// door models, rugs and mouldings (as its own colliders; a bake's Static Mesh collider; the caller destroys it). Null when
+        /// not built.
+        /// </summary>
+        internal static Mesh ColliderMesh(BuildingData d)
+        {
+            if (!live.TryGetValue(d, out var l) || l.order.Count == 0) return null;
+            var pick = new List<Piece>();
+            foreach (var x in l.order)
+                if (x.kind != PartKind.Opening && x.kind != PartKind.Rug && x.kind != PartKind.Moulding) pick.Add(new Piece { kind = x.kind, index = x.index, mb = x.mb, mats = x.mats, uv = x.uv });
+            if (pick.Count == 0) return null;
+            var m = new Mesh { name = "Basic Builder 3 • " + d.name + " (collider)" };
+            Combine(pick, m);
+            return m;
+        }
+
         static Material lodGlass;
         // a dark, glossy stand-in for a window seen from afar (one for every building; never saved)
         static Material LodGlass

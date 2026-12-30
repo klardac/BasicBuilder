@@ -3,6 +3,7 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -91,17 +92,46 @@ namespace BasicBuilder.EditorTools
         /// default): next to the building, which stays as it is, the anchored objects copied. In Place: the buildings backed
         /// up first (none baked when that fails), each then made its baked object, the anchored objects with it.
         /// </summary>
-        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, string folder = Folder) => Bake(buildings, mode, BakeWindow.Load().uv2, folder);
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, string folder = Folder)
+        {
+            var o = BakeWindow.Load();
+            return Bake(buildings, mode, o.uv2, folder, o.colliders);
+        }
 
-        /// <summary>As above, with the lightmap UVs made as <paramref name="uv2"/> says (M9.4b; the Bake window's choice above).</summary>
-        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, BakeUv2 uv2, string folder = Folder)
+        /// <summary>
+        /// As above, with the lightmap UVs made as <paramref name="uv2"/> says (M9.4b) and the colliders as
+        /// <paramref name="colliders"/> says (M9.5; the Bake window's choices above). Without <paramref name="undo"/> (a scene
+        /// of its own, <see cref="BakeToNewScene"/>): nothing recorded or backed up, and no Undo budget.
+        /// </summary>
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, BakeUv2 uv2, string folder = Folder, BakeColliders colliders = BakeColliders.Preserve, bool undo = true)
         {
             var list = new List<BuildingData>();
             foreach (var d in buildings) if (d != null && d.Usable && !list.Contains(d)) list.Add(d);
             var made = new List<GameObject>();
             if (list.Count == 0) return made;
-            PlanMeshes.Whole(list, () => made = Baked(list, mode, uv2, folder)); // M8.3: roofs hidden for editing baked too
+            PlanMeshes.Whole(list, () => made = Baked(list, mode, uv2, folder, colliders, undo)); // M8.3: roofs hidden for editing baked too
             return made;
+        }
+
+        /// <summary>
+        /// M9.5: a copy of <paramref name="source"/> as it is now (saved or not) at <paramref name="path"/>, its 3.0 buildings
+        /// baked in place there (the Bake window's lightmap UV and collider choices), saved. The open scene, its file and the
+        /// Undo history do not change: the safe way to bake a whole town. How many were baked; -1 when the copy cannot be saved.
+        /// </summary>
+        internal static int BakeToNewScene(Scene source, string path, string folder = Folder)
+        {
+            if (!source.IsValid() || string.IsNullOrEmpty(path) || path == source.path || !EditorSceneManager.SaveScene(source, path, true)) return -1;
+            var scene = EditorSceneManager.OpenScene(path, OpenSceneMode.Additive);
+            try
+            {
+                var list = new List<BuildingData>();
+                foreach (var root in scene.GetRootGameObjects()) list.AddRange(root.GetComponentsInChildren<BuildingData>(true));
+                var o = BakeWindow.Load();
+                int n = Bake(list, BakeMode.InPlace, o.uv2, folder, o.colliders, undo: false).Count;
+                EditorSceneManager.SaveScene(scene);
+                return n;
+            }
+            finally { EditorSceneManager.CloseScene(scene, true); }
         }
 
         /// <summary>
@@ -113,38 +143,48 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>M9.4a: what baking these buildings keeps in the undo history: their components, twice in place (the building
         /// destroyed and its baked object made).</summary>
-        internal static int UndoCost(IEnumerable<BuildingData> buildings, BakeMode mode)
+        internal static int UndoCost(IEnumerable<BuildingData> buildings, BakeMode mode, BakeColliders colliders = BakeColliders.Preserve)
         {
-            int n = 0;
-            foreach (var d in buildings) if (d != null) n += d.GetComponentsInChildren<Component>(true).Length;
-            return mode == BakeMode.InPlace ? n * 2 : n;
+            int n = 0, made = 0;
+            foreach (var d in buildings)
+            {
+                if (d == null) continue;
+                int all = d.GetComponentsInChildren<Component>(true).Length;
+                // M9.5: the baked object's colliders as the mode makes them (Merge Boxes counted as before: at most as many)
+                var holder = d.transform.Find(PlanColliders.HolderName);
+                int kept = holder == null || colliders == BakeColliders.Preserve || colliders == BakeColliders.MergeBoxes ? all
+                    : all - holder.GetComponentsInChildren<Component>(true).Length + (colliders == BakeColliders.StaticMesh ? 2 : 0);
+                n += all; made += kept;
+            }
+            return mode == BakeMode.InPlace ? n + made : made;
         }
 
         /// <summary>M9.4b: whether the building's drawn meshes get lightmap UVs made.</summary>
         internal static bool Unwraps(BuildingData d, BakeUv2 uv2) =>
             uv2 == BakeUv2.Always || uv2 == BakeUv2.Auto && BuilderSettings.instance.lightmapUvs && PlanMeshes.Lightmapped(d);
 
-        static List<GameObject> Baked(List<BuildingData> list, BakeMode mode, BakeUv2 uv2, string folder)
+        static List<GameObject> Baked(List<BuildingData> list, BakeMode mode, BakeUv2 uv2, string folder, BakeColliders colliders, bool undo)
         {
             var made = new List<GameObject>();
             list.RemoveAll(d => d.GetComponent<MeshFilter>().sharedMesh == null);
             if (list.Count == 0) return made;
             // M9.4a: never more than the undo history keeps (nothing changed, nothing backed up)
-            int cost = UndoCost(list, mode);
+            int cost = undo ? UndoCost(list, mode, colliders) : 0;
             if (cost > UndoBudget)
             {
                 string what = list.Count == 1 ? list[0].name : $"{list.Count} buildings";
-                string instead = mode == BakeMode.InPlace && UndoCost(list, BakeMode.Copy) <= UndoBudget ? "Bake them As Copy (the buildings stay as they are), or in smaller selections." : "Bake them in smaller selections.";
+                string instead = (mode == BakeMode.InPlace && UndoCost(list, BakeMode.Copy, colliders) <= UndoBudget ? "Bake them As Copy (the buildings stay as they are), or in smaller selections" : "Bake them in smaller selections") +
+                                 ", or bake the whole scene to a new scene (Tools > Basic Builder 3 Alpha > Bake scene to a new scene; the open one and its Undo stay as they are).";
                 BuilderToolRouter.Refuse($"Baking {what}{(mode == BakeMode.InPlace ? " in place" : "")} is too big for one Undo ({cost:N0} parts to keep, at most {UndoBudget:N0}): Unity would throw away undo history, yours too, and could not take the bake back whole. Nothing was changed. {instead}");
                 return made;
             }
             // M8.1: in place, backed up first (listed in the History); no bake without its backup
-            if (mode == BakeMode.InPlace && !HistoryOps.Record("Bake", list.ConvertAll(d => d.gameObject).ToArray(), true))
+            if (undo && mode == BakeMode.InPlace && !HistoryOps.Record("Bake", list.ConvertAll(d => d.gameObject).ToArray(), true))
             {
                 BuilderToolRouter.Refuse(list.Count == 1 ? $"{list[0].name} could not be backed up, so it was not baked." : "The buildings could not be backed up, so none was baked.");
                 return made;
             }
-            Undo.IncrementCurrentGroup();
+            if (undo) Undo.IncrementCurrentGroup();
             const string label = "Bake Building";
             Directory.CreateDirectory(folder);
             // the meshes the editor made, saved once each: in the first asset that needs them
@@ -188,7 +228,7 @@ namespace BasicBuilder.EditorTools
                     foreach (var name in new[] { PlanColliders.HolderName, PlanMeshes.ArraysHolder, PlanDoors.Holder })
                     {
                         var holder = d.transform.Find(name);
-                        if (holder == null) continue;
+                        if (holder == null || name == PlanColliders.HolderName && colliders == BakeColliders.None) continue;
                         var copy = Object.Instantiate(holder.gameObject, go.transform);
                         copy.name = name;
                         copy.transform.localPosition = holder.localPosition;
@@ -197,6 +237,7 @@ namespace BasicBuilder.EditorTools
                         foreach (var bc in copy.GetComponentsInChildren<BuildingColliders>(true)) Object.DestroyImmediate(bc);
                         foreach (var mc in copy.GetComponentsInChildren<MeshCollider>(true)) mc.sharedMesh = Save(mc.sharedMesh, path, false);
                         foreach (var mf in copy.GetComponentsInChildren<MeshFilter>(true)) mf.sharedMesh = Save(mf.sharedMesh, path, unwrap && name != PlanDoors.Holder);
+                        if (name == PlanColliders.HolderName) Colliders(copy, colliders, d, m => Save(m, path, false));
                     }
 
                     // the objects anchored to it: copied (as their prefabs where they are instances) or, in place, moved
@@ -211,20 +252,58 @@ namespace BasicBuilder.EditorTools
                     // nothing of the editor's in it: anchors' links to the building, editor-only objects. All of it is new, so
                     // plain destroys (M9.4a: no undo records of their own; the bake's Undo takes the whole object away)
                     Strip(go, false);
-                    Undo.RegisterCreatedObjectUndo(go, label); // whole: its children are made with it again on Redo
+                    if (undo) Undo.RegisterCreatedObjectUndo(go, label); // whole: its children are made with it again on Redo
                     if (anchors != null && mode == BakeMode.InPlace)
                     {
-                        Undo.SetTransformParent(anchors, go.transform, true, label);
-                        Strip(anchors.gameObject, true); // the user's objects: their changes undone with the bake
+                        if (undo) Undo.SetTransformParent(anchors, go.transform, true, label); else anchors.SetParent(go.transform, true);
+                        Strip(anchors.gameObject, undo); // the user's objects: their changes undone with the bake
                     }
-                    if (mode == BakeMode.InPlace) Undo.DestroyObjectImmediate(d.gameObject);
+                    if (mode == BakeMode.InPlace) { if (undo) Undo.DestroyObjectImmediate(d.gameObject); else Object.DestroyImmediate(d.gameObject); }
                     made.Add(go);
                 }
             }
             finally { AssetDatabase.SaveAssets(); }
-            Undo.SetCurrentGroupName(label);
-            Undo.IncrementCurrentGroup();
+            if (undo)
+            {
+                Undo.SetCurrentGroupName(label);
+                Undo.IncrementCurrentGroup();
+            }
             return made;
+        }
+
+        // M9.5: the baked copy of the building's colliders (holder) as the mode says; Preserve leaves them as they are
+        static void Colliders(GameObject holder, BakeColliders mode, BuildingData d, System.Func<Mesh, Mesh> save)
+        {
+            var first = holder.GetComponentInChildren<Collider>(true);
+            bool trigger = first != null && first.isTrigger;
+            var material = first != null ? first.sharedMaterial : null;
+            if (mode == BakeColliders.MergeBoxes)
+            {
+                foreach (Transform group in holder.transform)
+                {
+                    var boxes = group.GetComponents<BoxCollider>();
+                    if (boxes.Length < 2) continue;
+                    var bounds = new List<Bounds>(boxes.Length);
+                    foreach (var b in boxes) bounds.Add(new Bounds(b.center, b.size));
+                    var merged = PlanColliders.Merge(bounds);
+                    for (int i = 0; i < boxes.Length; i++)
+                        if (i < merged.Count) { boxes[i].center = merged[i].center; boxes[i].size = merged[i].size; }
+                        else Object.DestroyImmediate(boxes[i]);
+                }
+            }
+            else if (mode == BakeColliders.StaticMesh)
+            {
+                var built = PlanMeshes.ColliderMesh(d);
+                for (int i = holder.transform.childCount - 1; i >= 0; i--) Object.DestroyImmediate(holder.transform.GetChild(i).gameObject);
+                foreach (var c in holder.GetComponents<Collider>()) Object.DestroyImmediate(c);
+                if (built == null) return;
+                var mc = holder.AddComponent<MeshCollider>();
+                mc.sharedMesh = save(built);
+                mc.isTrigger = false; // a concave mesh cannot be a trigger
+                mc.sharedMaterial = material;
+                Object.DestroyImmediate(built);
+                if (trigger) Debug.LogWarning($"[Basic Builder] {d.name}: its colliders are triggers; a Static Mesh collider cannot be one, so it is solid.");
+            }
         }
 
         // the anchors' links to the building and the editor-only objects under root taken out; with undo records only for objects that were there before the bake
@@ -261,6 +340,19 @@ namespace BasicBuilder.EditorTools
         {
             foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
             return string.IsNullOrEmpty(name) ? "Building" : name;
+        }
+
+        [MenuItem(DirectEdit.Menu + "Bake scene to a new scene...")]
+        static void BakeSceneToNewScene()
+        {
+            var scene = SceneManager.GetActiveScene();
+            string dir = string.IsNullOrEmpty(scene.path) ? "Assets" : Path.GetDirectoryName(scene.path);
+            string path = EditorUtility.SaveFilePanelInProject("Bake scene to a new scene", (string.IsNullOrEmpty(scene.name) ? "Scene" : scene.name) + " (baked)", "unity",
+                "A copy of this scene with its 3.0 buildings baked (the Bake window's lightmap UV and collider choices). This scene and its Undo do not change.", dir);
+            if (string.IsNullOrEmpty(path)) return;
+            int n = BakeToNewScene(scene, path);
+            if (n < 0) Debug.LogWarning($"[Basic Builder] The scene could not be saved to {path}; nothing was baked.");
+            else Debug.Log($"[Basic Builder] Baked {n} building(s) into {path}; this scene did not change.");
         }
 
         [MenuItem(DirectEdit.Menu + "Bake selection")]
