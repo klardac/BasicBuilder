@@ -45,7 +45,7 @@ namespace BasicBuilder.EditorTools
                 for (int k = 0; k < pts.Count; k++)
                 {
                     var at = W(pts[k]);
-                    float size = HandleUtility.GetHandleSize(d.transform.TransformPoint(at)) * 0.08f;
+                    float size = HandleUtility.GetHandleSize(at) * 0.08f;
                     if ((e.control || e.command) && pts.Count > min)
                     {
                         if (Handles.Button(at, Quaternion.identity, size, size * 1.4f, Handles.DotHandleCap))
@@ -73,7 +73,7 @@ namespace BasicBuilder.EditorTools
                     {
                         var mid = (pts[k] + pts[(k + 1) % pts.Count]) * 0.5f;
                         var at = W(mid);
-                        float size = HandleUtility.GetHandleSize(d.transform.TransformPoint(at)) * 0.06f;
+                        float size = HandleUtility.GetHandleSize(at) * 0.06f;
                         if (Handles.Button(at, Quaternion.identity, size, size * 1.4f, Handles.CircleHandleCap))
                         {
                             int i = k + 1, n = pts.Count;

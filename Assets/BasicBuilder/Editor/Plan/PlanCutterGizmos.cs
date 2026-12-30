@@ -42,7 +42,7 @@ namespace BasicBuilder.EditorTools
                     Handles.color = chosen ? Chosen : Wire;
                     Draw(p, c);
                     var m = PlanCutters.Centre(p, c);
-                    float size = HandleUtility.GetHandleSize(d.transform.TransformPoint(m)) * 0.06f;
+                    float size = HandleUtility.GetHandleSize(m) * 0.06f;
                     if (!chosen && Handles.Button(m, Quaternion.identity, size, size * 1.4f, Handles.DotHandleCap)) { DirectEdit.SelectId(d, c.id); e.Use(); }
                 }
                 var sel = BuildingPlanOps.Cutter(p, selected);
@@ -60,7 +60,7 @@ namespace BasicBuilder.EditorTools
                 var turn = Quaternion.Euler(0f, shown.rotation, 0f);
                 EditorGUI.BeginChangeCheck();
                 var to = Handles.PositionHandle(at, Tools.pivotRotation == PivotRotation.Local ? turn : Quaternion.identity);
-                var turned = Handles.Disc(turn, at, Vector3.up, HandleUtility.GetHandleSize(d.transform.TransformPoint(at)) * 0.9f, false, 0f);
+                var turned = Handles.Disc(turn, at, Vector3.up, HandleUtility.GetHandleSize(at) * 0.9f, false, 0f);
                 if (EditorGUI.EndChangeCheck())
                 {
                     if (dragged == null) { dragged = JsonUtility.FromJson<PlanCutter>(JsonUtility.ToJson(sel)); draggedOn = d; }

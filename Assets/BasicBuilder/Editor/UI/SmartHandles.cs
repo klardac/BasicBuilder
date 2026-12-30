@@ -318,6 +318,10 @@ namespace BasicBuilder.EditorTools
             return null;
         }
 
+        /// <summary>A grip's size at a point given in the building's space: called inside its DrawingScope, which
+        /// GetHandleSize already applies (the point turned to the world once more made the grips huge away from the origin).</summary>
+        internal static float GripSize(Vector3 local) => HandleUtility.GetHandleSize(local) * 0.09f;
+
         static void OnGUI(SceneView view)
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode || DirectEdit.Busy || Tools.current == Tool.Custom) return;
@@ -329,7 +333,7 @@ namespace BasicBuilder.EditorTools
             using (new Handles.DrawingScope(Colour, t.localToWorldMatrix))
                 foreach (var h in handles)
                 {
-                    float size = HandleUtility.GetHandleSize(t.TransformPoint(h.at)) * 0.09f;
+                    float size = GripSize(h.at);
                     EditorGUI.BeginChangeCheck();
                     var to = Handles.Slider(h.at, h.along, size, Handles.CubeHandleCap, 0f);
                     if (!EditorGUI.EndChangeCheck()) continue;
