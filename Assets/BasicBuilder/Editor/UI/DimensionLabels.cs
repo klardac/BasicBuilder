@@ -26,10 +26,61 @@ namespace BasicBuilder.EditorTools
         static Size? editing;
         static PartId editingPart;
         static string text = "";
-        static bool focus;
-        const string Field = "BasicBuilderDimension";
 
-        static DimensionLabels() => SceneView.duringSceneGui += OnGUI;
+        // M10.7: each label's rect and what a click on it edits (as last drawn); typed, not yet changed since the click; Enter pressed
+        static readonly Dictionary<SceneView, List<(Rect r, Size size, string text)>> clickable = new Dictionary<SceneView, List<(Rect, Size, string)>>();
+        static bool fresh, commit;
+
+        static DimensionLabels()
+        {
+            SceneView.duringSceneGui += OnGUI;
+            SceneView.beforeSceneGui += Before;
+        }
+
+        // M10.7: in a real Scene view the label's mouse-down never reached its button in duringSceneGui, and the Scene view
+        // dropped the text field's keyboard focus on every pass: the click and the keys are taken here, before the view's own.
+        static void Before(SceneView view)
+        {
+            var e = Event.current;
+            if (e.type == EventType.KeyDown && editing != null) { if (Key(e)) { e.Use(); view.Repaint(); } return; }
+            if (e.type != EventType.MouseDown || e.button != 0 || e.alt || !clickable.TryGetValue(view, out var list)) return;
+            foreach (var c in list)
+            {
+                if (!c.r.Contains(e.mousePosition) || !DirectEdit.SelectedPart(out _, out var id)) continue;
+                Begin(c.size, id, c.text);
+                e.Use();
+                view.Repaint();
+                return;
+            }
+            if (editing != null && !Over(view, e.mousePosition)) End(); // a click elsewhere: the size kept
+        }
+
+        internal static void Begin(Size size, PartId part, string shown)
+        {
+            editing = size; editingPart = part; text = shown; fresh = true; commit = false;
+            EditorGUIUtility.editingTextField = true; // the Scene view's single-key shortcuts leave the typing alone
+        }
+
+        static void End() { editing = null; commit = false; EditorGUIUtility.editingTextField = false; }
+
+        internal static string Typing => editing == null ? null : text;
+
+        static string Editable(string shown) => shown.Replace(" m", "").Replace(" cm", "cm");
+
+        /// <summary>A key while a size is typed: true when it was the field's. The first character replaces the size shown
+        /// (as a field whose text is all selected); Backspace takes one off; Enter applies it; Esc keeps the size.</summary>
+        internal static bool Key(Event e)
+        {
+            if (editing == null) return false;
+            if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { commit = true; return true; }
+            if (e.keyCode == KeyCode.Escape) { End(); return true; }
+            if (e.keyCode == KeyCode.Backspace) { text = fresh ? "" : text.Length > 0 ? text.Substring(0, text.Length - 1) : ""; fresh = false; return true; }
+            char c = e.character;
+            if (c == '\0' || char.IsControl(c) || e.control || e.command) return false;
+            if (!char.IsLetterOrDigit(c) && ".,+- ".IndexOf(c) < 0) return false;
+            text = (fresh ? "" : text) + c; fresh = false;
+            return true;
+        }
 
         /// <summary>Whether a point of the view is on a label (the building's own picking leaves it alone).</summary>
         internal static bool Over(SceneView view, Vector2 mouse)
@@ -174,14 +225,15 @@ namespace BasicBuilder.EditorTools
         static void OnGUI(SceneView view)
         {
             var e = Event.current;
-            if (e.type == EventType.Layout) shown.Remove(view);
-            if (EditorApplication.isPlayingOrWillChangePlaymode || DirectEdit.Busy || Tools.current == Tool.Custom) { editing = null; return; }
-            if (!DirectEdit.SelectedPart(out var d, out var id) || d == null || !d.Usable || !d.TryFind(id, out var part)) { editing = null; return; }
-            if (editing != null && editingPart != id) editing = null;
+            if (e.type == EventType.Layout) { shown.Remove(view); clickable.Remove(view); }
+            if (EditorApplication.isPlayingOrWillChangePlaymode || DirectEdit.Busy || Tools.current == Tool.Custom) { if (editing != null) End(); return; }
+            if (!DirectEdit.SelectedPart(out var d, out var id) || d == null || !d.Usable || !d.TryFind(id, out var part)) { if (editing != null) End(); return; }
+            if (editing != null && editingPart != id) End();
             var labels = Of(d, id, part);
             if (labels.Count == 0) return;
             Handles.BeginGUI();
             var rects = new List<Rect>();
+            var clicks = new List<(Rect, Size, string)>();
             var cam = view.camera.transform;
             // M10.6: what a label keeps off: the part's handles and each other (a small part's labels and handles apart)
             taken.Clear();
@@ -202,29 +254,31 @@ namespace BasicBuilder.EditorTools
                 var r = Clear(new Rect(g.x - 34f, g.y - 10f, 68f, 20f), taken);
                 taken.Add(r);
                 rects.Add(r);
+                if (!mine) clicks.Add((r, l.size, Editable(shownText)));
                 if (mine)
                 {
-                    if (e.type == EventType.KeyDown && GUI.GetNameOfFocusedControl() == Field)
+                    if (commit)
                     {
-                        if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter)
-                        {
-                            if (Parse(text, l.value, out float v)) { Refused = null; if (!Apply(d, id, l.size, v) && Refused != null) view.ShowNotification(new GUIContent(Refused), 3); }
-                            else view.ShowNotification(new GUIContent($"\"{text}\" is no length: type 4.5, 450cm, 4500mm or +0.5"), 2.5);
-                            editing = null; GUIUtility.keyboardControl = 0; e.Use();
-                            continue;
-                        }
-                        if (e.keyCode == KeyCode.Escape) { editing = null; GUIUtility.keyboardControl = 0; e.Use(); continue; }
+                        if (Parse(text, l.value, out float v)) { Refused = null; if (!Apply(d, id, l.size, v) && Refused != null) view.ShowNotification(new GUIContent(Refused), 3); }
+                        else view.ShowNotification(new GUIContent($"\"{text}\" is no length: type 4.5, 450cm, 4500mm or +0.5"), 2.5);
+                        End();
+                        continue;
                     }
-                    GUI.SetNextControlName(Field);
-                    text = GUI.TextField(r, text, EditorStyles.textField);
-                    if (focus) { GUI.FocusControl(Field); focus = false; }
+                    if (e.type == EventType.Repaint)
+                    {
+                        // the shown size selected until the first key, then a caret after the typed text
+                        var style = EditorStyles.textField;
+                        if (fresh) { var was = GUI.color; GUI.color = new Color(0.55f, 0.75f, 1f); style.Draw(r, new GUIContent(text), false, false, true, true); GUI.color = was; }
+                        else style.Draw(r, new GUIContent(text + "|"), false, false, true, true);
+                    }
                 }
                 else if (GUI.Button(r, new GUIContent(shownText, "Click to type a size: 4.5, 450cm, 4500mm, +0.5 or -20cm; Enter applies it, Esc keeps it."), EditorStyles.miniButton))
                 {
-                    editing = l.size; editingPart = id; text = shownText.Replace(" m", "").Replace(" cm", "cm"); focus = true;
+                    Begin(l.size, id, Editable(shownText));
                 }
             }
             shown[view] = rects;
+            clickable[view] = clicks;
             Handles.EndGUI();
         }
     }

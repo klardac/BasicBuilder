@@ -303,8 +303,8 @@ namespace BasicBuilder.EditorTools
                         Number("Thickness", "The wall's thickness (metres).", (q, i) => WallOf(q, i)?.thickness ?? 0f, (q, i, v) => { var w = WallOf(q, i); if (w != null) w.thickness = v; }),
                         Number("Height", "The wall's height (metres; Auto Height off).", (q, i) => WallOf(q, i)?.height ?? 0f, (q, i, v) => { var w = WallOf(q, i); if (w != null) { w.height = v; w.autoHeight = false; } }, 0.05f),
                         Button("Material", "Paint it: the library's materials.", (_, __) => Window(BasicBuilderWindow.Tool.Materials)),
-                        Button("+Door", "Click the wall to add a door.", (_, __) => PlaceOpeningsTool.Activate()),
-                        Button("+Window", "Click the wall to add a window.", (_, __) => PlaceOpeningsTool.Activate()),
+                        Button("+Door", "Click the wall to add a door.", (_, __) => PlaceOpeningsTool.Activate(OpeningKind.Door)),
+                        Button("+Window", "Click the wall to add a window.", (_, __) => PlaceOpeningsTool.Activate(OpeningKind.Window)),
                         More((m, b, x) => { if (WallOf(b.Plan, x) is PlanWall w) Arrays(m, b, w.id, ArrayType.Linear, ArrayType.Grid, ArrayType.Mirror); }),
                     };
                 case PartKind.Opening:

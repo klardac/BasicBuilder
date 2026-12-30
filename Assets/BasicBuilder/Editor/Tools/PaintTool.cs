@@ -37,6 +37,19 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        /// <summary>M10.7: a library material clicked ("Click: paint with it"): the next clicks paint with it (the tool started if off).</summary>
+        internal static void Use(Material m)
+        {
+            if (m == null) return;
+            if (ToolManager.activeToolType != typeof(PaintTool))
+            {
+                if (!BuilderToolRouter.Allow(Capability.Paint, "Paint tools")) return;
+                ToolManager.SetActiveTool<PaintTool>();
+            }
+            Current = m;
+            SceneView.RepaintAll();
+        }
+
         public override void OnActivated() => BuilderToolRouter.Guard(Capability.Paint, "Paint tools");
 
         public override void OnToolGUI(EditorWindow window)

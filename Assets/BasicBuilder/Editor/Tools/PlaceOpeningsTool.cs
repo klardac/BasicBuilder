@@ -106,6 +106,18 @@ namespace BasicBuilder.EditorTools
             SceneView.lastActiveSceneView?.Focus();
         }
 
+        /// <summary>M10.7: the wall toolbar's +Door / +Window: that kind at its usual size, with its model (a door with its leaf).</summary>
+        public static void Activate(OpeningKind kind)
+        {
+            Style = null;
+            Prefab = null;
+            Kind = kind;
+            GenerateModel = kind != OpeningKind.Niche;
+            if (kind == OpeningKind.Door) { Width = 0.9f; Height = 2.1f; }
+            else if (kind == OpeningKind.Window) { Width = 1.2f; Height = 1.4f; Sill = 0.9f; }
+            Activate();
+        }
+
         public override void OnActivated() => BuilderToolRouter.Guard(Capability.PlaceOpening, "Openings");
 
         public override void OnToolGUI(EditorWindow window)

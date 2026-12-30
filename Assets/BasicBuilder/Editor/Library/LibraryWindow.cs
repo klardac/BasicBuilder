@@ -428,7 +428,7 @@ namespace BasicBuilder.EditorTools
                     FurnitureCatalog.Card(pic, new Rect(r.x, pic.yMax + 1f, r.width, 16f), tex, new GUIContent(d.name, d.category), r.Contains(Event.current.mousePosition), m != null && Selection.activeObject == m);
                     if (tex == null && Event.current.type == EventType.Repaint) EditorGUI.DrawRect(new Rect(pic.x + 1, pic.y + 1, pic.width - 2, pic.height - 2), d.tint);
                     Star(pic, d.name);
-                    Interact(pic, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); } }, false);
+                    Interact(pic, m, () => Pick(m), false);
                     return;
                 }
                 var img = new Rect(r.x + 4, r.y + 4, r.width - 8, r.width - 8);
@@ -437,7 +437,7 @@ namespace BasicBuilder.EditorTools
                 else { EditorGUI.DrawRect(img, d.tint); if (m != null && Ids.PreviewLoading(m)) Redraw(); }
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), d.name, EditorStyles.centeredGreyMiniLabel);
                 Star(r, d.name);
-                Interact(r, m, () => { if (m != null) { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); } });
+                Interact(r, m, () => Pick(m));
             });
         }
 
@@ -487,7 +487,7 @@ namespace BasicBuilder.EditorTools
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
                 else if (Ids.PreviewLoading(m)) Redraw();
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
-                Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
+                Interact(r, m, () => Pick(m));
             });
         }
 
@@ -502,7 +502,7 @@ namespace BasicBuilder.EditorTools
             var tex = AssetPreview.GetAssetPreview(m);
             if (tex == null && Ids.PreviewLoading(m)) Redraw();
             FurnitureCatalog.Card(pic, new Rect(r.x, pic.yMax + 1f, r.width, 16f), tex, new GUIContent(m.name), r.Contains(Event.current.mousePosition), Selection.activeObject == m);
-            Interact(pic, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); }, false);
+            Interact(pic, m, () => Pick(m), false);
             return true;
         }
 
@@ -516,6 +516,16 @@ namespace BasicBuilder.EditorTools
         internal static List<Material> Recent() =>
             EditorPrefs.GetString(RecentPref, "").Split('|').Where(g => g.Length > 0)
                 .Select(g => AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(g))).Where(m => m != null).ToList();
+
+        // M10.7: a material tile clicked: picked (and remembered) and painted with, as its hint says
+        static void Pick(Material m)
+        {
+            if (m == null) return;
+            Selection.activeObject = m;
+            EditorGUIUtility.PingObject(m);
+            Remember(m);
+            PaintTool.Use(m);
+        }
 
         internal static void Remember(Material m)
         {
@@ -538,7 +548,7 @@ namespace BasicBuilder.EditorTools
                 if (preview != null) GUI.DrawTexture(img, preview, ScaleMode.ScaleToFit);
                 else if (Ids.PreviewLoading(m)) Redraw();
                 GUI.Label(new Rect(r.x, r.yMax - 22, r.width, 20), m.name, EditorStyles.centeredGreyMiniLabel);
-                Interact(r, m, () => { Selection.activeObject = m; EditorGUIUtility.PingObject(m); Remember(m); });
+                Interact(r, m, () => Pick(m));
             });
         }
 
