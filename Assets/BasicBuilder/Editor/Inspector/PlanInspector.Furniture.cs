@@ -90,7 +90,7 @@ namespace BasicBuilder.EditorTools
             foreach (FurnitureType t in System.Enum.GetValues(typeof(FurnitureType)))
             {
                 var type = t;
-                menu.AddItem(new GUIContent(ObjectNames.NicifyVariableName(t.ToString())), false, () => PlanFurnitureRules.AddToRoom(d, room, type));
+                menu.AddItem(new GUIContent(FurnitureMesher.Categories[FurnitureMesher.Category(t)] + "/" + ObjectNames.NicifyVariableName(t.ToString())), false, () => PlanFurnitureRules.AddToRoom(d, room, type));
             }
             menu.ShowAsContext();
         }

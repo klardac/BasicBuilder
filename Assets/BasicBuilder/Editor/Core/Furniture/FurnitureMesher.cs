@@ -11,12 +11,13 @@ namespace BasicBuilder.EditorTools
     /// (light wood, rounded details, splayed legs). Local space: the footprint's middle on the floor at the origin, width
     /// along x, height up, depth along z, the front towards +z (the back against a wall). Five material slots:
     /// <see cref="Wood"/>, <see cref="Fabric"/>, <see cref="Metal"/>, <see cref="Accent"/> (bedding, pillows, light books),
-    /// <see cref="Detail"/> (a second accent: coloured books, a throw).
+    /// <see cref="Detail"/> (a second accent: coloured books, a throw), <see cref="Glass"/> (a shower's panels, see-through).
+    /// M9.8: 27 types in six categories (<see cref="Category"/>); cabinets of every kind come from one <see cref="Case"/>.
     /// </summary>
     internal static class FurnitureMesher
     {
-        internal const int Wood = 0, Fabric = 1, Metal = 2, Accent = 3, Detail = 4, Slots = 5;
-        internal static readonly string[] SlotNames = { "Wood", "Fabric", "Metal", "Accent", "Detail" };
+        internal const int Wood = 0, Fabric = 1, Metal = 2, Accent = 3, Detail = 4, Glass = 5, Slots = 6;
+        internal static readonly string[] SlotNames = { "Wood", "Fabric", "Metal", "Accent", "Detail", "Glass" };
         internal const int Modern = 0, Classic = 1, Scandinavian = 2, Styles = 3;
         internal static readonly string[] StyleNames = { "Modern", "Classic", "Scandinavian" };
 
@@ -36,8 +37,50 @@ namespace BasicBuilder.EditorTools
                 case FurnitureType.DoubleBed: Bed(mb, s, style, rnd); break;
                 case FurnitureType.Wardrobe: Wardrobe(mb, s, style); break;
                 case FurnitureType.Bookcase: Bookcase(mb, s, style, rnd); break;
+                case FurnitureType.Loveseat: case FurnitureType.Armchair: Sofa(mb, s, style, rnd); break;
+                case FurnitureType.CoffeeTable: Table(mb, s, style); Shelf(mb, s, style, 0.12f); break;
+                case FurnitureType.TvUnit: Case(mb, s, style, true, Wood, 0.025f, 0f, (1f, Mathf.Max(2, Mathf.RoundToInt(s.x / 0.6f)), true)); break;
+                case FurnitureType.SingleBed: Bed(mb, s, style, rnd); break;
+                case FurnitureType.Nightstand: Case(mb, s, style, true, Wood, 0.025f, 0.01f, (0.5f, 1, true), (0.5f, 1, true)); break;
+                case FurnitureType.Dresser: Case(mb, s, style, true, Wood, 0.025f, 0.01f, (0.34f, 1, true), (0.33f, 2, true), (0.33f, 2, true)); break;
+                case FurnitureType.BaseCabinet: Case(mb, s, style, true, Accent, 0.035f, 0.02f, (0.78f, s.x > 0.7f ? 2 : 1, false), (0.22f, 1, true)); break;
+                case FurnitureType.WallCabinet: Case(mb, s, style, false, Wood, 0.02f, 0f, (1f, s.x > 0.7f ? 2 : 1, false)); break;
+                case FurnitureType.Counter: { int n = Mathf.Max(1, Mathf.RoundToInt(s.x / 0.6f)); Case(mb, s, style, true, Accent, 0.04f, 0.02f, (0.78f, n, false), (0.22f, n, true)); break; }
+                case FurnitureType.KitchenIsland: Island(mb, s, style); break;
+                case FurnitureType.Desk: Desk(mb, s, style); break;
+                case FurnitureType.OfficeChair: OfficeChair(mb, s, style); break;
+                case FurnitureType.WallShelf: WallShelf(mb, s, style, rnd); break;
+                case FurnitureType.Sink: Sink(mb, s, style); break;
+                case FurnitureType.Toilet: Toilet(mb, s, style); break;
+                case FurnitureType.Bathtub: Bathtub(mb, s, style); break;
+                case FurnitureType.Shower: Shower(mb, s, style); break;
+                case FurnitureType.Console: Table(mb, s, style); Shelf(mb, s, style, 0.16f); break;
+                case FurnitureType.Bench: Bench(mb, s, style); break;
+                case FurnitureType.ShoeCabinet: Case(mb, s, style, true, Wood, 0.025f, 0.01f, (1f, s.x > 0.6f ? 2 : 1, false)); break;
             }
         }
+
+        internal static readonly string[] Categories = { "Living Room", "Bedroom", "Kitchen", "Study", "Bathroom", "General" };
+
+        /// <summary>M9.8: the type's category (the Add Furniture menu's submenu, the catalogue sheets): an index into <see cref="Categories"/>.</summary>
+        internal static int Category(FurnitureType t) => t switch
+        {
+            FurnitureType.Table or FurnitureType.Chair or FurnitureType.Sofa or FurnitureType.Loveseat or FurnitureType.Armchair
+                or FurnitureType.CoffeeTable or FurnitureType.TvUnit => 0,
+            FurnitureType.DoubleBed or FurnitureType.SingleBed or FurnitureType.Nightstand or FurnitureType.Dresser or FurnitureType.Wardrobe => 1,
+            FurnitureType.BaseCabinet or FurnitureType.WallCabinet or FurnitureType.Counter or FurnitureType.KitchenIsland => 2,
+            FurnitureType.Desk or FurnitureType.OfficeChair or FurnitureType.WallShelf or FurnitureType.Bookcase => 3,
+            FurnitureType.Sink or FurnitureType.Toilet or FurnitureType.Bathtub or FurnitureType.Shower => 4,
+            _ => 5,
+        };
+
+        /// <summary>M9.8: how high over its floor a type hangs when added (wall cabinets and shelves; 0: it stands on the floor).</summary>
+        internal static float MountHeight(FurnitureType t) => t switch
+        {
+            FurnitureType.WallCabinet => 1.45f,
+            FurnitureType.WallShelf => 1.2f,
+            _ => 0f,
+        };
 
         /// <summary>Each type's usual size (width x height x depth).</summary>
         internal static Vector3 DefaultSize(FurnitureType t) => t switch
@@ -47,7 +90,28 @@ namespace BasicBuilder.EditorTools
             FurnitureType.Sofa => new Vector3(2.1f, 0.85f, 0.92f),
             FurnitureType.DoubleBed => new Vector3(1.75f, 1.05f, 2.15f),
             FurnitureType.Wardrobe => new Vector3(1.2f, 2.1f, 0.6f),
-            _ => new Vector3(0.9f, 1.9f, 0.32f),
+            FurnitureType.Bookcase => new Vector3(0.9f, 1.9f, 0.32f),
+            FurnitureType.Loveseat => new Vector3(1.5f, 0.85f, 0.9f),
+            FurnitureType.Armchair => new Vector3(0.85f, 0.88f, 0.85f),
+            FurnitureType.CoffeeTable => new Vector3(1.1f, 0.42f, 0.6f),
+            FurnitureType.TvUnit => new Vector3(1.8f, 0.5f, 0.42f),
+            FurnitureType.SingleBed => new Vector3(0.95f, 1.0f, 2.05f),
+            FurnitureType.Nightstand => new Vector3(0.5f, 0.55f, 0.4f),
+            FurnitureType.Dresser => new Vector3(1.2f, 0.85f, 0.5f),
+            FurnitureType.BaseCabinet => new Vector3(0.6f, 0.9f, 0.6f),
+            FurnitureType.WallCabinet => new Vector3(0.8f, 0.7f, 0.35f),
+            FurnitureType.Counter => new Vector3(2.4f, 0.9f, 0.62f),
+            FurnitureType.KitchenIsland => new Vector3(1.8f, 0.92f, 0.95f),
+            FurnitureType.Desk => new Vector3(1.4f, 0.75f, 0.7f),
+            FurnitureType.OfficeChair => new Vector3(0.64f, 1.05f, 0.64f),
+            FurnitureType.WallShelf => new Vector3(0.9f, 0.62f, 0.24f),
+            FurnitureType.Sink => new Vector3(0.7f, 0.86f, 0.48f),
+            FurnitureType.Toilet => new Vector3(0.38f, 0.8f, 0.68f),
+            FurnitureType.Bathtub => new Vector3(1.7f, 0.74f, 0.76f),
+            FurnitureType.Shower => new Vector3(0.9f, 2.1f, 0.9f),
+            FurnitureType.Console => new Vector3(1.1f, 0.8f, 0.35f),
+            FurnitureType.Bench => new Vector3(1.2f, 0.46f, 0.4f),
+            _ => new Vector3(0.8f, 0.95f, 0.34f), // a shoe cabinet
         };
 
         // ------------------------------------------------------------------ the models
@@ -85,7 +149,7 @@ namespace BasicBuilder.EditorTools
             else
             {
                 // a rounded top on round tapering legs splayed a little outwards, joined by a slim apron
-                float top = 0.032f, over = Mathf.Min(0.1f, Mathf.Min(s.x, s.z) * 0.09f);
+                float top = 0.032f, over = Mathf.Clamp(Mathf.Min(s.x, s.z) * 0.09f, 0.07f, 0.1f); // the splayed feet under the top
                 Rounded(mb, new Vector3(0f, s.y - top, 0f), s.x, s.z, top, Mathf.Min(0.1f, Mathf.Min(s.x, s.z) * 0.12f), 0.008f, Wood);
                 float under = s.y - top, apron = Mathf.Min(0.07f, under * 0.1f);
                 float lx = s.x * 0.5f - over, lz = s.z * 0.5f - over;
@@ -182,13 +246,14 @@ namespace BasicBuilder.EditorTools
                 Soft(mb, at, new Vector3(w - 0.014f, s.y - 0.03f - seatTop, 0.15f), Fabric, 0.05f, 0.025f); // back cushions, leaning back
                 mb.Move(from, at, Quaternion.Euler(-7f, 0f, 0f), Vector3.zero);
             }
-            // two throw pillows, a little turned
-            foreach (float side in new[] { -1f, 1f })
+            // two throw pillows, a little turned (one, in the middle, on a narrow seat)
+            foreach (float side in inner > 1.1f ? new[] { -1f, 1f } : new[] { 0f })
             {
                 int from = mb.VertexCount;
                 var at = new Vector3(side * (inner * 0.5f - 0.24f), Mathf.Min(seatTop + 0.2f, s.y - 0.25f), -s.z * 0.5f + backD + 0.22f);
-                Soft(mb, at, new Vector3(0.42f, 0.4f, 0.1f), side < 0f ? Accent : Detail, 0.045f, 0.035f, 0f, 5);
-                mb.Move(from, at, Quaternion.Euler(-14f, side * (8f + (float)rnd.NextDouble() * 6f), side * -7f), Vector3.zero);
+                float pw = Mathf.Min(0.42f, inner * 0.5f); // smaller on an armchair
+                Soft(mb, at, new Vector3(pw, pw * 0.95f, 0.1f), side <= 0f ? Accent : Detail, 0.045f, 0.035f, 0f, 5);
+                mb.Move(from, at, Quaternion.Euler(-14f, (side == 0f ? 1f : side) * (8f + (float)rnd.NextDouble() * 6f), side * -7f), Vector3.zero);
             }
             foreach (var (x, z) in Corners(s.x * 0.5f - 0.08f, s.z * 0.5f - 0.08f))
                 if (style == Modern) Box(mb, new Vector3(x, legH * 0.5f, z), new Vector3(0.03f, legH, 0.03f), Metal, 0.002f); // short metal feet
@@ -256,11 +321,12 @@ namespace BasicBuilder.EditorTools
             if (style != Classic) // a throw across the foot
                 Soft(mb, new Vector3(0f, mTop + 0.04f, mz + matD * 0.5f - 0.2f), new Vector3(matW + 0.1f, 0.03f, 0.42f), Detail, 0.014f, 0.004f, 0.004f);
             // two puffy pillows against the headboard, a little turned
-            foreach (float side in new[] { -1f, 1f })
+            bool one = s.x < 1.3f;
+            foreach (float side in one ? new[] { 0f } : new[] { -1f, 1f })
             {
                 int from = mb.VertexCount;
                 var at = new Vector3(side * matW * 0.25f, mTop + 0.08f, -s.z * 0.5f + head + 0.24f);
-                Soft(mb, at, new Vector3(matW * 0.44f, 0.08f, 0.4f), Accent, 0.035f, 0.05f);
+                Soft(mb, at, new Vector3(Mathf.Min(0.7f, matW * (one ? 0.75f : 0.44f)), 0.08f, 0.4f), Accent, 0.035f, 0.05f);
                 mb.Move(from, at, Quaternion.Euler(-16f, side * (2f + (float)rnd.NextDouble() * 4f), side * 2f), Vector3.zero);
             }
         }
@@ -415,6 +481,243 @@ namespace BasicBuilder.EditorTools
                     x += bh * Mathf.Sin(lean * Mathf.Deg2Rad) + bw + 0.01f;
                 }
             }
+        }
+
+        // ------------------------------------------------------------------ M9.8: the catalogue
+
+        // a low shelf between a table's legs (a coffee table, a console)
+        static void Shelf(MeshBuilder mb, Vector3 s, int style, float y)
+        {
+            float inset = style == Modern ? 0.07f : style == Classic ? 0.1f : 0.12f;
+            Box(mb, new Vector3(0f, y, 0f), new Vector3(s.x - inset * 2f, 0.02f, s.z - inset * 2f), Wood, 0.004f);
+        }
+
+        /// <summary>
+        /// A cabinet of any kind: its carcass on a base (Modern: a plinth set back; Classic: a moulded plinth; Scandinavian:
+        /// splayed legs; none hanging on a wall), its top (<paramref name="topSlot"/>, its front over the fronts by
+        /// <paramref name="overhang"/>), its fronts in rows from the bottom: each row a share of the height, its columns,
+        /// drawers or doors (each with its style's handle).
+        /// </summary>
+        static void Case(MeshBuilder mb, Vector3 s, int style, bool onFloor, int topSlot, float topThick, float overhang, params (float share, int columns, bool drawers)[] rows)
+        {
+            const float front = 0.02f, gap = 0.006f;
+            float baseH = !onFloor ? 0f : style == Scandinavian ? Mathf.Min(0.16f, s.y * 0.2f) : style == Classic ? 0.08f : 0.07f;
+            float top = s.y - topThick, body = s.z - overhang - front, zBack = -s.z * 0.5f, zFront = zBack + body;
+            float w = s.x - (overhang > 0f ? 0.02f : 0f), bevel = style == Scandinavian ? 0.012f : 0.004f;
+            Box(mb, new Vector3(0f, (baseH + top) * 0.5f, zBack + body * 0.5f), new Vector3(w, top - baseH, body), Wood, bevel);
+            if (onFloor)
+            {
+                if (style == Modern) Box(mb, new Vector3(0f, baseH * 0.5f, zBack + body * 0.5f - 0.03f), new Vector3(w - 0.04f, baseH, body - 0.06f), Metal, 0.002f);
+                else if (style == Classic) Box(mb, new Vector3(0f, baseH * 0.5f, zBack + body * 0.5f + 0.008f), new Vector3(w + 0.016f, baseH, body + 0.016f), Wood, 0.012f);
+                else foreach (var (x, z) in Corners(w * 0.5f - 0.05f, body * 0.5f - 0.05f)) Splayed(mb, new Vector3(x, baseH, zBack + body * 0.5f + z), new Vector3(x, 0f, zBack + body * 0.5f + z), 0.022f, 0.014f, 5f, Wood);
+            }
+            if (topThick > 0f)
+            {
+                if (style == Scandinavian && topSlot == Wood) Rounded(mb, new Vector3(0f, top, 0f), s.x, s.z, topThick, 0.03f, 0.008f, topSlot);
+                else Box(mb, new Vector3(0f, top + topThick * 0.5f, 0f), new Vector3(s.x, topThick, s.z), topSlot, style == Classic ? 0.008f : 0.003f);
+                if (style == Classic && topSlot == Wood) Box(mb, new Vector3(0f, top - 0.008f, 0f), new Vector3(s.x - 0.02f, 0.016f, s.z - 0.02f), Wood, 0.005f); // its moulded lip
+            }
+            // the fronts
+            float x0 = -w * 0.5f + 0.015f, x1 = w * 0.5f - 0.015f, y = baseH + 0.01f, height = top - (topThick > 0f ? 0.01f : 0.02f) - y;
+            float total = 0f;
+            foreach (var r in rows) total += r.share;
+            foreach (var (share, columns, drawers) in rows)
+            {
+                float h = height * share / total, cw = (x1 - x0) / columns;
+                for (int c = 0; c < columns; c++)
+                {
+                    float cx = x0 + cw * (c + 0.5f);
+                    int side = columns == 1 ? 1 : c < columns / 2 ? 1 : -1; // a door's handle by its meeting edge
+                    Front(mb, cx, y + h * 0.5f, cw - gap, h - gap, zFront, style, drawers, side);
+                }
+                y += h;
+            }
+        }
+
+        // a door or a drawer's front on the plane z, its style's detail, its handle
+        static void Front(MeshBuilder mb, float x, float y, float w, float h, float z, int style, bool drawer, int side)
+        {
+            const float thick = 0.02f;
+            Box(mb, new Vector3(x, y, z + thick * 0.5f), new Vector3(w, h, thick), Wood, style == Scandinavian ? 0.006f : 0.004f);
+            float fz = z + thick;
+            if (style == Classic && w > 0.12f && h > 0.1f)
+            {
+                float st = Mathf.Min(0.06f, Mathf.Min(w, h) * 0.2f);
+                Box(mb, new Vector3(x, y, fz + 0.008f), new Vector3(w - st * 2f, h - st * 2f, 0.016f), Wood, 0.012f); // a raised field
+                fz += 0.016f;
+            }
+            var at = drawer ? new Vector3(x, y, fz) : new Vector3(x + side * (w * 0.5f - 0.04f), y + (h > 0.9f ? 0f : h * 0.25f), fz);
+            if (style == Modern)
+            {
+                float len = drawer ? Mathf.Min(0.3f, w * 0.5f) : Mathf.Min(0.3f, h * 0.4f);
+                var along = drawer ? new Vector3(len, 0.012f, 0.012f) : new Vector3(0.012f, len, 0.012f);
+                Box(mb, at + new Vector3(0f, 0f, 0.028f), along, Metal, 0.004f);
+                var post = drawer ? Vector3.right : Vector3.up;
+                foreach (float k in new[] { -0.42f, 0.42f }) Box(mb, at + post * len * k + new Vector3(0f, 0f, 0.012f), new Vector3(0.009f, 0.009f, 0.024f), Metal, 0f);
+            }
+            else if (style == Classic) Lathe(mb, at, Metal, 8, Forwards, (0f, 0.008f), (0.012f, 0.006f), (0.022f, 0.016f), (0.032f, 0.012f), (0.034f, 0f));
+            else Lathe(mb, at, Wood, 8, Forwards, (0f, 0.012f), (0.02f, 0.016f), (0.03f, 0.012f), (0.032f, 0f));
+        }
+
+        // base cabinets facing the front under a worktop that runs on over the back, where stools go
+        static void Island(MeshBuilder mb, Vector3 s, int style)
+        {
+            const float work = 0.04f, seat = 0.3f;
+            int n = Mathf.Max(1, Mathf.RoundToInt(s.x / 0.6f));
+            int from = mb.VertexCount;
+            Case(mb, new Vector3(s.x - 0.06f, s.y - work, s.z - seat), style, true, Wood, 0f, 0f, (0.78f, n, false), (0.22f, n, true));
+            mb.Move(from, Vector3.zero, Quaternion.identity, new Vector3(0f, 0f, seat * 0.5f));
+            Box(mb, new Vector3(0f, s.y - work * 0.5f, 0f), new Vector3(s.x, work, s.z), Accent, 0.004f);
+            if (style == Classic) foreach (float x in new[] { -1f, 1f }) Turned(mb, new Vector3(x * (s.x * 0.5f - 0.08f), 0f, -s.z * 0.5f + 0.06f), 0.035f, s.y - work, Wood, (0f, 0.8f), (0.1f, 1f), (0.2f, 0.65f), (0.75f, 0.8f), (0.85f, 1f), (1f, 1f));
+            else if (style == Modern) Box(mb, new Vector3(s.x * 0.5f - 0.02f, (s.y - work) * 0.5f, -s.z * 0.5f + seat * 0.5f), new Vector3(0.04f, s.y - work, seat), Accent, 0.003f); // a waterfall end
+        }
+
+        // a table with a pedestal of three drawers under its right end
+        static void Desk(MeshBuilder mb, Vector3 s, int style)
+        {
+            Table(mb, s, style);
+            float pw = Mathf.Min(0.45f, s.x * 0.32f), top = style == Modern ? 0.03f : 0.05f;
+            int from = mb.VertexCount;
+            Case(mb, new Vector3(pw, s.y - top - 0.02f, s.z - 0.12f), style, true, Wood, 0f, 0f, (0.4f, 1, true), (0.3f, 1, true), (0.3f, 1, true));
+            mb.Move(from, Vector3.zero, Quaternion.identity, new Vector3(s.x * 0.5f - pw * 0.5f - 0.06f, 0f, 0f));
+        }
+
+        // five castored arms, a gas column, a padded seat and back on a spine, arm rests
+        static void OfficeChair(MeshBuilder mb, Vector3 s, int style)
+        {
+            float seatH = Mathf.Min(0.48f, s.y * 0.46f), r = Mathf.Min(s.x, s.z) * 0.45f;
+            int metal = style == Classic ? Wood : Metal;
+            for (int i = 0; i < 5; i++)
+            {
+                int from = mb.VertexCount;
+                Box(mb, new Vector3(0f, 0.08f, r * 0.5f), new Vector3(0.045f, 0.03f, r), metal, 0.008f);
+                Lathe(mb, new Vector3(0f, 0f, r - 0.02f), Metal, 8, (0f, 0.02f), (0.025f, 0.028f), (0.05f, 0.02f), (0.065f, 0.008f)); // a caster
+                mb.Move(from, Vector3.zero, Quaternion.Euler(0f, i * 72f, 0f), Vector3.zero);
+            }
+            Lathe(mb, new Vector3(0f, 0.06f, 0f), metal, 10, (0f, 0.045f), (0.05f, 0.04f), (0.06f, 0.025f), (seatH - 0.1f, 0.022f));
+            Box(mb, new Vector3(0f, seatH - 0.07f, 0f), new Vector3(0.22f, 0.03f, 0.25f), Metal, 0.006f);
+            Soft(mb, new Vector3(0f, seatH - 0.02f, 0.02f), new Vector3(s.x * 0.8f, 0.08f, s.z * 0.75f), Fabric, 0.035f, 0.014f);
+            float backTop = style == Classic ? s.y - 0.025f : s.y - 0.08f, backLow = seatH + 0.12f;
+            Box(mb, new Vector3(0f, (seatH + backLow) * 0.5f, -s.z * 0.32f), new Vector3(0.06f, backLow - seatH + 0.06f, 0.025f), Metal, 0.006f); // the spine
+            int fromBack = mb.VertexCount;
+            var at = new Vector3(0f, (backLow + backTop) * 0.5f, -s.z * 0.34f);
+            Soft(mb, at, new Vector3(s.x * (style == Classic ? 0.78f : 0.7f), backTop - backLow, 0.07f), Fabric, 0.03f, 0.016f);
+            mb.Move(fromBack, at, Quaternion.Euler(-8f, 0f, 0f), Vector3.zero);
+            if (style != Scandinavian)
+                foreach (float x in new[] { -1f, 1f })
+                {
+                    Box(mb, new Vector3(x * s.x * 0.42f, seatH + 0.08f, 0f), new Vector3(0.025f, 0.18f, 0.03f), Metal, 0.006f);
+                    Soft(mb, new Vector3(x * s.x * 0.42f, seatH + 0.18f, 0.02f), new Vector3(0.06f, 0.03f, 0.26f), style == Classic ? Wood : Fabric, 0.012f, 0.004f, 0f, 3);
+                }
+        }
+
+        // shelves on a wall (their backs at its face), on brackets or between two sides, a few books and a vase on them
+        static void WallShelf(MeshBuilder mb, Vector3 s, int style, System.Random rnd)
+        {
+            int shelves = Mathf.Max(1, Mathf.RoundToInt(s.y / 0.3f));
+            float under = style == Scandinavian ? 0f : 0.14f; // the brackets under the lowest
+            float t = style == Modern ? 0.025f : 0.022f, step = (s.y - t - under) / Mathf.Max(1, shelves - 1);
+            if (style == Scandinavian) foreach (float x in new[] { -1f, 1f }) Box(mb, new Vector3(x * (s.x * 0.5f - 0.01f), s.y * 0.5f, 0f), new Vector3(0.02f, s.y, s.z), Wood, 0.008f);
+            for (int i = 0; i < shelves; i++)
+            {
+                float y = under + (shelves == 1 ? 0f : i * step);
+                Box(mb, new Vector3(0f, y + t * 0.5f, 0f), new Vector3(s.x, t, s.z), Wood, style == Scandinavian ? 0.008f : 0.003f);
+                if (style != Scandinavian)
+                    foreach (float x in new[] { -1f, 1f })
+                    {
+                        if (style == Modern) Box(mb, new Vector3(x * s.x * 0.35f, y - 0.07f, -s.z * 0.5f + 0.01f), new Vector3(0.02f, 0.14f, 0.02f), Metal, 0.002f);
+                        else Box(mb, new Vector3(x * s.x * 0.35f, y - 0.07f, -s.z * 0.5f + s.z * 0.3f), new Vector3(0.022f, 0.14f, s.z * 0.6f), Wood, 0.008f); // a bracket
+                    }
+                if (i < shelves - 1) Books(mb, rnd, -s.x * 0.5f + 0.04f, s.x * 0.5f - 0.04f, y + t, Mathf.Min(0.26f, step - t - 0.02f), s.z + 0.04f);
+            }
+        }
+
+        // a vanity cabinet, a basin on its top and a tap
+        static void Sink(MeshBuilder mb, Vector3 s, int style)
+        {
+            float basinH = 0.14f, top = s.y - 0.25f; // the tap's lever at the top
+            Case(mb, new Vector3(s.x, top, s.z), style, true, Accent, 0.03f, 0.01f, (1f, s.x > 0.6f ? 2 : 1, false));
+            float bw = Mathf.Min(0.5f, s.x * 0.75f), bd = Mathf.Min(0.36f, s.z * 0.78f);
+            if (style == Classic) Lathe(mb, new Vector3(0f, top, 0.03f), Accent, 14, (0f, bd * 0.32f), (basinH * 0.4f, bd * 0.48f), (basinH * 0.85f, bd * 0.52f), (basinH * 0.9f, bd * 0.5f));
+            else Soft(mb, new Vector3(0f, top + basinH * 0.45f, 0.03f), new Vector3(bw, basinH * 0.9f, bd), Accent, style == Scandinavian ? 0.06f : 0.02f, 0.004f);
+            if (style != Classic) Soft(mb, new Vector3(0f, top + basinH * 0.8f, 0.03f), new Vector3(bw * 0.82f, 0.01f, bd * 0.78f), Glass, 0.004f, 0f, 0f, 3); // the water
+            float tz = -s.z * 0.5f + 0.06f;
+            Lathe(mb, new Vector3(0f, top, tz), Metal, 10, (0f, 0.025f), (0.02f, 0.016f), (0.2f, 0.013f), (0.22f, 0.016f));
+            Box(mb, new Vector3(0f, top + 0.2f, tz + 0.07f), new Vector3(0.022f, 0.022f, 0.15f), Metal, 0.008f); // the spout
+            Box(mb, new Vector3(0f, top + 0.235f, tz - 0.005f), new Vector3(0.02f, 0.02f, 0.06f), Metal, 0.006f); // the lever
+        }
+
+        // a pan on a pedestal (Modern: hung from the wall), a seat and its lid, a cistern with a button
+        static void Toilet(MeshBuilder mb, Vector3 s, int style)
+        {
+            float seatH = Mathf.Min(0.42f, s.y * 0.55f), cd = Mathf.Min(0.18f, s.z * 0.26f), pan = s.z - cd;
+            float pz = -s.z * 0.5f + cd + pan * 0.5f - 0.02f;
+            Soft(mb, new Vector3(0f, (seatH - 0.1f) * 0.5f, pz - 0.03f), new Vector3(s.x * (style == Modern ? 0.7f : 0.55f), seatH - 0.1f, pan * 0.6f), Accent, style == Modern ? 0.02f : 0.05f, 0f);
+            Soft(mb, new Vector3(0f, seatH - 0.09f, pz), new Vector3(s.x * 0.92f, style == Modern ? 0.2f : 0.14f, pan), Accent, style == Scandinavian ? 0.08f : 0.06f, 0.01f);
+            Soft(mb, new Vector3(0f, seatH - 0.005f, pz + 0.01f), new Vector3(s.x, 0.03f, pan - 0.02f), style == Classic ? Wood : Accent, 0.014f, 0.004f, 0f, 3); // the seat
+            float ch = s.y - seatH + 0.03f; // down to the pan
+            Soft(mb, new Vector3(0f, s.y - ch * 0.5f, -s.z * 0.5f + cd * 0.5f), new Vector3(s.x * 0.95f, ch, cd), Accent, 0.025f, 0.004f, 0f, 3); // the cistern
+            Lathe(mb, new Vector3(0f, s.y, -s.z * 0.5f + cd * 0.5f), Metal, 10, (-0.004f, 0.025f), (0f, 0.025f));
+            if (style == Classic) Lathe(mb, new Vector3(s.x * 0.36f, s.y - 0.06f, -s.z * 0.5f + cd + 0.002f), Metal, 8, Forwards, (0f, 0.01f), (0.03f, 0.008f), (0.035f, 0f)); // a lever
+        }
+
+        // a tub: four soft walls and a floor (Classic: on four turned feet; Scandinavian: a wooden panel round it), a tap
+        static void Bathtub(MeshBuilder mb, Vector3 s, int style)
+        {
+            float lift = style == Classic ? 0.12f : 0f, wall = 0.07f, h = s.y - lift - 0.16f, r = style == Modern ? 0.02f : 0.035f; // the tap over the rim
+            var c = new Vector3(0f, lift, 0f);
+            Soft(mb, c + new Vector3(0f, 0.06f, 0f), new Vector3(s.x - 0.04f, 0.12f, s.z - 0.04f), Accent, 0.03f, 0f, 0f, 3); // its floor
+            if (style == Scandinavian) // wooden panels on its front and its ends
+            {
+                Box(mb, new Vector3(0f, (h - 0.04f) * 0.5f, s.z * 0.5f + 0.01f), new Vector3(s.x + 0.04f, h - 0.04f, 0.02f), Wood, 0.006f);
+                foreach (float x in new[] { -1f, 1f }) Box(mb, new Vector3(x * (s.x * 0.5f + 0.01f), (h - 0.04f) * 0.5f, 0.01f), new Vector3(0.02f, h - 0.04f, s.z + 0.02f), Wood, 0.006f);
+            }
+            Soft(mb, c + new Vector3(0f, h * 0.5f, s.z * 0.5f - wall * 0.5f), new Vector3(s.x, h, wall), Accent, r, 0.004f, 0f, 3);
+            Soft(mb, c + new Vector3(0f, h * 0.5f, -s.z * 0.5f + wall * 0.5f), new Vector3(s.x, h, wall), Accent, r, 0.004f, 0f, 3);
+            Soft(mb, c + new Vector3(s.x * 0.5f - wall * 0.5f, h * 0.5f, 0f), new Vector3(wall, h, s.z - wall * 2f + 0.01f), Accent, r, 0.004f, 0f, 3);
+            Soft(mb, c + new Vector3(-s.x * 0.5f + wall * 0.5f, h * 0.5f, 0f), new Vector3(wall, h, s.z - wall * 2f + 0.01f), Accent, r, 0.004f, 0f, 3);
+            Soft(mb, c + new Vector3(0f, h * 0.55f, 0f), new Vector3(s.x - wall * 2f + 0.01f, 0.01f, s.z - wall * 2f + 0.01f), Glass, 0.004f, 0f, 0f, 3); // the water
+            if (style == Classic)
+                foreach (var (x, z) in Corners(s.x * 0.5f - 0.14f, s.z * 0.5f - 0.1f))
+                    Lathe(mb, new Vector3(x, 0f, z), Metal, 8, (0f, 0.03f), (0.03f, 0.022f), (0.08f, 0.018f), (lift + 0.02f, 0.03f));
+            float tx = -s.x * 0.5f + wall * 0.5f;
+            Lathe(mb, c + new Vector3(tx, h, 0f), Metal, 10, (0f, 0.02f), (0.15f, 0.013f));
+            Box(mb, c + new Vector3(tx + 0.06f, h + 0.14f, 0f), new Vector3(0.12f, 0.02f, 0.02f), Metal, 0.007f);
+        }
+
+        // a tray, glass panels on the two open sides (Modern: no frame), a column with its head and mixer on the back
+        static void Shower(MeshBuilder mb, Vector3 s, int style)
+        {
+            float tray = 0.06f, top = s.y - 0.02f;
+            Box(mb, new Vector3(0f, tray * 0.5f, 0f), new Vector3(s.x, tray, s.z), Accent, 0.01f);
+            Lathe(mb, new Vector3(0f, tray, 0f), Metal, 10, (0f, 0.04f), (0.004f, 0.04f));
+            // the panels: the front, and the right side
+            Box(mb, new Vector3(0f, (tray + top) * 0.5f, s.z * 0.5f - 0.01f), new Vector3(s.x - 0.02f, top - tray, 0.008f), Glass, 0f);
+            Box(mb, new Vector3(s.x * 0.5f - 0.01f, (tray + top) * 0.5f, 0f), new Vector3(0.008f, top - tray, s.z - 0.02f), Glass, 0f);
+            int frame = style == Classic ? Metal : Metal;
+            float f = style == Modern ? 0f : style == Classic ? 0.03f : 0.02f;
+            if (f > 0f)
+            {
+                Box(mb, new Vector3(0f, top - f * 0.5f, s.z * 0.5f - 0.01f), new Vector3(s.x, f, f), frame, 0.004f);
+                Box(mb, new Vector3(s.x * 0.5f - 0.01f, top - f * 0.5f, 0f), new Vector3(f, f, s.z), frame, 0.004f);
+                Box(mb, new Vector3(s.x * 0.5f - 0.01f, (tray + top) * 0.5f, s.z * 0.5f - 0.01f), new Vector3(f, top - tray, f), frame, 0.004f);
+                Box(mb, new Vector3(-s.x * 0.5f + 0.01f, (tray + top) * 0.5f, s.z * 0.5f - 0.01f), new Vector3(f, top - tray, f), frame, 0.004f);
+                if (style == Classic) Box(mb, new Vector3(0f, tray + 1.0f, s.z * 0.5f - 0.01f), new Vector3(s.x, f * 0.6f, f * 0.6f), frame, 0.003f); // a middle bar
+            }
+            else Box(mb, new Vector3(-s.x * 0.5f + 0.2f, top - 0.04f, 0f), new Vector3(0.012f, 0.012f, s.z - 0.02f), Metal, 0.004f); // a stay from the glass to the wall
+            float bz = -s.z * 0.5f + 0.04f, head = Mathf.Min(top - 0.05f, 1.95f);
+            Lathe(mb, new Vector3(0f, tray + 0.9f, bz), Metal, 8, (0f, 0.012f), (head - tray - 0.9f, 0.012f)); // the column
+            Box(mb, new Vector3(0f, head, bz + 0.12f), new Vector3(0.02f, 0.02f, 0.24f), Metal, 0.006f); // its arm
+            Lathe(mb, new Vector3(0f, head - 0.02f, bz + 0.24f), Metal, 14, (0f, style == Classic ? 0.09f : 0.11f), (0.015f, style == Classic ? 0.1f : 0.11f)); // the head
+            Box(mb, new Vector3(0f, tray + 0.95f, bz), new Vector3(0.14f, 0.05f, 0.05f), Metal, 0.01f); // the mixer
+        }
+
+        // a seat on a bench frame (the table's, low), a cushion on it
+        static void Bench(MeshBuilder mb, Vector3 s, int style)
+        {
+            float cushion = style == Modern ? 0.05f : 0.04f;
+            Table(mb, new Vector3(s.x, s.y - cushion, s.z), style);
+            Soft(mb, new Vector3(0f, s.y - cushion * 0.5f, 0f), new Vector3(s.x - 0.03f, cushion, s.z - 0.03f), style == Scandinavian ? Detail : Fabric, 0.018f, 0.006f);
         }
 
         // ------------------------------------------------------------------ parts

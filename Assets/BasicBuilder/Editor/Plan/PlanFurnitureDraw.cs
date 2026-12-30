@@ -82,6 +82,18 @@ namespace BasicBuilder.EditorTools
                 if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
                 return m;
             }
+            // M9.8: see-through glass (URP Lit's transparent surface; the built-in Standard shader's Transparent mode)
+            Material Glass()
+            {
+                var m = Make("glass", new Color(0.82f, 0.9f, 0.94f, 0.22f), 0f, 0.92f);
+                if (m.HasProperty("_Surface")) { m.SetFloat("_Surface", 1f); m.SetFloat("_Blend", 0f); m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT"); }
+                if (m.HasProperty("_Mode")) { m.SetFloat("_Mode", 3f); m.EnableKeyword("_ALPHAPREMULTIPLY_ON"); }
+                if (m.HasProperty("_SrcBlend")) m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.One);
+                if (m.HasProperty("_DstBlend")) m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+                if (m.HasProperty("_ZWrite")) m.SetFloat("_ZWrite", 0f);
+                m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+                return m;
+            }
             defaults[style] = style switch
             {
                 FurnitureMesher.Classic => new[] // mahogany, deep green velvet, brass, cream, burgundy
@@ -91,6 +103,7 @@ namespace BasicBuilder.EditorTools
                     Make("metal", new Color(0.78f, 0.62f, 0.32f), 0.9f, 0.6f),
                     Make("accent", new Color(0.9f, 0.85f, 0.74f), 0f, 0.1f),
                     Make("detail", new Color(0.5f, 0.13f, 0.16f), 0f, 0.1f),
+                    Glass(),
                 },
                 FurnitureMesher.Scandinavian => new[] // light oak, oatmeal, white, white, sage
                 {
@@ -99,6 +112,7 @@ namespace BasicBuilder.EditorTools
                     Make("metal", new Color(0.92f, 0.92f, 0.9f), 0.2f, 0.4f),
                     Make("accent", new Color(0.95f, 0.95f, 0.93f), 0f, 0.05f),
                     Make("detail", new Color(0.55f, 0.62f, 0.52f), 0f, 0.05f),
+                    Glass(),
                 },
                 _ => new[] // walnut, charcoal, black metal, off-white, ochre
                 {
@@ -107,6 +121,7 @@ namespace BasicBuilder.EditorTools
                     Make("metal", new Color(0.12f, 0.12f, 0.13f), 0.6f, 0.5f),
                     Make("accent", new Color(0.9f, 0.89f, 0.86f), 0f, 0.1f),
                     Make("detail", new Color(0.72f, 0.55f, 0.25f), 0f, 0.1f),
+                    Glass(),
                 },
             };
             return defaults[style];

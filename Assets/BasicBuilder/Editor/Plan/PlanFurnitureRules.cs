@@ -82,7 +82,7 @@ namespace BasicBuilder.EditorTools
                 var mid = Vector2.zero;
                 foreach (var q in outline) mid += q;
                 if (outline.Count > 0) mid /= outline.Count;
-                id = BuildingPlanOps.AddFurniture(p, r.level, mid, new PlanFurnitureModel { type = type, size = FurnitureMesher.DefaultSize(type), seed = Random.Range(0, 10000) });
+                id = BuildingPlanOps.AddFurniture(p, r.level, mid, new PlanFurnitureModel { type = type, size = FurnitureMesher.DefaultSize(type), seed = Random.Range(0, 10000) }, FurnitureAnchor.Floor, FurnitureMesher.MountHeight(type));
                 if (id.IsNone) return false;
                 var f = BuildingPlanOps.Furniture(p, id);
                 f.room = room;

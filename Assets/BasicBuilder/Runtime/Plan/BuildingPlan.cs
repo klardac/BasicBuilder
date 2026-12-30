@@ -67,7 +67,17 @@ namespace BasicBuilder
     public enum FurnitureSource { Generated = 0, Prefab = 1 }
 
     /// <summary>The generated models (M9.7b).</summary>
-    public enum FurnitureType { Table = 0, Chair = 1, Sofa = 2, DoubleBed = 3, Wardrobe = 4, Bookcase = 5 }
+    public enum FurnitureType
+    {
+        Table = 0, Chair = 1, Sofa = 2, DoubleBed = 3, Wardrobe = 4, Bookcase = 5,
+        // M9.8: the catalogue (living room, bedroom, kitchen, study, bathroom, general)
+        Loveseat = 6, Armchair = 7, CoffeeTable = 8, TvUnit = 9,
+        SingleBed = 10, Nightstand = 11, Dresser = 12,
+        BaseCabinet = 13, WallCabinet = 14, Counter = 15, KitchenIsland = 16,
+        Desk = 17, OfficeChair = 18, WallShelf = 19,
+        Sink = 20, Toilet = 21, Bathtub = 22, Shower = 23,
+        Console = 24, Bench = 25, ShoeCabinet = 26,
+    }
 
     /// <summary>A piece of furniture's collider: a box round it, none, its mesh (convex), or the prefab's own.</summary>
     public enum FurnitureCollider { Box = 0, None = 1, Mesh = 2, Prefab = 3 }

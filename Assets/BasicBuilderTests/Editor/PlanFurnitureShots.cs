@@ -16,7 +16,7 @@ namespace BasicBuilder.Tests
         {
             EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             string folder = Path.GetDirectoryName(Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/x.md");
-            var sb = new System.Text.StringBuilder("# M9.8: the six generated models in three styles\n\n| model | style | triangles | size (m) |\n|---|---|---:|---|\n");
+            var sb = new System.Text.StringBuilder("# M9.8: the catalogue's 27 generated models in three styles\n\n| model | style | triangles | size (m) |\n|---|---|---:|---|\n");
             var cam = Camera.main;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.82f, 0.84f, 0.86f);
@@ -25,16 +25,19 @@ namespace BasicBuilder.Tests
             if (light != null) light.transform.rotation = Quaternion.Euler(40f, -35f, 0f);
             var floor = GameObject.CreatePrimitive(PrimitiveType.Plane);
             floor.transform.localScale = Vector3.one * 2f;
-            const int cell = 480;
-            var types = (FurnitureType[])Enum.GetValues(typeof(FurnitureType));
-            var types0 = (FurnitureType[])Enum.GetValues(typeof(FurnitureType));
-            var sheet = new Texture2D(cell * types0.Length, cell * FurnitureMesher.Styles, TextureFormat.RGB24, false);
+            const int cell = 400;
+            var all = (FurnitureType[])Enum.GetValues(typeof(FurnitureType));
             var rt = new RenderTexture(cell, cell, 24) { antiAliasing = 4 };
             cam.targetTexture = rt;
             var go = new GameObject("model");
             var mf = go.AddComponent<MeshFilter>();
             var mr = go.AddComponent<MeshRenderer>();
             var mb = new MeshBuilder { keepPrimitives = false };
+            // M9.8: a sheet a category: a column a type, a row a style (Modern, Classic, Scandinavian from the top)
+            for (int category = 0; category < FurnitureMesher.Categories.Length; category++)
+            {
+            var types = Array.FindAll(all, t => FurnitureMesher.Category(t) == category);
+            var sheet = new Texture2D(cell * types.Length, cell * FurnitureMesher.Styles, TextureFormat.RGB24, false);
             for (int k = 0; k < types.Length; k++)
                 for (int style = 0; style < FurnitureMesher.Styles; style++)
                 {
@@ -55,11 +58,12 @@ namespace BasicBuilder.Tests
                     UnityEngine.Object.DestroyImmediate(mesh);
                 }
             sheet.Apply();
-            File.WriteAllBytes(Path.Combine(folder, "m98-furniture.png"), sheet.EncodeToPNG());
+            File.WriteAllBytes(Path.Combine(folder, $"m98-catalogue-{category + 1}-{FurnitureMesher.Categories[category].Replace(" ", "")}.png"), sheet.EncodeToPNG());
+            UnityEngine.Object.DestroyImmediate(sheet);
+            }
             File.WriteAllText(Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/m97-furniture.md", sb.ToString());
             cam.targetTexture = null;
             UnityEngine.Object.DestroyImmediate(rt);
-            UnityEngine.Object.DestroyImmediate(sheet);
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
     }
