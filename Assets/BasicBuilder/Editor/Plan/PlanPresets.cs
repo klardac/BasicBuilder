@@ -85,6 +85,22 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ part presets
 
+        /// <summary>G20: every 3.0 part preset in the project, by kind, then name.</summary>
+        public static List<PlanPartPreset> All() =>
+            AssetDatabase.FindAssets("t:" + nameof(PlanPartPreset)).Select(g => AssetDatabase.LoadAssetAtPath<PlanPartPreset>(AssetDatabase.GUIDToAssetPath(g)))
+                .Where(x => x != null).OrderBy(x => x.kind).ThenBy(x => x.name).ToList();
+
+        /// <summary>G20: the selected 3.0 part (Basic Builder's own selection) as the presets' kind and index; false when none.</summary>
+        public static bool Selected(out BuildingData d, out PartKind kind, out int index)
+        {
+            kind = default; index = -1;
+            if (!DirectEdit.SelectedPart(out d, out var id) || !d.TryFind(id, out var part)) return false;
+            kind = part.kind;
+            index = IndexOf(d.Plan, kind, id);
+            if (index < 0) index = part.index;
+            return Kinds(kind);
+        }
+
         public static List<PlanPartPreset> All(PartKind kind) =>
             AssetDatabase.FindAssets("t:" + nameof(PlanPartPreset)).Select(g => AssetDatabase.LoadAssetAtPath<PlanPartPreset>(AssetDatabase.GUIDToAssetPath(g)))
                 .Where(x => x != null && x.kind == kind).OrderBy(x => x.name).ToList();
