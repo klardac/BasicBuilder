@@ -71,6 +71,9 @@ namespace BasicBuilder.EditorTools
             }
         }
 
+        /// <summary>The buildings waiting for a LOD1 or LOD2 (M9.6, benches).</summary>
+        internal static int Waiting => waitingOne.Count + waitingTwo.Count;
+
         /// <summary>Its levels made again (it was built again).</summary>
         internal static void Dirty(BuildingData d)
         {

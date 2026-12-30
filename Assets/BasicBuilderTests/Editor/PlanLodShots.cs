@@ -53,5 +53,72 @@ namespace BasicBuilder.Tests
             UnityEngine.Object.DestroyImmediate(rt);
             EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         }
+
+        /// <summary>
+        /// M9.6: the jump a house makes when it switches from LOD0 to LOD1: the same view at the switch distance drawn at each,
+        /// from the front and at an angle; the pixels that change (by more than a tenth) of the house's pixels.
+        /// </summary>
+        [Test]
+        public void SwitchDistance_Lod0AgainstLod1()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
+            string folder = Path.GetDirectoryName(Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/x.md");
+            var sb = new System.Text.StringBuilder("# M9.6: LOD0 against LOD1 at the switch distance\n\n");
+            var d = PlanHouse.Create(Vector3.zero, HouseOptions.Box(11f, 9f, 2, null, HouseSide.MinusZ, 3), "House");
+            PlanMeshes.Build(d);
+            PlanLod.On = true;
+            PlanLod.Flush(one: true);
+            var g = d.transform.Find(PlanLod.HolderName).GetComponent<LODGroup>();
+            var b = d.GetComponent<MeshRenderer>().bounds;
+            var cam = Camera.main;
+            cam.farClipPlane = 3000f;
+            var rt = new RenderTexture(1920, 1080, 24);
+            cam.targetTexture = rt;
+            float k = 1f / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad)) * QualitySettings.lodBias;
+            float at = b.size.magnitude * k / PlanLod.Lod1;
+            sb.Append($"House {b.size.x:0.0} x {b.size.y:0.0} x {b.size.z:0.0} m; LOD1 at {PlanLod.Lod1} of the screen's height, {at:0} m away; 1920 x 1080.\n\n");
+            Color32[] Shot(string name, int level)
+            {
+                g.ForceLOD(level);
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(rt.width, rt.height, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, rt.width, rt.height), 0, 0);
+                tex.Apply();
+                RenderTexture.active = null;
+                File.WriteAllBytes(Path.Combine(folder, "m96-switch-" + name + ".png"), tex.EncodeToPNG());
+                var px = tex.GetPixels32();
+                UnityEngine.Object.DestroyImmediate(tex);
+                return px;
+            }
+            foreach (var (name, dir) in new[] { ("front", new Vector3(0f, 0.25f, -1f)), ("angle", new Vector3(-0.7f, 0.45f, -1f)) })
+            {
+                cam.transform.position = b.center + dir.normalized * at;
+                cam.transform.LookAt(b.center);
+                // the house's pixels: those that differ from the empty background
+                d.GetComponent<MeshRenderer>().enabled = false;
+                g.gameObject.SetActive(false);
+                var empty = Shot(name + "-empty", -1);
+                d.GetComponent<MeshRenderer>().enabled = true;
+                g.gameObject.SetActive(true);
+                var zero = Shot(name + "-lod0", 0);
+                var one = Shot(name + "-lod1", 1);
+                int house = 0, changed = 0;
+                for (int i = 0; i < zero.Length; i++)
+                {
+                    if (Far(zero[i], empty[i]) || Far(one[i], empty[i])) house++; else continue;
+                    if (Far(zero[i], one[i])) changed++;
+                }
+                sb.Append($"- {name}: the house covers {house:N0} px; {changed:N0} change at the switch ({100.0 * changed / Math.Max(1, house):0.0}%).\n");
+            }
+            g.ForceLOD(-1);
+            PlanLod.On = false;
+            cam.targetTexture = null;
+            UnityEngine.Object.DestroyImmediate(rt);
+            File.WriteAllText(Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/m96-switch.md", sb.ToString());
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+        }
+
+        static bool Far(Color32 a, Color32 b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b) > 76; // a tenth of 3 x 255
     }
 }

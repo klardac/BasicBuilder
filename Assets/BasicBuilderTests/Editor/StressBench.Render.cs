@@ -857,6 +857,12 @@ namespace BasicBuilder.Tests
             }
             // City Preview (a window of its own, set-up A): the same cameras drawn with detail levels, far buildings as boxes,
             // instanced boxes or merged regions; first with nothing made yet (switch on ms), then each frame, then with the
+            // M9.6: the LOD's switches (BB_STRESS_LODSWITCH=1, with LOD on)
+            if (plan3 && PlanLod.On && Environment.GetEnvironmentVariable("BB_STRESS_LODSWITCH") == "1")
+            {
+                var ls = LodSwitch(view, buildings, all, notes);
+                while (ls.MoveNext()) yield return null;
+            }
             // proxies read back from the Library
             if (!cacheOnly && Environment.GetEnvironmentVariable("BB_STRESS_PREVIEW") != "0")
             {
