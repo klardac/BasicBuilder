@@ -86,7 +86,7 @@ namespace BasicBuilder.Tests
         {
             var mb = new MeshBuilder { keepPrimitives = false };
             foreach (FurnitureType t in System.Enum.GetValues(typeof(FurnitureType)))
-                for (int style = 0; style < 2; style++)
+                for (int style = 0; style < FurnitureMesher.Styles; style++)
                 {
                     var size = FurnitureMesher.DefaultSize(t);
                     FurnitureMesher.Build(mb, new PlanFurnitureModel { type = t, size = size, style = style, seed = 3 });

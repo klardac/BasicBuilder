@@ -42,7 +42,7 @@ namespace BasicBuilder.EditorTools
         static readonly Dictionary<BuildingData, Cache> caches = new Dictionary<BuildingData, Cache>();
         static readonly Dictionary<string, Mesh> meshes = new Dictionary<string, Mesh>();
         static readonly MeshBuilder builder = new MeshBuilder { keepPrimitives = false };
-        static Material[] defaults;
+        static readonly Material[][] defaults = new Material[FurnitureMesher.Styles][];
         /// <summary>A piece of furniture being dragged: drawn here (building space) instead of where the plan has it.</summary>
         internal static readonly Dictionary<(BuildingData, PartId), Matrix4x4> Dragging = new Dictionary<(BuildingData, PartId), Matrix4x4>();
         /// <summary>The building's dragged furniture drawn where its plan has it again.</summary>
@@ -64,27 +64,52 @@ namespace BasicBuilder.EditorTools
 
         // ------------------------------------------------------------------ models and materials
 
-        /// <summary>The default materials, slot by slot (wood, fabric, metal, accent; never saved: a bake saves copies).</summary>
-        internal static Material[] DefaultMaterials()
+        /// <summary>
+        /// The default materials of a style (M9.8: each its own palette), slot by slot (wood, fabric, metal, accent, detail;
+        /// never saved: a bake saves copies).
+        /// </summary>
+        internal static Material[] DefaultMaterials(int style = 0)
         {
-            if (defaults != null && System.Array.TrueForAll(defaults, m => m != null)) return defaults;
+            style = Mathf.Clamp(style, 0, FurnitureMesher.Styles - 1);
+            if (defaults[style] != null && System.Array.TrueForAll(defaults[style], m => m != null)) return defaults[style];
+            string named = FurnitureMesher.StyleNames[style];
             Material Make(string name, Color c, float metal, float smooth)
             {
-                var m = new Material(BuilderSystem.DefaultMaterial(null)) { name = "Basic Builder 3 • furniture " + name, hideFlags = HideFlags.HideAndDontSave };
+                var m = new Material(BuilderSystem.DefaultMaterial(null)) { name = $"Basic Builder 3 • furniture {name} ({named})", hideFlags = HideFlags.HideAndDontSave };
                 if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", c);
                 if (m.HasProperty("_Color")) m.SetColor("_Color", c);
                 if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metal);
                 if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smooth);
                 return m;
             }
-            defaults = new[]
+            defaults[style] = style switch
             {
-                Make("wood", new Color(0.46f, 0.32f, 0.21f), 0f, 0.35f),
-                Make("fabric", new Color(0.36f, 0.42f, 0.5f), 0f, 0.1f),
-                Make("metal", new Color(0.62f, 0.62f, 0.64f), 0.8f, 0.6f),
-                Make("accent", new Color(0.88f, 0.85f, 0.8f), 0f, 0.15f),
+                FurnitureMesher.Classic => new[] // mahogany, deep green velvet, brass, cream, burgundy
+                {
+                    Make("wood", new Color(0.4f, 0.2f, 0.12f), 0f, 0.5f),
+                    Make("fabric", new Color(0.16f, 0.3f, 0.23f), 0f, 0.12f),
+                    Make("metal", new Color(0.78f, 0.62f, 0.32f), 0.9f, 0.6f),
+                    Make("accent", new Color(0.9f, 0.85f, 0.74f), 0f, 0.1f),
+                    Make("detail", new Color(0.5f, 0.13f, 0.16f), 0f, 0.1f),
+                },
+                FurnitureMesher.Scandinavian => new[] // light oak, oatmeal, white, white, sage
+                {
+                    Make("wood", new Color(0.78f, 0.64f, 0.47f), 0f, 0.3f),
+                    Make("fabric", new Color(0.72f, 0.7f, 0.65f), 0f, 0.05f),
+                    Make("metal", new Color(0.92f, 0.92f, 0.9f), 0.2f, 0.4f),
+                    Make("accent", new Color(0.95f, 0.95f, 0.93f), 0f, 0.05f),
+                    Make("detail", new Color(0.55f, 0.62f, 0.52f), 0f, 0.05f),
+                },
+                _ => new[] // walnut, charcoal, black metal, off-white, ochre
+                {
+                    Make("wood", new Color(0.36f, 0.25f, 0.17f), 0f, 0.4f),
+                    Make("fabric", new Color(0.3f, 0.31f, 0.33f), 0f, 0.08f),
+                    Make("metal", new Color(0.12f, 0.12f, 0.13f), 0.6f, 0.5f),
+                    Make("accent", new Color(0.9f, 0.89f, 0.86f), 0f, 0.1f),
+                    Make("detail", new Color(0.72f, 0.55f, 0.25f), 0f, 0.1f),
+                },
             };
-            return defaults;
+            return defaults[style];
         }
 
         /// <summary>The model's mesh, made once for every piece of furniture with the same model.</summary>
@@ -102,7 +127,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>A piece of furniture's materials: its own by slot, else the defaults.</summary>
         internal static Material[] MaterialsOf(PlanFurniture f)
         {
-            var d = DefaultMaterials();
+            var d = DefaultMaterials(f.model != null ? f.model.style : 0);
             var m = new Material[FurnitureMesher.Slots];
             for (int i = 0; i < m.Length; i++) m[i] = f.materials != null && i < f.materials.Count && f.materials[i] != null ? f.materials[i] : d[i];
             return m;

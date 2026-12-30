@@ -38,7 +38,7 @@ namespace BasicBuilder.Tests
                 int n = placed[r]++;
                 var at = new Vector2(Mathf.Lerp(lo.x, hi.x, 0.25f + 0.5f * (n % 3) / 2f), Mathf.Lerp(lo.y, hi.y, 0.25f + 0.5f * (n / 3 % 3) / 2f));
                 var t = types[(k + seed) % types.Length];
-                var id = BuildingPlanOps.AddFurniture(p, p.rooms[r].level, at, new PlanFurnitureModel { type = t, size = FurnitureMesher.DefaultSize(t), seed = (seed + k) % 4, style = k % 2 });
+                var id = BuildingPlanOps.AddFurniture(p, p.rooms[r].level, at, new PlanFurnitureModel { type = t, size = FurnitureMesher.DefaultSize(t), seed = (seed + k) % 4, style = k % FurnitureMesher.Styles });
                 var f = BuildingPlanOps.Furniture(p, id);
                 f.room = p.rooms[r].id;
                 f.rotation = k % 4 * 90f;

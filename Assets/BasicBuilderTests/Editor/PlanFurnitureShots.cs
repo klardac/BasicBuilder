@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace BasicBuilder.Tests
 {
-    /// <summary>M9.7b (run by name): each generated model in both styles, as one PNG sheet (BB_BENCH_OUT's folder), and its triangles.</summary>
+    /// <summary>M9.7b (M9.8: three styles) (run by name): each generated model in each style, as one PNG sheet (BB_BENCH_OUT's folder, a column a model, a row a style), and its triangles.</summary>
     [Explicit]
     public class PlanFurnitureShots
     {
@@ -16,7 +16,7 @@ namespace BasicBuilder.Tests
         {
             EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             string folder = Path.GetDirectoryName(Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/x.md");
-            var sb = new System.Text.StringBuilder("# M9.7b: the six generated models\n\n| model | style | triangles | size (m) |\n|---|---:|---:|---|\n");
+            var sb = new System.Text.StringBuilder("# M9.8: the six generated models in three styles\n\n| model | style | triangles | size (m) |\n|---|---|---:|---|\n");
             var cam = Camera.main;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = new Color(0.82f, 0.84f, 0.86f);
@@ -27,7 +27,8 @@ namespace BasicBuilder.Tests
             floor.transform.localScale = Vector3.one * 2f;
             const int cell = 480;
             var types = (FurnitureType[])Enum.GetValues(typeof(FurnitureType));
-            var sheet = new Texture2D(cell * 4, cell * 3, TextureFormat.RGB24, false);
+            var types0 = (FurnitureType[])Enum.GetValues(typeof(FurnitureType));
+            var sheet = new Texture2D(cell * types0.Length, cell * FurnitureMesher.Styles, TextureFormat.RGB24, false);
             var rt = new RenderTexture(cell, cell, 24) { antiAliasing = 4 };
             cam.targetTexture = rt;
             var go = new GameObject("model");
@@ -35,27 +36,26 @@ namespace BasicBuilder.Tests
             var mr = go.AddComponent<MeshRenderer>();
             var mb = new MeshBuilder { keepPrimitives = false };
             for (int k = 0; k < types.Length; k++)
-                for (int style = 0; style < 2; style++)
+                for (int style = 0; style < FurnitureMesher.Styles; style++)
                 {
                     var model = new PlanFurnitureModel { type = types[k], size = FurnitureMesher.DefaultSize(types[k]), style = style, seed = 5 };
                     FurnitureMesher.Build(mb, model);
                     var mesh = mb.ToMesh(types[k].ToString(), null, false);
                     mf.sharedMesh = mesh;
-                    mr.sharedMaterials = PlanFurnitureDraw.DefaultMaterials();
+                    mr.sharedMaterials = PlanFurnitureDraw.DefaultMaterials(style);
                     var s = model.size;
                     float r = Mathf.Max(s.x, Mathf.Max(s.y, s.z));
                     cam.transform.position = new Vector3(r * 1.5f, s.y * 0.5f + r * 1.1f, r * 2.6f);
                     cam.transform.LookAt(new Vector3(0f, s.y * 0.45f, 0f));
                     cam.Render();
                     RenderTexture.active = rt;
-                    int index = k * 2 + style;
-                    sheet.ReadPixels(new Rect(0, 0, cell, cell), index % 4 * cell, (2 - index / 4) * cell);
+                    sheet.ReadPixels(new Rect(0, 0, cell, cell), k * cell, (FurnitureMesher.Styles - 1 - style) * cell);
                     RenderTexture.active = null;
-                    sb.Append($"| {types[k]} | {style} | {mesh.triangles.Length / 3} | {s.x:0.00} x {s.y:0.00} x {s.z:0.00} |\n");
+                    sb.Append($"| {types[k]} | {FurnitureMesher.StyleNames[style]} | {mesh.triangles.Length / 3} | {s.x:0.00} x {s.y:0.00} x {s.z:0.00} |\n");
                     UnityEngine.Object.DestroyImmediate(mesh);
                 }
             sheet.Apply();
-            File.WriteAllBytes(Path.Combine(folder, "m97-furniture.png"), sheet.EncodeToPNG());
+            File.WriteAllBytes(Path.Combine(folder, "m98-furniture.png"), sheet.EncodeToPNG());
             File.WriteAllText(Environment.GetEnvironmentVariable("BB_BENCH_OUT") ?? "Temp/m97-furniture.md", sb.ToString());
             cam.targetTexture = null;
             UnityEngine.Object.DestroyImmediate(rt);

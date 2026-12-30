@@ -20,7 +20,7 @@ namespace BasicBuilder.EditorTools
                 if (x.source == FurnitureSource.Generated)
                 {
                     f.Enum("Type", x.model.type, (q, v) => { q.furniture[i].model.type = v; q.furniture[i].model.size = FurnitureMesher.DefaultSize(v); });
-                    f.Int("Style", x.model.style, (q, v) => q.furniture[i].model.style = v, 0, 1);
+                    f.Int("Style", x.model.style, (q, v) => q.furniture[i].model.style = v, 0, FurnitureMesher.Styles - 1);
                     f.Length("Width", x.model.size.x, (q, v) => q.furniture[i].model.size.x = v, 0.1f, 6f);
                     f.Length("Height", x.model.size.y, (q, v) => q.furniture[i].model.size.y = v, 0.1f, 4f);
                     f.Length("Depth", x.model.size.z, (q, v) => q.furniture[i].model.size.z = v, 0.1f, 6f);
