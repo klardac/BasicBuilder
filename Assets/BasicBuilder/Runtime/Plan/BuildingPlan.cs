@@ -56,6 +56,63 @@ namespace BasicBuilder
         public float defaultSlab = 0.2f;
         /// <summary>The building's UV override (M7.5): every part's, where neither it nor its face has one.</summary>
         public PlanUv uv;
+        /// <summary>Furniture (M9.7): saved and undone with the plan, drawn apart from the building's mesh.</summary>
+        public List<PlanFurniture> furniture = new List<PlanFurniture>();
+    }
+
+    /// <summary>What a piece of furniture holds on to (M9.7): the floor (its height follows the level), a wall's face (it
+    /// follows the wall), the ceiling (it hangs from the level's clear height), or nothing (it keeps its place).</summary>
+    public enum FurnitureAnchor { Floor = 0, Wall = 1, Ceiling = 2, Free = 3 }
+
+    public enum FurnitureSource { Generated = 0, Prefab = 1 }
+
+    /// <summary>The generated models (M9.7b).</summary>
+    public enum FurnitureType { Table = 0, Chair = 1, Sofa = 2, DoubleBed = 3, Wardrobe = 4, Bookcase = 5 }
+
+    /// <summary>A piece of furniture's collider: a box round it, none, its mesh (convex), or the prefab's own.</summary>
+    public enum FurnitureCollider { Box = 0, None = 1, Mesh = 2, Prefab = 3 }
+
+    /// <summary>
+    /// A piece of furniture (M9.7a). On its level; in a room and over a floor when given (By Room, Exterior Only, room
+    /// presets). Floor / Ceiling: at <see cref="position"/> (plan), <see cref="height"/> above the floor (below the ceiling),
+    /// turned <see cref="rotation"/> degrees about up. Wall: on one face of a wall's edge, <see cref="along"/> metres from the
+    /// edge's start, <see cref="offset"/> out from the face, its back to the wall (plus <see cref="rotation"/>). Free: at
+    /// <see cref="position"/> and <see cref="height"/> above the level's floor as placed; a wall or room change never moves it.
+    /// Never scaled by a room change.
+    /// </summary>
+    [Serializable]
+    public sealed class PlanFurniture
+    {
+        public PartId id;
+        public PartId level;
+        /// <summary>Optional: the room and the floor it belongs to.</summary>
+        public PartId room, floor;
+        public FurnitureAnchor anchor;
+        public Vector2 position;
+        public float height;
+        public float rotation;
+        /// <summary>Wall anchor: the wall, its edge, the face (left of the edge's direction or right), along it and out from it.</summary>
+        public PartId wall, edge;
+        public bool left;
+        public float along, offset;
+        public FurnitureSource source;
+        public PlanFurnitureModel model = new PlanFurnitureModel();
+        /// <summary>Prefab source: the prefab and its scale.</summary>
+        public GameObject prefab;
+        [Min(0.01f)] public float scale = 1f;
+        public FurnitureCollider collider;
+        /// <summary>The generated model's materials by slot (an empty or missing one: the model's own).</summary>
+        public List<Material> materials = new List<Material>();
+    }
+
+    /// <summary>A generated model (M9.7b): its type, its outside size (width x height x depth, m), a style and a seed.</summary>
+    [Serializable]
+    public sealed class PlanFurnitureModel
+    {
+        public FurnitureType type;
+        public Vector3 size = new Vector3(1.6f, 0.75f, 0.9f);
+        [Min(0)] public int style;
+        public int seed;
     }
 
     /// <summary>

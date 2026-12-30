@@ -36,6 +36,8 @@ namespace BasicBuilder
             foreach (var w in p.walls) if (w != null) w.mouldings ??= new List<PlanMoulding>(); // M7.5
             foreach (var f in p.floors) if (f != null) f.rugs ??= new List<PlanRug>();
             foreach (var r in p.roofs) if (r != null) r.parts ??= new List<PlanRoofPart>();
+            p.furniture ??= new List<PlanFurniture>(); // M9.7
+            foreach (var f in p.furniture) if (f != null) { f.model ??= new PlanFurnitureModel(); f.materials ??= new List<Material>(); }
             return true;
         }
 
@@ -208,6 +210,18 @@ namespace BasicBuilder
                     if (!levels.Contains(c.level)) Bad("column " + c.id + " is on no level");
                     if (!Finite(c.position.x) || !Finite(c.position.y) || !Finite(c.rotation) || !Finite(c.baseOffset) || !(c.width > 0f) || !(c.depth > 0f) || !(c.height > 0f)
                         || !Finite(c.taper) || !Finite(c.entasis) || c.sides < 3 || c.cornerSegments < 1 || c.shaftSegments < 1 || (int)c.section < 0 || (int)c.section > 2) Bad("column " + c.id + " has a bad size");
+                }
+            if (p.furniture != null)
+                foreach (var f in p.furniture)
+                {
+                    if (f == null || f.model == null) { Bad("a piece of furniture is missing"); continue; }
+                    Id(f.id, "furniture");
+                    if (!levels.Contains(f.level)) Bad("furniture " + f.id + " is on no level");
+                    if ((int)f.anchor < 0 || (int)f.anchor > 3 || (int)f.source < 0 || (int)f.source > 1 || (int)f.collider < 0 || (int)f.collider > 3 || (int)f.model.type < 0 || (int)f.model.type > 5)
+                        Bad("furniture " + f.id + " has an unknown kind");
+                    if (!Finite(f.position.x) || !Finite(f.position.y) || !Finite(f.height) || !Finite(f.rotation) || !Finite(f.along) || !Finite(f.offset) || !(f.scale > 0f)
+                        || !(f.model.size.x > 0f) || !(f.model.size.y > 0f) || !(f.model.size.z > 0f)) Bad("furniture " + f.id + " has a bad size or place");
+                    if (f.anchor == FurnitureAnchor.Wall && (Wall(p, f.wall) is var fw && (fw == null || EdgeStart(fw, f.edge) < 0))) Bad("furniture " + f.id + " is on no wall's edge");
                 }
             if (p.cutters != null)
                 foreach (var c in p.cutters)
@@ -468,7 +482,17 @@ namespace BasicBuilder
             return wall.IsNone ? PartId.None : AddRoomIn(p, wall, name);
         }
 
-        public static bool RemoveRoom(BuildingPlan p, PartId id) => p.rooms.RemoveAll(r => r.id == id) > 0;
+        /// <summary>A room taken away; its furniture kept (no longer in a room) or taken away with it (M9.7d).</summary>
+        public static bool RemoveRoom(BuildingPlan p, PartId id, bool keepFurniture = true)
+        {
+            if (p.rooms.RemoveAll(r => r.id == id) == 0) return false;
+            if (p.furniture != null)
+            {
+                if (!keepFurniture) p.furniture.RemoveAll(f => f.room == id);
+                else foreach (var f in p.furniture) if (f.room == id) f.room = PartId.None;
+            }
+            return true;
+        }
 
         /// <summary>The rooms with a side on a wall.</summary>
         public static void RoomsUsing(BuildingPlan p, PartId wall, List<PartId> into)
@@ -641,6 +665,59 @@ namespace BasicBuilder
         public static PlanColumn Column(BuildingPlan p, PartId id) => p.columns?.Find(c => c.id == id);
 
         public static bool RemoveColumn(BuildingPlan p, PartId id) => p.columns != null && p.columns.RemoveAll(c => c.id == id) > 0;
+
+        // ------------------------------------------------------------------ furniture (M9.7a)
+
+        /// <summary>A piece of furniture on a level's floor at a plan point (or Ceiling / Free, as <paramref name="anchor"/>).</summary>
+        public static PartId AddFurniture(BuildingPlan p, PartId level, Vector2 at, PlanFurnitureModel model, FurnitureAnchor anchor = FurnitureAnchor.Floor, float height = 0f)
+        {
+            if (!p.levels.Exists(l => l.id == level) || anchor == FurnitureAnchor.Wall) return PartId.None;
+            var f = new PlanFurniture { id = PartId.New(), level = level, anchor = anchor, position = at, height = height, model = model ?? new PlanFurnitureModel() };
+            p.furniture ??= new List<PlanFurniture>();
+            p.furniture.Add(f);
+            return f.id;
+        }
+
+        /// <summary>A piece of furniture against a wall's face: <paramref name="along"/> the edge from its start, its back to the wall.</summary>
+        public static PartId AddFurnitureOnWall(BuildingPlan p, PartId wall, PartId edge, bool left, float along, PlanFurnitureModel model, float offset = 0f, float height = 0f)
+        {
+            var w = Wall(p, wall);
+            if (w == null || EdgeStart(w, edge) < 0) return PartId.None;
+            var f = new PlanFurniture { id = PartId.New(), level = w.level, anchor = FurnitureAnchor.Wall, wall = wall, edge = edge, left = left, along = along, offset = offset, height = height, model = model ?? new PlanFurnitureModel() };
+            p.furniture ??= new List<PlanFurniture>();
+            p.furniture.Add(f);
+            FurniturePlace(p, f, out f.position, out _); // kept up to date, for when the wall goes
+            return f.id;
+        }
+
+        public static PlanFurniture Furniture(BuildingPlan p, PartId id) => p.furniture?.Find(f => f.id == id);
+
+        public static bool RemoveFurniture(BuildingPlan p, PartId id) => p.furniture != null && p.furniture.RemoveAll(f => f.id == id) > 0;
+
+        /// <summary>
+        /// Where a piece of furniture stands on the plan and which way it faces (degrees about up; 0: +z). On a wall: on its face,
+        /// its back against it, <see cref="PlanFurniture.offset"/> out, at the depth's half from the face. False when its wall is gone.
+        /// </summary>
+        public static bool FurniturePlace(BuildingPlan p, PlanFurniture f, out Vector2 at, out float yaw)
+        {
+            at = f.position; yaw = f.rotation;
+            if (f.anchor != FurnitureAnchor.Wall) return true;
+            var w = Wall(p, f.wall);
+            int e = w == null ? -1 : EdgeStart(w, f.edge);
+            if (e < 0) return false;
+            Vector2 a = Pos(w, e), b = Pos(w, e + 1);
+            float len = Vector2.Distance(a, b);
+            if (len < 1e-6f) return false;
+            var dir = (b - a) / len;
+            var right = new Vector2(dir.y, -dir.x); // the front face's side
+            float side = f.left ? -1f : 1f, t = Mathf.Max(0.01f, w.thickness);
+            float middle = w.alignment == WallAlignment.Front ? -t * 0.5f : w.alignment == WallAlignment.Back ? t * 0.5f : 0f; // as PlanOps.CenterOffset
+            float depth = f.source == FurnitureSource.Generated && f.model != null ? f.model.size.z * 0.5f : 0f;
+            at = a + dir * Mathf.Clamp(f.along, 0f, len) + right * (middle + side * (t * 0.5f + Mathf.Max(0f, f.offset) + depth));
+            var out3 = right * side;
+            yaw = Mathf.Atan2(out3.x, out3.y) * Mathf.Rad2Deg + f.rotation;
+            return true;
+        }
 
         /// <summary>A Linear array of <paramref name="sources"/> (M7.2a): <paramref name="count"/> in all, <paramref name="step"/> apart.</summary>
         public static PartId AddArray(BuildingPlan p, IEnumerable<PartId> sources, int count, Vector3 step)
@@ -830,6 +907,7 @@ namespace BasicBuilder
             foreach (var st in p.stairs.FindAll(s => s.level == level)) RemoveStairs(p, st.id);
             p.railings.RemoveAll(r => r.level == level);
             p.columns?.RemoveAll(c => c.level == level);
+            p.furniture?.RemoveAll(f => f.level == level);
             p.cutters?.RemoveAll(c => c.level == level);
             // M7.9d: a cutter up to it: up to the next level on the way back to its own (its own: none)
             if (p.cutters != null)
@@ -884,6 +962,14 @@ namespace BasicBuilder
             if (i < 0) return false;
             foreach (var o in p.openings) if (o.wall == id) removed?.Add(o.id);
             p.openings.RemoveAll(o => o.wall == id);
+            // M9.7d: furniture against it stays where it is, on the floor
+            if (p.furniture != null)
+                foreach (var f in p.furniture)
+                    if (f.anchor == FurnitureAnchor.Wall && f.wall == id)
+                    {
+                        FurniturePlace(p, f, out f.position, out f.rotation);
+                        f.anchor = FurnitureAnchor.Floor; f.wall = f.edge = PartId.None;
+                    }
             p.walls.RemoveAt(i);
             return true;
         }

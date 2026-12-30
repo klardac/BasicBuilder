@@ -60,6 +60,9 @@ namespace BasicBuilder.EditorTools
         sealed class Live
         {
             public int revision = int.MinValue;
+            // M9.7: the plan's hash without its furniture when it was built, and the revision last compared with it
+            public ulong stamp, furniture;
+            public int compared = int.MinValue;
             public string key;        // the shared mesh used, or null
             public Mesh own;          // the building's own mesh while it is dragged
             // M9.5: during a drag, what is made again (the dynamic preview, in a mesh and renderer of its own) and the set it was split by
@@ -110,7 +113,7 @@ namespace BasicBuilder.EditorTools
                     if (stream.GetEventType(i) != ObjectChangeKind.ChangeGameObjectOrComponentProperties) continue;
                     stream.GetChangeGameObjectOrComponentPropertiesEvent(i, out var e);
                     if (EditorUtility.InstanceIDToObject(e.instanceId) is GameObject go && go.TryGetComponent(out BuildingData d) && live.TryGetValue(d, out var l))
-                        l.revision = int.MinValue;
+                    { l.revision = int.MinValue; l.stamp = 0; }
                 }
             };
             EditorApplication.delayCall += () =>
@@ -450,7 +453,7 @@ namespace BasicBuilder.EditorTools
             foreach (var kv in live)
             {
                 if (kv.Key == null) (gone ??= new List<BuildingData>()).Add(kv.Key);
-                else if (kv.Value.revision != kv.Key.Revision && kv.Value.own == null) { stale.Add(kv.Key); fresh |= !queued.Contains(kv.Key); }
+                else if (kv.Value.revision != kv.Key.Revision && kv.Value.own == null && !FurnitureOnly(kv.Key, kv.Value)) { stale.Add(kv.Key); fresh |= !queued.Contains(kv.Key); }
             }
             if (gone != null) foreach (var d in gone) Drop(d);
             Waiting = stale.Count;
@@ -612,12 +615,53 @@ namespace BasicBuilder.EditorTools
             set => UnityEditor.SessionState.SetBool("BasicBuilder3.HideRoofs", value);
         }
 
+        // M9.7: only the furniture changed since it was built: nothing to make again (the furniture is drawn apart). A change
+        // with nothing different (Changed() after meshes were lost) still makes it again.
+        static bool FurnitureOnly(BuildingData d, Live l)
+        {
+            if (l.stamp == 0 || l.compared == d.Revision || !d.Usable) return false;
+            l.compared = d.Revision;
+            if (Stamp(d.Plan) != l.stamp) return false;
+            ulong f = FurnitureStamp(d.Plan);
+            if (f == l.furniture) return false;
+            l.furniture = f;
+            l.revision = d.Revision;
+            return true;
+        }
+
+        static ulong Fnv(ulong h, string s) { foreach (char c in s) { h ^= c; h *= 1099511628211UL; } return h; }
+
+        // the furniture's hash
+        internal static ulong FurnitureStamp(BuildingPlan p)
+        {
+            ulong h = 14695981039346656037UL;
+            if (p.furniture != null) foreach (var f in p.furniture) h = Fnv(h, f != null ? JsonUtility.ToJson(f) : "-");
+            return h;
+        }
+
+        // the plan's hash (FNV-1a over its JSON) without its furniture
+        internal static ulong Stamp(BuildingPlan p)
+        {
+            var keep = p.furniture;
+            p.furniture = null;
+            try
+            {
+                ulong h = Fnv(14695981039346656037UL, JsonUtility.ToJson(p));
+                return h == 0 ? 1 : h;
+            }
+            finally { p.furniture = keep; }
+        }
+
         public static void Build(BuildingData d)
         {
+            if (live.TryGetValue(d, out var was) && was.revision != d.Revision && was.own == null && FurnitureOnly(d, was)) return; // M9.7
             PlanPickIndex.Dirty(d); // M9.4c: filed again where its new geometry is
             PlanLod.Dirty(d); // M9.4e prototype
             var l = Track(d);
             l.revision = d.Revision;
+            l.stamp = d.Usable ? Stamp(d.Plan) : 0;
+            l.furniture = d.Usable ? FurnitureStamp(d.Plan) : 0;
+            l.compared = d.Revision;
             var mf = d.GetComponent<MeshFilter>();
             var mr = d.GetComponent<MeshRenderer>();
             if (!d.Usable)
@@ -890,6 +934,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>The drag is over: the building shares a mesh again (its own one is dropped).</summary>
         public static void EndPreview(BuildingData d)
         {
+            PlanFurnitureDraw.EndDrag(d); // M9.7
             if (previewing.d == d) previewing = default;
             foreach (var k in new List<(BuildingData, PartKind, int)>(lastShown.Keys)) if (k.Item1 == d) { lastShown.Remove(k); flying.Remove(k); }
             var l = Track(d);
@@ -897,7 +942,7 @@ namespace BasicBuilder.EditorTools
             if (l.own != null) { Object.DestroyImmediate(l.own); l.own = null; }
             l.dragged.Clear();
             uvOf.Clear();
-            l.revision = int.MinValue;
+            l.revision = int.MinValue; l.stamp = 0;
             using (PlanTiming.Time("end preview: build")) Build(d);
             using (PlanTiming.Time("end preview: anchors")) Anchors.EndPreview(d);
         }

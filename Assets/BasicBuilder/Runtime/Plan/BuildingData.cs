@@ -4,7 +4,7 @@ using UnityEngine;
 
 namespace BasicBuilder
 {
-    public enum PartKind { None = 0, Building, Level, Wall, Corner, Edge, Opening, Floor, FloorCorner, FloorEdge, Hole, Room, Roof, RoofCorner, RoofEdge, RoofPart, Stairs, Railing, Column, Array, Cutter, Moulding, Rug }
+    public enum PartKind { None = 0, Building, Level, Wall, Corner, Edge, Opening, Floor, FloorCorner, FloorEdge, Hole, Room, Roof, RoofCorner, RoofEdge, RoofPart, Stairs, Railing, Column, Array, Cutter, Moulding, Rug, Furniture }
 
     /// <summary>Where a part is in its plan's lists, found from its id: valid until the plan changes.</summary>
     public readonly struct PlanPart
@@ -119,6 +119,7 @@ namespace BasicBuilder
             if (plan.stairs != null) for (int i = 0; i < plan.stairs.Count; i++) index[plan.stairs[i].id] = new PlanPart(PartKind.Stairs, i);
             if (plan.railings != null) for (int i = 0; i < plan.railings.Count; i++) index[plan.railings[i].id] = new PlanPart(PartKind.Railing, i);
             if (plan.columns != null) for (int i = 0; i < plan.columns.Count; i++) index[plan.columns[i].id] = new PlanPart(PartKind.Column, i);
+            if (plan.furniture != null) for (int i = 0; i < plan.furniture.Count; i++) index[plan.furniture[i].id] = new PlanPart(PartKind.Furniture, i);
             if (plan.arrays != null) for (int i = 0; i < plan.arrays.Count; i++) index[plan.arrays[i].id] = new PlanPart(PartKind.Array, i);
             if (plan.cutters != null) for (int i = 0; i < plan.cutters.Count; i++) index[plan.cutters[i].id] = new PlanPart(PartKind.Cutter, i);
             return index;

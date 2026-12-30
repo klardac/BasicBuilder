@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
@@ -202,7 +203,27 @@ namespace BasicBuilder.EditorTools
             var partsFor = new Dictionary<(Mesh, bool, string), List<(string name, Mesh mesh, Material[] mats)>>();
             var lodsFor = new Dictionary<(Mesh, bool, string, int), (Mesh mesh, Material[] mats)>();
             var colliderFor = new Dictionary<Mesh, Mesh>();
+            var furnitureFor = new Dictionary<string, List<(string name, Mesh mesh, Material[] mats)>>(); // M9.7: by what the furniture is
             var created = new HashSet<string>();
+            // M9.7: a material the editor made (never saved: the LOD glass, the furniture's defaults) saved once, beside the meshes
+            var keptMaterials = new Dictionary<Material, Material>();
+            Material[] Kept(Material[] mats)
+            {
+                var r = new Material[mats.Length];
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null || EditorUtility.IsPersistent(m) || (m.hideFlags & HideFlags.DontSave) == 0) { r[i] = m; continue; }
+                    if (!keptMaterials.TryGetValue(m, out var k))
+                    {
+                        k = new Material(m) { name = m.name.Replace("Basic Builder 3 • ", ""), hideFlags = HideFlags.None };
+                        AssetDatabase.CreateAsset(k, AssetDatabase.GenerateUniqueAssetPath($"{folder}/{Safe(k.name)}.mat"));
+                        keptMaterials[m] = k;
+                    }
+                    r[i] = k;
+                }
+                return r;
+            }
             Mesh Save(Mesh m, string path, bool lightmap)
             {
                 if (m == null || EditorUtility.IsPersistent(m)) return m;
@@ -235,7 +256,7 @@ namespace BasicBuilder.EditorTools
                     {
                         on.AddComponent<MeshFilter>().sharedMesh = mesh;
                         var r = on.AddComponent<MeshRenderer>();
-                        r.sharedMaterials = mats;
+                        r.sharedMaterials = Kept(mats);
                         r.shadowCastingMode = from.shadowCastingMode;
                         r.receiveShadows = from.receiveShadows;
                         return r;
@@ -315,6 +336,10 @@ namespace BasicBuilder.EditorTools
                         });
                     }
 
+                    // M9.7: its furniture: generated as meshes by material (once for the same furniture), prefabs as instances
+                    if (o.includeFurniture && d.Plan.furniture != null && d.Plan.furniture.Count > 0)
+                        BakeFurniture(d, o, go, path, Child, Drawn, Save, furnitureFor);
+
                     // the objects anchored to it: copied (as their prefabs where they are instances) or, in place, moved
                     var anchors = d.transform.Find("Anchors");
                     if (anchors != null && mode == BakeMode.Copy)
@@ -347,6 +372,104 @@ namespace BasicBuilder.EditorTools
         }
 
         // M9.5: the baked copy of the building's colliders (holder) as the mode says; Preserve leaves them as they are
+        // the building's furniture under a Furniture child (By Room: one a room): the generated pieces as one mesh a group (a
+        // submesh a material), their colliders, the prefabs as prefab instances; Exterior Only: none in a room
+        static void BakeFurniture(BuildingData d, BakeOptions o, GameObject go, string path, System.Func<string, GameObject> child,
+            System.Func<GameObject, Mesh, Material[], MeshRenderer> drawn, System.Func<Mesh, string, bool, Mesh> save,
+            Dictionary<string, List<(string name, Mesh mesh, Material[] mats)>> made)
+        {
+            var p = d.Plan;
+            var items = PlanFurnitureDraw.Items(d).FindAll(it => !o.exteriorOnly || it.f.room.IsNone && !InAnyRoom(p, it.f));
+            if (items.Count == 0) return;
+            var root = child("Furniture");
+            string Group(PlanFurniture f) => o.combine == CombineMode.ByRoom && p.rooms.Find(r => r.id == f.room) is PlanRoom room ? room.name : "";
+            // the generated pieces: what they are (model, place, materials) names the meshes, shared by identical buildings
+            var key = new System.Text.StringBuilder();
+            foreach (var it in items)
+                if (it.mesh != null)
+                {
+                    key.Append(it.mesh.GetInstanceID()).Append(Group(it.f)).Append(it.local.ToString("F3"));
+                    foreach (var m in it.mats) key.Append(m != null ? m.GetInstanceID() : 0).Append(',');
+                    key.Append(';');
+                }
+            if (!made.TryGetValue(key.ToString(), out var meshes))
+            {
+                meshes = new List<(string, Mesh, Material[])>();
+                foreach (var group in items.FindAll(it => it.mesh != null).GroupBy(it => Group(it.f)))
+                {
+                    var byMaterial = new Dictionary<Material, List<CombineInstance>>();
+                    foreach (var it in group)
+                        for (int s = 0; s < it.mesh.subMeshCount; s++)
+                        {
+                            if (it.mesh.GetIndexCount(s) == 0) continue;
+                            if (!byMaterial.TryGetValue(it.mats[s], out var list)) byMaterial[it.mats[s]] = list = new List<CombineInstance>();
+                            list.Add(new CombineInstance { mesh = it.mesh, subMeshIndex = s, transform = it.local });
+                        }
+                    var parts = new List<CombineInstance>();
+                    var mats = new List<Material>();
+                    foreach (var kv in byMaterial)
+                    {
+                        var one = new Mesh { indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                        one.CombineMeshes(kv.Value.ToArray(), true, true);
+                        parts.Add(new CombineInstance { mesh = one, transform = Matrix4x4.identity });
+                        mats.Add(kv.Key);
+                    }
+                    var mesh = new Mesh { name = "Basic Builder 3 • " + d.name + " furniture" + (group.Key.Length > 0 ? " " + group.Key : ""), indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+                    mesh.CombineMeshes(parts.ToArray(), false, false);
+                    foreach (var c in parts) Object.DestroyImmediate(c.mesh);
+                    meshes.Add((group.Key, save(mesh, path, false), mats.ToArray()));
+                    Object.DestroyImmediate(mesh);
+                }
+                made[key.ToString()] = meshes;
+            }
+            foreach (var (name, mesh, mats) in meshes)
+            {
+                GameObject on;
+                if (name.Length == 0) { on = new GameObject("Generated") { layer = go.layer }; on.transform.SetParent(root.transform, false); }
+                else { on = new GameObject(name) { layer = go.layer }; on.transform.SetParent(root.transform, false); }
+                GameObjectUtility.SetStaticEditorFlags(on, GameObjectUtility.GetStaticEditorFlags(go));
+                drawn(on, mesh, mats);
+            }
+            // colliders (generated) and prefab instances, each where it stands
+            foreach (var it in items)
+            {
+                if (it.f.source == FurnitureSource.Prefab)
+                {
+                    if (it.f.prefab == null) continue;
+                    var inst = (GameObject)PrefabUtility.InstantiatePrefab(it.f.prefab, root.transform);
+                    inst.transform.localPosition = it.local.GetColumn(3);
+                    inst.transform.localRotation = it.local.rotation;
+                    inst.transform.localScale = Vector3.one * it.f.scale;
+                    continue;
+                }
+                if (it.f.collider == FurnitureCollider.None || it.f.collider == FurnitureCollider.Prefab) continue;
+                var c = new GameObject(it.f.model.type + " collider") { layer = go.layer };
+                c.transform.SetParent(root.transform, false);
+                c.transform.localPosition = it.local.GetColumn(3);
+                c.transform.localRotation = it.local.rotation;
+                if (it.f.collider == FurnitureCollider.Mesh) { var mc = c.AddComponent<MeshCollider>(); mc.sharedMesh = save(it.mesh, path, false); mc.convex = true; }
+                else { var bc = c.AddComponent<BoxCollider>(); bc.center = it.bounds.center; bc.size = it.bounds.size; }
+            }
+        }
+
+        static bool InAnyRoom(BuildingPlan p, PlanFurniture f)
+        {
+            BuildingPlanOps.FurniturePlace(p, f, out var at, out _);
+            foreach (var r in p.rooms)
+            {
+                if (r.level != f.level) continue;
+                var poly = PlanGeometry.RoomOutline(p, r);
+                bool inside = false;
+                for (int i = 0, j = poly.Count - 1; i < poly.Count; j = i++)
+                {
+                    Vector2 a = poly[i].position, b = poly[j].position;
+                    if ((a.y > at.y) != (b.y > at.y) && at.x < (b.x - a.x) * (at.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+                }
+                if (inside) return true;
+            }
+            return false;
+        }
+
         static string Key(Renderer r)
         {
             var sb = new System.Text.StringBuilder();

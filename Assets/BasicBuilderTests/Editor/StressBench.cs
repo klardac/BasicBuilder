@@ -379,6 +379,8 @@ namespace BasicBuilder.Tests
                 var theme = Library.Theme(themes[i % 3], LibraryFolder);
                 var o = varied ? HouseOptions.Box(8f + i % 7, 7f + i % 5, 1 + i / 7 % 2, theme, HouseSide.MinusZ, i) : HouseOptions.Box(11f, 9f, 2, theme, HouseSide.MinusZ);
                 var d = PlanHouse.Create(at, o, "House " + i);
+                // M9.7e: BB_STRESS_FURNITURE=n: n pieces of furniture in each house's rooms
+                if (int.TryParse(Environment.GetEnvironmentVariable("BB_STRESS_FURNITURE"), out int furniture) && furniture > 0) PlanFurnitureBench.Furnish(d, furniture, i);
                 PlanMeshes.Build(d);
                 return d.gameObject;
             }

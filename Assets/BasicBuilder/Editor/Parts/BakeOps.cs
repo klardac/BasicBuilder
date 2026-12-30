@@ -32,6 +32,8 @@ namespace BasicBuilder.EditorTools
         public BakeUv2 uv2 = BakeUv2.Auto;
         /// <summary>M9.5: the colliders a 3.0 bake gives the baked objects.</summary>
         public BakeColliders colliders = BakeColliders.Preserve;
+        /// <summary>M9.7: a 3.0 building's furniture baked with it (generated: meshes; prefabs: instances).</summary>
+        public bool includeFurniture = true;
     }
 
     /// <summary>M9.5: the colliders of a baked 3.0 building. Interactive doors keep their own in every mode.</summary>
@@ -492,6 +494,7 @@ namespace BasicBuilder.EditorTools
             generateLods = EditorPrefs.GetBool(P + "Lods", false),
             uv2 = (BakeUv2)EditorPrefs.GetInt(P + "Uv2", (int)BakeUv2.Auto),
             colliders = (BakeColliders)EditorPrefs.GetInt(P + "Colliders", (int)BakeColliders.Preserve),
+            includeFurniture = EditorPrefs.GetBool(P + "Furniture", true),
         };
 
         static void Store(BakeOptions o)
@@ -507,6 +510,7 @@ namespace BasicBuilder.EditorTools
             EditorPrefs.SetInt(P + "Combine", (int)o.combine);
             EditorPrefs.SetInt(P + "Uv2", (int)o.uv2);
             EditorPrefs.SetInt(P + "Colliders", (int)o.colliders);
+            EditorPrefs.SetBool(P + "Furniture", o.includeFurniture);
         }
 
         void OnSelectionChange() => Repaint();
@@ -589,6 +593,7 @@ namespace BasicBuilder.EditorTools
                 o.saveAssets = Option("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes.", o.saveAssets);
                 o.uv2 = (BakeUv2)EditorGUILayout.EnumPopup(new GUIContent("Lightmap UVs (3.0)", "Lightmap UVs made for baked 3.0 buildings. Auto: with Lightmap UVs on in the Project Settings, only for buildings that Contribute GI. Always: every drawn mesh. Disabled: none made. A mesh's own lightmap UVs are always kept."), o.uv2);
                 o.colliders = (BakeColliders)EditorGUILayout.EnumPopup(new GUIContent("Colliders (3.0)", "The colliders of baked 3.0 buildings. Preserve: as they are. Merge Boxes: boxes that together are one box made that box (the same shape, fewer colliders). Static Mesh: one mesh collider of the walls, floors, roofs, stairs and railings (not the window and door models or mouldings) for the plain colliders; triggers, other layers and other physics materials stay as they are, and so do the Block Passage boxes. None: no colliders. Interactive doors keep their own in every mode."), o.colliders);
+                o.includeFurniture = Option("Include Furniture (3.0)", "A 3.0 building's furniture baked with it: generated furniture as meshes (with its colliders), prefab furniture as prefab instances. Exterior Only leaves out the furniture in rooms.", o.includeFurniture);
                 if (o.saveAssets) o.assetFolder = EditorGUILayout.TextField(new GUIContent("Folder", "The project folder the meshes are saved to."), o.assetFolder);
             }
             Store(o);

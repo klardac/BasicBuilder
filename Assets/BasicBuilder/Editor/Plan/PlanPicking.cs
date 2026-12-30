@@ -164,9 +164,13 @@ namespace BasicBuilder.EditorTools
                 bool hole = Hole(d, ray, out float th, out int hw, out var hl) && th < t;
                 if (hole) { t = th; kind = PartKind.Wall; index = hw; local = hl; }
                 if (FloorHole(d, ray, out float tf, out int hf, out var lf) && tf < t) { t = tf; kind = PartKind.Floor; index = hf; local = lf; solid = true; }
+                // M9.7: the furniture shown, by its boxes, in front of the building's own parts
+                bool furniture = Furniture(d, ray, camera, out float tu, out var fid, out var fl) && (!solid && !hole || tu < t);
+                if (furniture) { t = tu; solid = true; }
                 if (!solid && !hole || t >= distance) return;
                 distance = t;
                 building = d;
+                if (furniture) { target = new PlanTarget { kind = DragKind.Part, part = fid, wall = -1, edge = -1, corner = -1, opening = -1, floor = -1, floorHole = -1, roof = -1, local = fl }; return; }
                 // M7.2: an array's copy is picked whole (its array is selected)
                 if (PlanArrays.SourceIndex(d, kind, index) != index)
                 {
@@ -207,6 +211,30 @@ namespace BasicBuilder.EditorTools
                     : Classify(d.Plan, index, local);
                 target.hole = hole;
             }
+        }
+
+        // the nearest shown piece of furniture under the ray (its box in its own space), with the point hit in the building's space
+        static bool Furniture(BuildingData d, Ray ray, Camera camera, out float t, out PartId id, out Vector3 local)
+        {
+            t = float.PositiveInfinity; id = PartId.None; local = default;
+            if (d.Plan?.furniture == null || d.Plan.furniture.Count == 0) return false;
+            var cam = camera != null ? camera : SceneView.lastActiveSceneView != null ? SceneView.lastActiveSceneView.camera : null;
+            if (cam == null || !PlanFurnitureDraw.Shows(d, cam)) return false;
+            var toLocal = d.transform.worldToLocalMatrix;
+            foreach (var it in PlanFurnitureDraw.Items(d))
+            {
+                var inv = it.local.inverse * toLocal;
+                var r = new Ray(inv.MultiplyPoint3x4(ray.origin), inv.MultiplyVector(ray.direction));
+                float scale = r.direction.magnitude;
+                if (scale < 1e-9f) continue;
+                r.direction /= scale;
+                if (!it.bounds.IntersectRay(r, out float enter)) continue;
+                float world = enter / scale;
+                if (world >= t) continue;
+                t = world; id = it.id;
+                local = toLocal.MultiplyPoint3x4(ray.GetPoint(world));
+            }
+            return !id.IsNone;
         }
 
         // a part that is selected and moved whole: its id (a roof part's index counts the parts over all roofs, in order)

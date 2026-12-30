@@ -331,8 +331,17 @@ namespace BasicBuilder.EditorTools
         {
             if (!SelectedPart(out var d, out var id) || !d.TryFind(id, out var part)) return "Nothing is selected.";
             if (part.kind == PartKind.Corner) return DeleteSelectedCorner() ? null : "This corner cannot be removed (a wall keeps at least two).";
+            // M9.7d: a room with furniture: keep the furniture (out of any room) or delete it with the room
+            bool keepFurniture = true;
+            if (part.kind == PartKind.Room && d.Plan.furniture != null && d.Plan.furniture.Exists(f => f.room == id))
+            {
+                int choice = EditorUtility.DisplayDialogComplex("Delete Room", "This room has furniture. Keep it (in no room) or delete it with the room?", "Keep Furniture", "Cancel", "Delete Furniture");
+                if (choice == 1) return "Cancelled.";
+                keepFurniture = choice == 0;
+            }
             System.Func<BuildingPlan, bool> remove = part.kind switch
             {
+                PartKind.Furniture => p => BuildingPlanOps.RemoveFurniture(p, id),
                 PartKind.Opening => p => BuildingPlanOps.RemoveOpening(p, id),
                 PartKind.Hole => p => BuildingPlanOps.RemoveHole(p, id),
                 PartKind.Floor => p => BuildingPlanOps.RemoveFloor(p, id),
@@ -351,7 +360,7 @@ namespace BasicBuilder.EditorTools
                     var followers = new List<PartId>();
                     BuildingPlanOps.Followers(p, id, followers);
                     foreach (var f in followers) { BuildingPlanOps.RemoveFloor(p, f); BuildingPlanOps.RemoveRoof(p, f); }
-                    return BuildingPlanOps.RemoveRoom(p, id);
+                    return BuildingPlanOps.RemoveRoom(p, id, keepFurniture);
                 },
                 _ => null,
             };
@@ -393,6 +402,7 @@ namespace BasicBuilder.EditorTools
                 case PartKind.RoofPart: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; t.roof = part.wall; return true;
                 case PartKind.Stairs:
                 case PartKind.Column:
+                case PartKind.Furniture:
                 case PartKind.Moulding:
                 case PartKind.Rug:
                 case PartKind.Railing: t.kind = DragKind.Part; t.part = selectedPart; t.wall = -1; return true;
@@ -623,6 +633,9 @@ namespace BasicBuilder.EditorTools
                         menu.AddItem(new GUIContent("Remove Copy"), false, () => { if (PlanArrays.Remove(d, pid)) ClearSelection(); });
                         menu.AddItem(new GUIContent("Delete Array"), false, () => { if (RemovePart(d, copyOf.array)) ClearSelection(); });
                     }
+                    if (BuildingPlanOps.Furniture(p, pid) != null) // M9.7
+                        foreach (var (name, by) in new[] { ("Turn Left", -90f), ("Turn Right", 90f) })
+                            menu.AddItem(new GUIContent(name), false, () => PlanEdits.Edit(d, name, q => { var f = BuildingPlanOps.Furniture(q, pid); if (f == null) return false; f.rotation = Mathf.Repeat(f.rotation + by + 180f, 360f) - 180f; return true; }));
                     if (BuildingPlanOps.Stairs(p, pid) != null)
                     {
                         foreach (var (name, by) in new[] { ("Turn Left", -90f), ("Turn Right", 90f) })
@@ -1093,7 +1106,7 @@ namespace BasicBuilder.EditorTools
         /// <summary>Deletes a roof part, stairs (and the railings on them) or a railing, one Undo step.</summary>
         internal static bool RemovePart(BuildingData d, PartId id)
         {
-            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id) || BuildingPlanOps.RemoveMoulding(p, id) || BuildingPlanOps.RemoveRug(p, id) || BuildingPlanOps.RemoveCutter(p, id) || BuildingPlanOps.RemoveArray(p, id));
+            bool ok = PlanEdits.Edit(d, "Delete", p => BuildingPlanOps.RemoveFurniture(p, id) || BuildingPlanOps.RemoveRoofPart(p, id) || BuildingPlanOps.RemoveStairs(p, id) || BuildingPlanOps.RemoveRailing(p, id) || BuildingPlanOps.RemoveColumn(p, id) || BuildingPlanOps.RemoveMoulding(p, id) || BuildingPlanOps.RemoveRug(p, id) || BuildingPlanOps.RemoveCutter(p, id) || BuildingPlanOps.RemoveArray(p, id));
             PlanMeshes.Build(d);
             return ok;
         }

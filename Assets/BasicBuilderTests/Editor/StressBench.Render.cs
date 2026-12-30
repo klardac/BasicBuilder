@@ -686,7 +686,7 @@ namespace BasicBuilder.Tests
                     row.v[k] = total.Mean(k, "N0");
                 row.v["GPU Resident Drawer"] = DrawerState();
                 rows.Add(row);
-                Debug.Log($"[Stress] {row.setup} {row.camera} {row.variant}: {row.v["FPS"]} FPS, spread {row.v["FPS spread %"]} %");
+                Debug.Log($"[Stress] {row.setup} {row.camera} {row.variant}: {row.v["FPS"]} FPS, spread {row.v["FPS spread %"]} %; furniture drawn {PlanFurnitureDraw.DrawnItems} pieces, {PlanFurnitureDraw.DrawCalls} draws");
             }
 
             // Phase 1.3: the set-ups from each camera, everything drawn

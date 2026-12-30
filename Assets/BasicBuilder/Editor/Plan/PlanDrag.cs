@@ -51,6 +51,8 @@ namespace BasicBuilder.EditorTools
             if (st != null) return new List<Vector2> { st.position };
             var col = BuildingPlanOps.Column(p, id);
             if (col != null) return new List<Vector2> { col.position };
+            var fu = BuildingPlanOps.Furniture(p, id); // M9.7: on a wall, where it is on its face
+            if (fu != null) { BuildingPlanOps.FurniturePlace(p, fu, out var at, out _); return new List<Vector2> { at }; }
             var rl = BuildingPlanOps.Railing(p, id);
             return rl != null && rl.stairs.IsNone ? new List<Vector2>(rl.points) : new List<Vector2>();
         }
@@ -66,6 +68,20 @@ namespace BasicBuilder.EditorTools
             if (st != null) { st.position = to[0]; return; }
             var col = BuildingPlanOps.Column(p, id);
             if (col != null) { col.position = to[0]; return; }
+            var fu = BuildingPlanOps.Furniture(p, id);
+            if (fu != null)
+            {
+                // M9.7: on a wall it slides along its face (the nearest point of its edge's line), else it moves in plan
+                if (fu.anchor == FurnitureAnchor.Wall && BuildingPlanOps.Wall(p, fu.wall) is PlanWall w && BuildingPlanOps.EdgeStart(w, fu.edge) is int e && e >= 0)
+                {
+                    Vector2 a = w.corners[e].position, b = w.corners[(e + 1) % w.corners.Count].position;
+                    float len = Vector2.Distance(a, b);
+                    if (len > 1e-6f) fu.along = Mathf.Clamp(Vector2.Dot(to[0] - a, (b - a) / len), 0f, len);
+                    BuildingPlanOps.FurniturePlace(p, fu, out fu.position, out _);
+                }
+                else fu.position = to[0];
+                return;
+            }
             var rl = BuildingPlanOps.Railing(p, id);
             if (rl != null) for (int k = 0; k < to.Count && k < rl.points.Count; k++) rl.points[k] = to[k];
         }
@@ -316,6 +332,13 @@ namespace BasicBuilder.EditorTools
         /// <summary>Shows the preview now.</summary>
         public void Show()
         {
+            if (target.kind == DragKind.Part && BuildingPlanOps.Furniture(preview, target.part) is PlanFurniture moving)
+            {
+                // M9.7: only the piece of furniture is drawn where it goes; the building's mesh is not touched
+                PlanFurnitureDraw.Dragging[(data, target.part)] = PlanFurnitureDraw.Pose(preview, moving);
+                UnityEditor.SceneView.RepaintAll();
+                return;
+            }
             if (target.kind == DragKind.Part)
             {
                 var kind = BuildingPlanOps.RoofPart(preview, target.part, out var roof) != null ? PartKind.RoofPart
@@ -337,6 +360,7 @@ namespace BasicBuilder.EditorTools
         public bool Commit(string label = null)
         {
             bool done = false;
+            if (target.kind == DragKind.Part) PlanFurnitureDraw.Dragging.Remove((data, target.part));
             if (Changed)
             {
                 UnityEditor.Undo.IncrementCurrentGroup();
