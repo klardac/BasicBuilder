@@ -651,6 +651,7 @@ namespace BasicBuilder.Tests
             o.doors = HouseDoors.Interactive;
             var a = Built(made, new Vector3(2200f, 0f, 0f), o);
             var b = Built(made, new Vector3(2300f, 0f, 0f), o);
+            foreach (var x in new[] { a, b }) { x.Plan.mergeColliders = false; x.Changed(); PlanMeshes.Build(x); } // M9.9: new buildings merge; these start as before
             b.transform.Find(PlanColliders.HolderName).gameObject.layer = 2;
             var settings = b.transform.Find(PlanColliders.HolderName).GetComponent<BuildingColliders>();
             settings.material = new PhysicsMaterial("Merge Test");

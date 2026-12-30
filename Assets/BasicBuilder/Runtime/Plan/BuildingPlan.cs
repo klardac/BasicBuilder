@@ -41,8 +41,9 @@ namespace BasicBuilder
         /// <summary>
         /// Simple colliders only (M5.7c): boxes that together make exactly one box (side by side, the same section) become
         /// that one box. The same shape for physics, fewer colliders. Off: a box for each piece, as before.
+        /// M9.9: on for new buildings (a 3000-house town: 99 boxes a house to 72); a saved building keeps its own.
         /// </summary>
-        public bool mergeColliders;
+        public bool mergeColliders = true;
         /// <summary>
         /// A foundation skirt (M7.4) round the outside of the first level's floors, from their slab down to this far below the
         /// level's floor (m), for uneven ground, as 2.43's. 0: none.
