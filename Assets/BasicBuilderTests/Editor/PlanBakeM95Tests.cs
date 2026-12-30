@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using BasicBuilder.EditorTools;
 using NUnit.Framework;
 using UnityEditor;
@@ -89,6 +90,68 @@ namespace BasicBuilder.Tests
                     if (i != 2) // the middle one meets the front steps: a sloped box in Preserve, the steps themselves in Static Mesh
                         Assert.That(z[i], Is.EqualTo(want[i]).Within(0.02f), $"{mode}: ray {i} stopped where Preserve's does");
             }
+        }
+
+        static long Tris(GameObject go)
+        {
+            long n = 0;
+            foreach (var mf in go.GetComponentsInChildren<MeshFilter>(true))
+            {
+                if (mf.sharedMesh == null || mf.name.StartsWith("LOD")) continue;
+                bool other = false; // not the doors' leaves or the arrays' cells
+                for (var t = mf.transform; t != null && t != go.transform; t = t.parent) other |= t.name == PlanDoors.Holder || t.name == PlanMeshes.ArraysHolder;
+                if (other) continue;
+                for (int s = 0; s < mf.sharedMesh.subMeshCount; s++) n += mf.sharedMesh.GetIndexCount(s) / 3;
+            }
+            return n;
+        }
+
+        static GameObject BakeWith(BuildingData d, CombineMode combine, bool exterior, bool lods)
+        {
+            var o = new BakeOptions { uv2 = BakeUv2.Disabled, combine = combine, exteriorOnly = exterior, generateLods = lods };
+            var baked = PlanBake.Bake(new[] { d }, BakeMode.Copy, o, Folder);
+            Assert.AreEqual(1, baked.Count, $"{combine} exterior {exterior}");
+            return baked[0];
+        }
+
+        [Test]
+        public void CombineExteriorOnlyAndLods_ShapeTheBakedHouse()
+        {
+            EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+            var d = House(Vector3.zero, "House");
+            var whole = BakeWith(d, CombineMode.None, false, false);
+            long all = Tris(whole);
+            var mesh = whole.GetComponent<MeshFilter>().sharedMesh;
+            Assert.Greater(all, 0);
+
+            var outside = BakeWith(d, CombineMode.None, true, false);
+            Assert.Less(Tris(outside), all, "Exterior Only: the inner walls and stairs left out");
+            Assert.Greater(Tris(outside), all / 3, "the outside kept");
+            var ob = outside.GetComponent<MeshFilter>().sharedMesh.bounds;
+            Assert.That(ob.size.x, Is.EqualTo(mesh.bounds.size.x).Within(0.01f), "as wide as the house");
+            Assert.That(ob.size.y, Is.EqualTo(mesh.bounds.size.y).Within(0.01f), "and as tall");
+
+            var byMaterial = BakeWith(d, CombineMode.ByMaterial, false, false);
+            Assert.IsNull(byMaterial.GetComponent<MeshFilter>(), "By Material: the meshes on its children");
+            Assert.AreEqual(mesh.subMeshCount, byMaterial.transform.Cast<Transform>().Count(t => t.GetComponent<MeshFilter>() != null), "one a material");
+            Assert.AreEqual(all, Tris(byMaterial), "every triangle kept");
+
+            var byLevel = BakeWith(d, CombineMode.ByLevel, false, false);
+            Assert.AreEqual(d.Plan.levels.Count, byLevel.transform.Cast<Transform>().Count(t => t.GetComponent<MeshFilter>() != null), "By Level: one a level (the roof with the top one)");
+            Assert.AreEqual(all, Tris(byLevel));
+
+            var byRoom = BakeWith(d, CombineMode.ByRoom, false, false);
+            Assert.GreaterOrEqual(byRoom.transform.Cast<Transform>().Count(t => t.GetComponent<MeshFilter>() != null), d.Plan.levels.Count, "By Room: at least one a level");
+            Assert.AreEqual(all, Tris(byRoom));
+
+            var lod = BakeWith(d, CombineMode.None, false, true);
+            var group = lod.GetComponent<LODGroup>();
+            Assert.IsNotNull(group, "Generate LODs: a LODGroup");
+            var levels = group.GetLODs();
+            Assert.AreEqual(3, levels.Length);
+            Assert.AreSame(lod.GetComponent<MeshRenderer>(), levels[0].renderers[0]);
+            foreach (var l in levels) Assert.IsTrue(EditorUtility.IsPersistent(l.renderers[0].GetComponent<MeshFilter>().sharedMesh), "its meshes saved");
+            Assert.Less(levels[2].renderers[0].GetComponent<MeshFilter>().sharedMesh.vertexCount, levels[1].renderers[0].GetComponent<MeshFilter>().sharedMesh.vertexCount);
         }
 
         [Test]

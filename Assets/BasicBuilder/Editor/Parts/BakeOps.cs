@@ -575,11 +575,11 @@ namespace BasicBuilder.EditorTools
                 GUILayout.Label("Options", cardTitle);
                 o.markStatic = Option("Mark Static", "Batching, lightmaps, occlusion culling and reflection probes.", o.markStatic);
                 o.removeHiddenFaces = Option("Remove Hidden Faces", "Drop faces pressed against another part (a wall's bottom on a floor, ends in a joint): fewer triangles, nothing visible changes.", o.removeHiddenFaces);
-                o.exteriorOnly = Option("Exterior Only", "Leave out what is never seen from outside: inside walls and their doors, inside stairs, railings and rugs, reflection probes and portals. Floors stay (seen through windows). A Bake Scope component overrides it per object.", o.exteriorOnly);
+                o.exteriorOnly = Option("Exterior Only", "Leave out what is never seen from outside: inside walls and their doors, inside stairs, railings and rugs, reflection probes and portals (3.0: inner walls with their openings and mouldings, the stairs, railings, columns and rugs inside the outer walls). Floors stay (seen through windows). A Bake Scope component overrides it per object (2.x).", o.exteriorOnly);
                 if (o.exteriorOnly)
                     o.keepInteriorColliders = Option("   Keep Inside Colliders", "The inside parts keep their colliders (for players who still bump into them); only what is drawn goes.", o.keepInteriorColliders);
-                using (new EditorGUI.DisabledScope(o.combine != CombineMode.None || !wholeBuilding))
-                    o.generateLods = Option("Generate LODs", "Separate, whole building only: a LODGroup on the building. LOD1 without mouldings and rugs, LOD2 the outside alone (no inside, no railings); no new meshes, colliders stay.", o.generateLods);
+                using (new EditorGUI.DisabledScope(o.combine != CombineMode.None))
+                    o.generateLods = Option("Generate LODs", "Separate only. 2.x, whole building: a LODGroup on the building. LOD1 without mouldings and rugs, LOD2 the outside alone (no inside, no railings); no new meshes, colliders stay. 3.0: a LODGroup on each baked building with the editor's lighter levels (LOD1 its outer walls with flat window panes and its roofs, LOD2 its outline), saved with it.", o.generateLods);
                 using (new EditorGUI.DisabledScope(o.combine != CombineMode.None))
                     o.shareMeshes = Option("Share Identical Meshes", "Separate only: parts with the same mesh (a row of windows, the doors' leaves) use one mesh: less memory, fewer files.", o.shareMeshes);
                 o.saveAssets = Option("Save Mesh Assets", "Needed for prefabs and to use the meshes in other scenes.", o.saveAssets);
@@ -662,6 +662,7 @@ namespace BasicBuilder.EditorTools
         {
             if (!BakeOps.PassesChecks(BakeOps.Collect(roots)) ||
                 !BakeOps.Confirm(roots, "Bake now? Ctrl+Z undoes it, and a backup of the building is kept.")) return;
+            if (!wholeBuilding) o.generateLods = false; // 2.x: LODs for a whole building only (the toggle is the 3.0 bakes' too)
             var r = BakeOps.Bake(roots, o);
             string done = $"Baked {r.parts} part(s)" + (r.interiorParts > 0 || r.interiorFaces > 0 ? $", {r.interiorParts} inside part(s) and {r.interiorFaces} inside face(s) left out" : "") +
                           (r.lodGroups > 0 ? $", {r.lodGroups} LOD group(s)" : "") + (r.sharedMeshes > 0 ? $", {r.sharedMeshes} identical mesh(es) shared" : "") +

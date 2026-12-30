@@ -92,24 +92,31 @@ namespace BasicBuilder.EditorTools
         /// default): next to the building, which stays as it is, the anchored objects copied. In Place: the buildings backed
         /// up first (none baked when that fails), each then made its baked object, the anchored objects with it.
         /// </summary>
-        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, string folder = Folder)
-        {
-            var o = BakeWindow.Load();
-            return Bake(buildings, mode, o.uv2, folder, o.colliders);
-        }
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, string folder = Folder) => Bake(buildings, mode, Options, folder);
+
+        /// <summary>M9.5: the Bake window's saved choices (or, set by the tests, choices of their own, so a machine's settings change no test).</summary>
+        internal static BakeOptions Options => Override ?? BakeWindow.Load();
+        internal static BakeOptions Override;
 
         /// <summary>
         /// As above, with the lightmap UVs made as <paramref name="uv2"/> says (M9.4b) and the colliders as
         /// <paramref name="colliders"/> says (M9.5; the Bake window's choices above). Without <paramref name="undo"/> (a scene
         /// of its own, <see cref="BakeToNewScene"/>): nothing recorded or backed up, and no Undo budget.
         /// </summary>
-        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, BakeUv2 uv2, string folder = Folder, BakeColliders colliders = BakeColliders.Preserve, bool undo = true)
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, BakeUv2 uv2, string folder = Folder, BakeColliders colliders = BakeColliders.Preserve, bool undo = true) =>
+            Bake(buildings, mode, new BakeOptions { uv2 = uv2, colliders = colliders }, folder, undo);
+
+        /// <summary>
+        /// As above, with every 3.0 choice of the Bake window (M9.5): lightmap UVs, colliders, Combine, Exterior Only and Generate
+        /// LODs (see <see cref="PlanMeshes.BakeMeshes"/>). Other folder and Mark Static choices are the 2.x bake's.
+        /// </summary>
+        internal static List<GameObject> Bake(IList<BuildingData> buildings, BakeMode mode, BakeOptions o, string folder = Folder, bool undo = true)
         {
             var list = new List<BuildingData>();
             foreach (var d in buildings) if (d != null && d.Usable && !list.Contains(d)) list.Add(d);
             var made = new List<GameObject>();
             if (list.Count == 0) return made;
-            PlanMeshes.Whole(list, () => made = Baked(list, mode, uv2, folder, colliders, undo)); // M8.3: roofs hidden for editing baked too
+            PlanMeshes.Whole(list, () => made = Baked(list, mode, o, folder, undo)); // M8.3: roofs hidden for editing baked too
             return made;
         }
 
@@ -126,8 +133,7 @@ namespace BasicBuilder.EditorTools
             {
                 var list = new List<BuildingData>();
                 foreach (var root in scene.GetRootGameObjects()) list.AddRange(root.GetComponentsInChildren<BuildingData>(true));
-                var o = BakeWindow.Load();
-                int n = Bake(list, BakeMode.InPlace, o.uv2, folder, o.colliders, undo: false).Count;
+                int n = Bake(list, BakeMode.InPlace, Options, folder, undo: false).Count;
                 EditorSceneManager.SaveScene(scene);
                 return n;
             }
@@ -163,8 +169,10 @@ namespace BasicBuilder.EditorTools
         internal static bool Unwraps(BuildingData d, BakeUv2 uv2) =>
             uv2 == BakeUv2.Always || uv2 == BakeUv2.Auto && BuilderSettings.instance.lightmapUvs && PlanMeshes.Lightmapped(d);
 
-        static List<GameObject> Baked(List<BuildingData> list, BakeMode mode, BakeUv2 uv2, string folder, BakeColliders colliders, bool undo)
+        static List<GameObject> Baked(List<BuildingData> list, BakeMode mode, BakeOptions o, string folder, bool undo)
         {
+            var uv2 = o.uv2;
+            var colliders = o.colliders;
             var made = new List<GameObject>();
             list.RemoveAll(d => d.GetComponent<MeshFilter>().sharedMesh == null);
             if (list.Count == 0) return made;
@@ -217,12 +225,58 @@ namespace BasicBuilder.EditorTools
                     go.transform.SetSiblingIndex(d.transform.GetSiblingIndex() + 1);
                     GameObjectUtility.SetStaticEditorFlags(go, GameObjectUtility.GetStaticEditorFlags(d.gameObject));
                     if (d.gameObject.scene != go.scene) UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, d.gameObject.scene);
-                    go.AddComponent<MeshFilter>().sharedMesh = Save(source, path, unwrap);
-                    var mr = go.AddComponent<MeshRenderer>();
                     var from = d.GetComponent<MeshRenderer>();
-                    mr.sharedMaterials = from.sharedMaterials;
-                    mr.shadowCastingMode = from.shadowCastingMode;
-                    mr.receiveShadows = from.receiveShadows;
+                    MeshRenderer Drawn(GameObject on, Mesh mesh, Material[] mats)
+                    {
+                        on.AddComponent<MeshFilter>().sharedMesh = mesh;
+                        var r = on.AddComponent<MeshRenderer>();
+                        r.sharedMaterials = mats;
+                        r.shadowCastingMode = from.shadowCastingMode;
+                        r.receiveShadows = from.receiveShadows;
+                        return r;
+                    }
+                    GameObject Child(string name)
+                    {
+                        var c = new GameObject(name) { layer = go.layer, tag = go.tag };
+                        c.transform.SetParent(go.transform, false);
+                        GameObjectUtility.SetStaticEditorFlags(c, GameObjectUtility.GetStaticEditorFlags(go));
+                        return c;
+                    }
+                    // M9.5: the Bake window's Combine and Exterior Only make the building's meshes again, for it alone
+                    // (shortcut: not shared between identical buildings, as the plain bake's are; share by content if towns need it)
+                    MeshRenderer lod0 = null;
+                    if (o.combine == CombineMode.None && !o.exteriorOnly) lod0 = Drawn(go, Save(source, path, unwrap), from.sharedMaterials);
+                    else
+                    {
+                        var parts = PlanMeshes.BakeMeshes(d, o.combine, o.exteriorOnly, false) ?? new List<(string name, Mesh mesh, Material[] mats)>();
+                        foreach (var (name, mesh, mats) in parts)
+                        {
+                            var kept = Save(mesh, path, unwrap);
+                            if (o.combine == CombineMode.None) lod0 = Drawn(go, kept, mats);
+                            else Drawn(Child(name), kept, mats);
+                            Object.DestroyImmediate(mesh);
+                        }
+                    }
+                    // M9.5: Generate LODs (Separate only): the editor's lighter levels (PlanLod), saved with the bake
+                    if (o.generateLods && lod0 != null)
+                    {
+                        var lods = new List<LOD> { new LOD(PlanLod.Lod1, new Renderer[] { lod0 }) };
+                        for (int level = 1; level <= 2; level++)
+                        {
+                            var m = new Mesh { name = source.name + " (LOD" + level + ")" };
+                            var mats = PlanMeshes.LodMesh(d, level, m);
+                            if (mats == null) { Object.DestroyImmediate(m); continue; }
+                            lods.Add(new LOD(level == 1 ? PlanLod.Lod2 : 0f, new Renderer[] { Drawn(Child("LOD" + level), Save(m, path, unwrap), mats) }));
+                            Object.DestroyImmediate(m);
+                        }
+                        if (lods.Count > 1)
+                        {
+                            for (int i = 0; i < lods.Count; i++) lods[i] = new LOD(i == lods.Count - 1 ? 0f : lods[i].screenRelativeTransitionHeight, lods[i].renderers);
+                            var g = go.AddComponent<LODGroup>();
+                            g.SetLODs(lods.ToArray());
+                            g.RecalculateBounds();
+                        }
+                    }
 
                     // what the building made under it: colliders, array cells, Interactive doors (their meshes saved)
                     foreach (var name in new[] { PlanColliders.HolderName, PlanMeshes.ArraysHolder, PlanDoors.Holder })

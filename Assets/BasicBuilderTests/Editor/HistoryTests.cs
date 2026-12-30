@@ -169,18 +169,24 @@ namespace BasicBuilder.Tests
         int Merged() => b.GetComponentsInChildren<MeshFilter>(true).Count(m => m.sharedMesh != null && m.sharedMesh.name == "Baked " + m.name);
     }
 
-    /// <summary>Removes the backups the tests' bakes leave.</summary>
+    /// <summary>Removes the backups the tests' bakes leave; 3.0 bakes with the default choices.</summary>
     [SetUpFixture]
     public class BackupCleanup
     {
         bool had;
 
-        [OneTimeSetUp] public void Before() => had = AssetDatabase.IsValidFolder(HistoryOps.Root);
+        [OneTimeSetUp]
+        public void Before()
+        {
+            had = AssetDatabase.IsValidFolder(HistoryOps.Root);
+            PlanBake.Override = new BakeOptions(); // M9.5: 3.0 bakes with the default choices, whatever this machine's Bake window says
+        }
 
         [OneTimeTearDown]
         public void After()
         {
             if (!had) AssetDatabase.DeleteAsset(HistoryOps.Root);
+            PlanBake.Override = null;
         }
     }
 }
