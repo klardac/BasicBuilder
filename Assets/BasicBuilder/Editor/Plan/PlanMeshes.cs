@@ -262,7 +262,7 @@ namespace BasicBuilder.EditorTools
                 selected = now;
                 var view = SceneView.lastActiveSceneView;
                 Vector3 eye = view != null && view.camera != null ? view.camera.transform.position : Vector3.zero;
-                queue.Clear(); queued.Clear(); head = 0;
+                queue.Clear(); queued.Clear(); head = 0; aheadTo = 0;
                 foreach (var d in stale)
                 {
                     int rank = live[d].key != null ? 0 : Selection.Contains(d.gameObject) ? 1 : 2;
@@ -274,6 +274,9 @@ namespace BasicBuilder.EditorTools
             }
             watch.Restart();
             int made = 0;
+            if (aheadTo < head) aheadTo = head;
+            if (MeshAhead && ShareGeometry && queue.Count - head > 1 && aheadTo - head < 8) // each waiting building once, 32 at a time
+                using (PlanTiming.Time("build: walls ahead")) { Ahead(aheadTo, 32); aheadTo += 32; }
             while (head < queue.Count && (made == 0 || watch.Elapsed.TotalMilliseconds < BudgetMs))
             {
                 var d = queue[head++].d;
@@ -284,6 +287,59 @@ namespace BasicBuilder.EditorTools
             }
             Waiting = stale.Count - made;
             if (Waiting > 0) SceneView.RepaintAll();
+        }
+
+        /// <summary>M9.5: while several buildings wait, the walls of the next ones are meshed on worker threads first.</summary>
+        internal static bool MeshAhead = true;
+        static int aheadTo; // the queue's buildings before it have had their walls meshed ahead
+        internal static int AheadWalls;
+        static readonly List<(string sig, System.Action<MeshBuilder> make, MeshBuilder mb)> ahead = new List<(string, System.Action<MeshBuilder>, MeshBuilder)>();
+        static readonly HashSet<string> aheadSigs = new HashSet<string>();
+        // what was meshed ahead, kept till its building is built (the geometry cache holds it weakly)
+        static readonly Queue<MeshBuilder> heldAhead = new Queue<MeshBuilder>();
+
+        // the walls of queue[from .. from + count) not meshed yet, meshed at once on the thread pool and put in the geometry
+        // cache, where Pieces finds them. Their specs are made here, on the main thread (they read the plan's materials);
+        // only the meshing, which touches no Unity object, runs elsewhere.
+        static void Ahead(int from, int count)
+        {
+            ahead.Clear();
+            aheadSigs.Clear();
+            for (int q = from; q < queue.Count && q < from + count; q++)
+            {
+                var d = queue[q].d;
+                if (d == null || !d.Usable || !live.TryGetValue(d, out var l) || l.revision == d.Revision || l.own != null) continue;
+                var p = PlanArrays.Resolved(d);
+                for (int i = 0; i < p.walls.Count; i++)
+                {
+                    var spec = PlanGeometry.Spec(p, i, slots);
+                    string sig = PlanGeometry.Signature(spec, slots.ToArray());
+                    if (!aheadSigs.Add(sig) || (geometry.TryGetValue(sig, out var weak) && weak.TryGetTarget(out _))) continue;
+                    bool sourced = false;
+                    foreach (var o in spec.openings) sourced |= !ReferenceEquals(o.source, null);
+                    if (sourced) continue; // a 2.x opening's name is read for its warnings: the main thread's
+                    ahead.Add((sig, mb => WallMesher.Build(mb, spec), new MeshBuilder { keepPrimitives = false }));
+                }
+            }
+            if (ahead.Count == 0) return;
+            var failed = new bool[ahead.Count];
+            AheadWalls += ahead.Count;
+            using var meshing = PlanTiming.Time("walls ahead: meshing");
+            System.Threading.Tasks.Parallel.For(0, ahead.Count, k =>
+            {
+                try { ahead[k].make(ahead[k].mb); }
+                catch { failed[k] = true; } // made again on the main thread by Pieces, where its error shows
+            });
+            for (int k = 0; k < ahead.Count; k++)
+            {
+                if (failed[k]) continue;
+                var (sig, _, mb) = ahead[k];
+                geometry[sig] = new System.WeakReference<MeshBuilder>(mb);
+                heldAhead.Enqueue(mb);
+                GeometryMade++;
+            }
+            while (heldAhead.Count > 1024) heldAhead.Dequeue();
+            ahead.Clear();
         }
 
         // ------------------------------------------------------------------ proxies
@@ -692,6 +748,7 @@ namespace BasicBuilder.EditorTools
             int roofPart = 0, rugAt = 0;
             var sb = new StringBuilder(lightmap ? "U1#" : "U0#"); // a mesh with lightmap UVs has another key
             l.order.Clear();
+            var timing = PlanTiming.Time("pieces: walls"); // M9.5: where a build's time goes (the open bench)
             for (int i = 0; i < p.walls.Count; i++)
             {
                 var spec = PlanGeometry.Spec(p, i, slots);
@@ -705,6 +762,7 @@ namespace BasicBuilder.EditorTools
                 l.order.Add(piece);
                 sb.Append(sig).Append('#');
             }
+            timing.Dispose(); timing = PlanTiming.Time("pieces: openings");
             // generated windows and doors (M3.3): pieces of their own, shared by signature like the walls
             for (int i = 0; i < p.openings.Count; i++)
             {
@@ -714,6 +772,7 @@ namespace BasicBuilder.EditorTools
                 var mats = PlanGeometry.OpeningModelMaterials(p, o);
                 Extra(l, kept, sb, o.id, PartKind.Opening, i, PlanGeometry.OpeningModelSignature(spec, at, turn, mats), mats, mb => PlanGeometry.MeshOpeningModel(mb, spec, at, turn));
             }
+            timing.Dispose(); timing = PlanTiming.Time("pieces: floors");
             for (int i = 0; i < p.floors.Count; i++)
             {
                 var shape = PlanGeometry.Floor(p, i);
@@ -735,6 +794,7 @@ namespace BasicBuilder.EditorTools
                         Extra(l, kept, sb, rug.id, PartKind.Rug, rugAt++, PlanGeometry.RugSignature(top, rug, rm), rm, mb => PlanGeometry.MeshRug(mb, top, rug));
                     }
             }
+            timing.Dispose(); timing = PlanTiming.Time("pieces: roofs");
             for (int i = 0; i < p.roofs.Count && !HideRoofs; i++)
             {
                 var spec = PlanGeometry.Roof(p, i, out float bottom);
@@ -749,6 +809,7 @@ namespace BasicBuilder.EditorTools
                 sb.Append(sig).Append('#');
                 RoofParts(p, i, spec, bottom, sig, l, kept, sb, ref roofPart);
             }
+            timing.Dispose(); timing = PlanTiming.Time("pieces: stairs, railings, columns");
             for (int i = 0; i < p.stairs.Count; i++)
             {
                 var st = p.stairs[i];
@@ -772,6 +833,7 @@ namespace BasicBuilder.EditorTools
                     var mats = PlanGeometry.ColumnMaterials(p, c);
                     Extra(l, kept, sb, c.id, PartKind.Column, i, PlanGeometry.ColumnSignature(p, c, mats), mats, mb => PlanGeometry.MeshColumn(mb, p, c));
                 }
+            timing.Dispose(); timing = PlanTiming.Time("pieces: mouldings");
             // M7.5: the walls' mouldings, counted wall after wall (see PlanPicking)
             int moulding = 0;
             for (int i = 0; i < p.walls.Count; i++)
@@ -784,11 +846,12 @@ namespace BasicBuilder.EditorTools
                         var mats = PlanGeometry.MouldingMaterials(p, m);
                         Extra(l, kept, sb, m.id, PartKind.Moulding, at, PlanGeometry.MouldingSignature(spec, m, mats), mats, mb => PlanGeometry.MeshMoulding(mb, spec));
                     }
+            timing.Dispose();
             using (PlanTiming.Time("build: cuts")) Cuts(p, l, sb);
-            Mapped(p, l.order, sb);
+            using (PlanTiming.Time("pieces: mapped")) Mapped(p, l.order, sb);
             l.parts = kept;
             // which of the parts' slots share a material: the submesh layout, the only thing of the materials in the key
-            LayOut(l.order, l.materials);
+            using (PlanTiming.Time("pieces: layout")) LayOut(l.order, l.materials);
             sb.Append('L');
             foreach (var piece in l.order) { for (int s = 0; s < piece.mb.SubmeshCount; s++) sb.Append(piece.slotOf[s]).Append(','); sb.Append(';'); }
             return Hash128.Compute(sb.ToString()).ToString();

@@ -134,8 +134,8 @@ namespace BasicBuilder.EditorTools
         }
 
         // A6: what one pairing needs, kept for the next (a drag fills many cells a move); main thread only
-        static readonly Dictionary<(int, int), int> edgeOwner = new Dictionary<(int, int), int>();
-        static readonly List<(double score, int t1, int t2, int i, int l, int j, int k)> candidates = new List<(double, int, int, int, int, int, int)>();
+        [ThreadStatic] static Dictionary<(int, int), int> edgeOwner;
+        [ThreadStatic] static List<(double score, int t1, int t2, int i, int l, int j, int k)> candidates;
         static bool[] used = new bool[16];
 
         /// <summary>As above, into <paramref name="quads"/> and <paramref name="singles"/> (cleared first).</summary>
@@ -144,6 +144,8 @@ namespace BasicBuilder.EditorTools
             int tc = tris.Count / 3;
             quads.Clear();
             singles.Clear();
+            edgeOwner ??= new Dictionary<(int, int), int>();
+            candidates ??= new List<(double, int, int, int, int, int, int)>();
             edgeOwner.Clear();
             for (int t = 0; t < tc; t++)
                 for (int j = 0; j < 3; j++)

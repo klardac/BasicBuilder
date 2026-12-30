@@ -149,33 +149,76 @@ namespace BasicBuilder.EditorTools
             }
         }
 
-        // A6: a face's cells and what filling them needs, lent and given back (a drag remakes its walls on every move); main
-        // thread only. What is made is the same as with new lists each time.
-        static readonly List<List<Vector2>> cells = new List<List<Vector2>>();
-        static readonly Stack<List<Vector2>> spare = new Stack<List<Vector2>>();
-        static readonly List<Vector2> conformVerts = new List<Vector2>(), conformOut = new List<Vector2>(), clean = new List<Vector2>();
-        static readonly HashSet<(long, long)> conformSeen = new HashSet<(long, long)>();
-        static readonly List<(float, Vector2)> conformIns = new List<(float, Vector2)>();
-        static readonly List<int> ring = new List<int>(), clipped = new List<int>(), quadsOut = new List<int>(), trisOut = new List<int>();
-        static readonly List<D2> d2 = new List<D2>();
+        // A6: a face's cells and what filling them needs, lent and given back (a drag remakes its walls on every move); per
+        // thread (M9.5: walls are meshed on worker threads while a scene opens). What is made is the same as with new lists each time.
+        [System.ThreadStatic] static List<List<Vector2>> cells;
+        [System.ThreadStatic] static Stack<List<Vector2>> spare;
+        [System.ThreadStatic] static List<Vector2> conformVerts, conformOut, clean;
+        [System.ThreadStatic] static HashSet<(long, long)> conformSeen;
+        [System.ThreadStatic] static List<(float, Vector2)> conformIns;
+        [System.ThreadStatic] static List<int> ring, clipped, quadsOut, trisOut;
+        [System.ThreadStatic] static List<D2> d2;
 
         static List<Vector2> Cell() { var l = spare.Count > 0 ? spare.Pop() : new List<Vector2>(8); l.Clear(); return l; }
 
-        // M9.4d: the rest of what a wall's meshing needs, kept for the next one (main thread only, as above)
-        static readonly List<float> usBuf = new List<float>(), vsBuf = new List<float>(), uniqueA = new List<float>(), uniqueB = new List<float>(), sillStations = new List<float>();
-        static readonly List<Dictionary<(long, long, int), int>> faceMaps = new List<Dictionary<(long, long, int), int>>();
-        static int faceMapsUsed;
-        static readonly Dictionary<(long, int), int> topVertsBuf = new Dictionary<(long, int), int>(), botVertsBuf = new Dictionary<(long, int), int>();
-        static readonly List<int> capFront = new List<int>(), capBack = new List<int>(), jambOrder = new List<int>();
-        static readonly List<Node2> trimLine = new List<Node2>();
-        static readonly List<SweepFrame> sweepFrames = new List<SweepFrame>();
-        static readonly SweepProfile sweepProfile = new SweepProfile();
-        static readonly List<Vector2> holeLoop = new List<Vector2>(), nicheLoop = new List<Vector2>();
-        static Vector3[] bufA = new Vector3[16], bufB = new Vector3[16], bufC = new Vector3[16];
-        static Vector2[] bufSv = new Vector2[16];
-        static float[] bufL = new float[16];
-        static int[] bufFi = new int[16], bufBi = new int[16];
-        static bool[] bufHard = new bool[16];
+        // M9.4d: the rest of what a wall's meshing needs, kept for the next one (per thread, as above)
+        [System.ThreadStatic] static List<float> usBuf, vsBuf, uniqueA, uniqueB, sillStations;
+        [System.ThreadStatic] static List<Dictionary<(long, long, int), int>> faceMaps;
+        [System.ThreadStatic] static int faceMapsUsed;
+        [System.ThreadStatic] static Dictionary<(long, int), int> topVertsBuf, botVertsBuf;
+        [System.ThreadStatic] static List<int> capFront, capBack, jambOrder;
+        [System.ThreadStatic] static List<Node2> trimLine;
+        [System.ThreadStatic] static List<SweepFrame> sweepFrames;
+        [System.ThreadStatic] static SweepProfile sweepProfile;
+        [System.ThreadStatic] static List<Vector2> holeLoop, nicheLoop;
+        [System.ThreadStatic] static Vector3[] bufA, bufB, bufC;
+        [System.ThreadStatic] static Vector2[] bufSv;
+        [System.ThreadStatic] static float[] bufL;
+        [System.ThreadStatic] static int[] bufFi, bufBi;
+        [System.ThreadStatic] static bool[] bufHard;
+
+        // M9.5: a thread's buffers, made the first time it meshes a wall
+        static void Pools()
+        {
+            if (cells != null) return;
+            cells = new List<List<Vector2>>();
+            spare = new Stack<List<Vector2>>();
+            conformVerts = new List<Vector2>();
+            conformOut = new List<Vector2>();
+            clean = new List<Vector2>();
+            conformSeen = new HashSet<(long, long)>();
+            conformIns = new List<(float, Vector2)>();
+            ring = new List<int>();
+            clipped = new List<int>();
+            quadsOut = new List<int>();
+            trisOut = new List<int>();
+            d2 = new List<D2>();
+            usBuf = new List<float>();
+            vsBuf = new List<float>();
+            uniqueA = new List<float>();
+            uniqueB = new List<float>();
+            sillStations = new List<float>();
+            faceMaps = new List<Dictionary<(long, long, int), int>>();
+            topVertsBuf = new Dictionary<(long, int), int>();
+            botVertsBuf = new Dictionary<(long, int), int>();
+            capFront = new List<int>();
+            capBack = new List<int>();
+            jambOrder = new List<int>();
+            trimLine = new List<Node2>();
+            sweepFrames = new List<SweepFrame>();
+            sweepProfile = new SweepProfile();
+            holeLoop = new List<Vector2>();
+            nicheLoop = new List<Vector2>();
+            bufA = new Vector3[16];
+            bufB = new Vector3[16];
+            bufC = new Vector3[16];
+            bufSv = new Vector2[16];
+            bufL = new float[16];
+            bufFi = new int[16];
+            bufBi = new int[16];
+            bufHard = new bool[16];
+        }
+
         static T[] Buf<T>(ref T[] a, int n) { if (a.Length < n) a = new T[Mathf.Max(n, a.Length * 2)]; return a; }
 
         static Dictionary<(long, long, int), int> FaceMap()
@@ -201,6 +244,7 @@ namespace BasicBuilder.EditorTools
 
         public static Result Build(MeshBuilder mb, WallSpec spec)
         {
+            Pools();
             var res = new Result();
             faceMapsUsed = 0;
             mb.EnsureSubmeshes(SlotCount);
@@ -565,6 +609,7 @@ namespace BasicBuilder.EditorTools
         /// </summary>
         internal static void FillConvex(List<Vector2> pts, out List<int> quads, out List<int> tris)
         {
+            Pools();
             int n = pts.Count;
             double area = 0;
             for (int i = 0; i < n; i++) area += (double)pts[i].x * pts[(i + 1) % n].y - (double)pts[(i + 1) % n].x * pts[i].y;
