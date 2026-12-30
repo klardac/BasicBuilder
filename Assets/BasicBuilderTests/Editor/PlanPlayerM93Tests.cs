@@ -97,7 +97,13 @@ namespace BasicBuilder.Tests
             var theme = AssetDatabase.FindAssets("t:BuildingTheme").Select(AssetDatabase.GUIDToAssetPath).Select(AssetDatabase.LoadAssetAtPath<BuildingTheme>).FirstOrDefault();
             const int n = 3000;
             int side = Mathf.CeilToInt(Mathf.Sqrt(n));
-            for (int i = 0; i < n; i++) PlanMeshes.Build(PlanHouse.Create(new Vector3(i % side * 18f, 0f, i / side * 16f), HouseOptions.Box(11f, 9f, 2, theme, HouseSide.MinusZ), "House " + i));
+            // M9.4f: BB_PLAYER_VARIED=1 gives each house its own size and seed (as StressBench's varied town)
+            bool varied = System.Environment.GetEnvironmentVariable("BB_PLAYER_VARIED") == "1";
+            for (int i = 0; i < n; i++)
+            {
+                var o = varied ? HouseOptions.Box(8f + i % 7, 7f + i % 5, 1 + i / 7 % 2, theme, HouseSide.MinusZ, i) : HouseOptions.Box(11f, 9f, 2, theme, HouseSide.MinusZ);
+                PlanMeshes.Build(PlanHouse.Create(new Vector3(i % side * 18f, 0f, i / side * 16f), o, "House " + i));
+            }
             var centre = new Vector3(side * 9f, 0f, side * 8f);
             var cam = Camera.main;
             cam.farClipPlane = 5000f;
@@ -130,7 +136,7 @@ namespace BasicBuilder.Tests
                 Assert.IsTrue(run.WaitForExit(600000), "the player ran and quit");
                 string said = File.ReadAllText(output);
                 long size = new DirectoryInfo(Path.GetDirectoryName(exe)).GetFiles("*", SearchOption.AllDirectories).Sum(f => f.Length);
-                File.WriteAllText(Out, $"# M9.3 Windows player (development build)\n\nBuild {build:0} s, {size / 1048576.0:0} MB. The scene: an editable 3.0 room (Interactive door at 2 m, Interactive glass door at 6 m), its Bake As Copy 15 m to the east, an object tagged EditorOnly, {n} generated 3.0 houses (11 x 9 m, 2 storeys) seen whole from the main camera at 1920 x 1080. Ways 0-1: the editable house's doors; 2-3: the baked one's.\n\n```\n{said}```\n");
+                File.WriteAllText(Out, $"# M9.3 Windows player (development build)\n\nBuild {build:0} s, {size / 1048576.0:0} MB. The scene: an editable 3.0 room (Interactive door at 2 m, Interactive glass door at 6 m), its Bake As Copy 15 m to the east, an object tagged EditorOnly, {n} generated 3.0 houses ({(varied ? "varied: 8-14 x 7-11 m, 1-2 storeys, each its own seed" : "11 x 9 m, 2 storeys")}) seen whole from the main camera at 1920 x 1080. Ways 0-1: the editable house's doors; 2-3: the baked one's.\n\n```\n{said}```\n");
                 Debug.Log("Player probe:\n" + said);
                 StringAssert.Contains($"buildings {n + 1} usable {n + 1}", said);
                 StringAssert.Contains("baked True", said);
