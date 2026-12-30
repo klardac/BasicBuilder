@@ -78,8 +78,9 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(drag.Move(new Vector2(1f, 0f), true));
             drag.Show();
             // the preview made only the parts the move reaches, the same as a full build of the moved plan
-            var part = d.GetComponent<MeshFilter>().sharedMesh;
+            var part = Shown.Of(d); // M9.5: the building's mesh and its moving child's
             var partVerts = part.vertices;
+            Object.DestroyImmediate(part);
             Assert.IsTrue(drag.Commit());
             Near(Rect.MinMaxRect(-4.9f, -2.9f, 1.74f, 2.9f), Room(d, 0), "West room grew");
             Near(Rect.MinMaxRect(1.86f, -2.9f, 4.9f, 2.9f), Room(d, 1), "East room shrank");

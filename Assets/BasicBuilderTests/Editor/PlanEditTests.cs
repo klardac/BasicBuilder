@@ -282,7 +282,7 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(drag.Move(kind == DragKind.Corner ? new Vector2(0.7f, -0.4f) : new Vector2(1.3f, 0f), true));
             drag.Show();
             Assert.LessOrEqual(PlanMeshes.WallsMeshed - meshed, 2, "the moved wall and what joins it");
-            var partial = d.GetComponent<MeshFilter>().sharedMesh;
+            var partial = Shown.Of(d); // M9.5: the building's mesh and its moving child's
 
             var full = House();
             full.SetPlan(JsonUtility.FromJson<BuildingPlan>(JsonUtility.ToJson(drag.preview)));
@@ -292,8 +292,9 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(whole.triangles.Length, partial.triangles.Length);
             var pv = new List<Vector3>(partial.vertices);
             foreach (var v in whole.vertices) Assert.IsTrue(pv.Exists(x => (x - v).sqrMagnitude < 1e-8f), "vertex " + v.ToString("F4"));
-            Assert.AreNotSame(twin.GetComponent<MeshFilter>().sharedMesh, partial, "the other house keeps the shared mesh");
+            Assert.AreNotSame(twin.GetComponent<MeshFilter>().sharedMesh, d.GetComponent<MeshFilter>().sharedMesh, "the other house keeps the shared mesh");
             drag.Cancel();
+            Object.DestroyImmediate(partial);
         }
     }
 }

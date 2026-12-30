@@ -62,6 +62,11 @@ namespace BasicBuilder.EditorTools
             public int revision = int.MinValue;
             public string key;        // the shared mesh used, or null
             public Mesh own;          // the building's own mesh while it is dragged
+            // M9.5: during a drag, what is made again (the dynamic preview, in a mesh and renderer of its own) and the set it was split by
+            public Mesh moving;
+            public GameObject movingHolder;
+            public readonly HashSet<Piece> dynamic = new HashSet<Piece>();
+            public bool split;
             public Dictionary<PartId, Piece> parts = new Dictionary<PartId, Piece>();
             public readonly Dictionary<PartId, Piece> dragged = new Dictionary<PartId, Piece>(); // parts made again during a drag
             public readonly List<Piece> order = new List<Piece>();
@@ -366,6 +371,7 @@ namespace BasicBuilder.EditorTools
             int roofPart = 0, rugPreview = 0;
             var l = Track(d);
             l.order.Clear();
+            remade.Clear();
             // M9.4d: an opening moved or resized: its wall (its hole) and its own model are made again, nothing else (the wall's
             // outline, its other openings, the floors and roofs following it stay as they are)
             var openingWall = PartId.None;
@@ -496,11 +502,7 @@ namespace BasicBuilder.EditorTools
             // shortcut: the arrays' copies stay as last made while a part is dragged (made again on letting go), until drags need them live
             foreach (var copy in PlanArrays.Copies(d).Keys)
                 if (l.parts.TryGetValue(copy, out var piece)) l.order.Add(piece);
-            if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
-            List<Material> mats;
-            using (PlanTiming.Mark("preview: combine")) using (PlanTiming.Time("preview: combine")) mats = Combine(l.order, l.own, dragging: true);
-            Release(l, keepOwn: true);
-            using (PlanTiming.Time("preview: show")) Show(d.GetComponent<MeshFilter>(), d.GetComponent<MeshRenderer>(), l.own, mats);
+            ShowSplit(d, l); // M9.5
         }
 
         // the piece a part shows during a drag: made again (cleared, `fresh`) when the change reaches it, else the one last built
@@ -512,7 +514,74 @@ namespace BasicBuilder.EditorTools
             else if (!remake) return piece;
             piece.mb.Clear();
             fresh = true;
+            remade.Add(piece);
             return piece;
+        }
+
+        // M9.5: the pieces made again by the preview being built (its dynamic part)
+        static readonly HashSet<Piece> remade = new HashSet<Piece>();
+        static readonly List<Piece> stillPieces = new List<Piece>(), movingPieces = new List<Piece>();
+        internal const string MovingName = "Basic Builder 3 • moving";
+
+        /// <summary>
+        /// M9.5: the drag's preview in two meshes: what it does not change (combined once a drag, on the building's renderer, in
+        /// a mesh of its own: the shared one is never touched) and what it makes again (combined on every move, on a hidden child
+        /// renderer). Split again when the parts made again change. Neither is saved or in the Undo history.
+        /// </summary>
+        static void ShowSplit(BuildingData d, Live l)
+        {
+            var mf = d.GetComponent<MeshFilter>();
+            var mr = d.GetComponent<MeshRenderer>();
+            if (l.own == null) l.own = new Mesh { name = "Basic Builder 3 • " + d.name + " (editing)", hideFlags = HideFlags.HideAndDontSave };
+            bool same = l.split && l.dynamic.SetEquals(remade);
+            movingPieces.Clear();
+            foreach (var piece in l.order) if (remade.Contains(piece)) movingPieces.Add(piece);
+            if (movingPieces.Count == l.order.Count) // everything made again (a whole-building preview): one mesh, as before
+            {
+                EndSplit(l);
+                List<Material> all;
+                using (PlanTiming.Mark("preview: combine")) using (PlanTiming.Time("preview: combine")) all = Combine(l.order, l.own, dragging: true);
+                Release(l, keepOwn: true);
+                using (PlanTiming.Mark("preview: show")) Show(mf, mr, l.own, all);
+                return;
+            }
+            if (!same)
+            {
+                stillPieces.Clear();
+                foreach (var piece in l.order) if (!remade.Contains(piece)) stillPieces.Add(piece);
+                List<Material> still;
+                using (PlanTiming.Mark("preview: combine still")) using (PlanTiming.Time("preview: combine still")) still = Combine(stillPieces, l.own, dragging: true);
+                Release(l, keepOwn: true);
+                Show(mf, mr, l.own, still);
+                l.dynamic.Clear();
+                l.dynamic.UnionWith(remade);
+                l.split = true;
+            }
+            if (l.movingHolder == null)
+            {
+                l.movingHolder = new GameObject(MovingName) { hideFlags = HideFlags.HideAndDontSave };
+                l.movingHolder.transform.SetParent(d.transform, false);
+                l.movingHolder.AddComponent<MeshFilter>().hideFlags = HideFlags.HideAndDontSave;
+                l.movingHolder.AddComponent<MeshRenderer>().hideFlags = HideFlags.HideAndDontSave;
+                l.moving = new Mesh { name = "Basic Builder 3 • " + d.name + " (moving)", hideFlags = HideFlags.HideAndDontSave };
+            }
+            l.movingHolder.layer = d.gameObject.layer;
+            var hmr = l.movingHolder.GetComponent<MeshRenderer>();
+            hmr.shadowCastingMode = mr.shadowCastingMode;
+            hmr.receiveShadows = mr.receiveShadows;
+            List<Material> moving;
+            using (PlanTiming.Mark("preview: combine moving")) using (PlanTiming.Time("preview: combine moving")) moving = Combine(movingPieces, l.moving, dragging: true);
+            using (PlanTiming.Mark("preview: show")) Show(l.movingHolder.GetComponent<MeshFilter>(), hmr, l.moving, moving);
+            hmr.enabled = movingPieces.Count > 0;
+        }
+
+        static void EndSplit(Live l)
+        {
+            if (l.movingHolder != null) Object.DestroyImmediate(l.movingHolder);
+            if (l.moving != null) Object.DestroyImmediate(l.moving);
+            l.movingHolder = null; l.moving = null;
+            l.dynamic.Clear();
+            l.split = false;
         }
 
         /// <summary>The drag is over: the building shares a mesh again (its own one is dropped).</summary>
@@ -521,6 +590,7 @@ namespace BasicBuilder.EditorTools
             if (previewing.d == d) previewing = default;
             foreach (var k in new List<(BuildingData, PartKind, int)>(lastShown.Keys)) if (k.Item1 == d) { lastShown.Remove(k); flying.Remove(k); }
             var l = Track(d);
+            EndSplit(l);
             if (l.own != null) { Object.DestroyImmediate(l.own); l.own = null; }
             l.dragged.Clear();
             uvOf.Clear();
@@ -1423,6 +1493,7 @@ namespace BasicBuilder.EditorTools
             if (previewing.d == d) previewing = default; // gone (its scene closed): a cut landing later shows nothing
             foreach (var k in new List<(BuildingData, PartKind, int)>(lastShown.Keys)) if (k.Item1 == d) { lastShown.Remove(k); flying.Remove(k); }
             if (!live.TryGetValue(d, out var l)) return;
+            EndSplit(l); // M9.5: a drag's moving mesh, if its building went mid-drag
             Release(l);
             foreach (var u in l.cells) Let(u.key);
             l.cells.Clear();

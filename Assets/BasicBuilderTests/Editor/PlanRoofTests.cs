@@ -179,7 +179,9 @@ namespace BasicBuilder.Tests
             var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(6, 1, 2) });
             Assert.IsTrue(drag.Move(new Vector2(1f, 0f), true));
             drag.Show();
-            var shown = Rounded(d.GetComponent<MeshFilter>().sharedMesh.vertices);
+            var both = Shown.Of(d); // M9.5: the building's mesh and its moving child's
+            var shown = Rounded(both.vertices);
+            Object.DestroyImmediate(both);
             Assert.IsTrue(drag.Commit());
             CollectionAssert.AreEquivalent(Rounded(MeshOf(d).vertices), shown, "the gutters and ridge moved with the drag as a full build makes them");
             Undo.PerformUndo();
@@ -199,8 +201,10 @@ namespace BasicBuilder.Tests
             var drag = new PlanDrag(d, new PlanTarget { kind = DragKind.Edge, wall = 0, edge = 1, corner = -1, opening = -1, floor = -1, floorHole = -1, local = new Vector3(6, 1, 2) });
             Assert.IsTrue(drag.Move(new Vector2(1f, 0f), true));
             drag.Show();
-            var shown = Rounded(d.GetComponent<MeshFilter>().sharedMesh.vertices);
-            int shownCount = d.GetComponent<MeshFilter>().sharedMesh.vertexCount;
+            var both = Shown.Of(d); // M9.5: the building's mesh and its moving child's
+            var shown = Rounded(both.vertices);
+            int shownCount = both.vertexCount;
+            Object.DestroyImmediate(both);
             Assert.IsTrue(drag.Commit());
             float maxX = float.MinValue; foreach (var q in Outline(d)) maxX = Mathf.Max(maxX, q.x);
             Assert.AreEqual(7.1f, maxX, 1e-4f, "the roof reaches the moved wall's outer face");
