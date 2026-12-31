@@ -194,6 +194,8 @@ namespace BasicBuilder.EditorTools
                     // a room: two opposite corners
                     if (points.Count == 0) points.Add(hover);
                     else if (Fits(points[0], hover)) { points.Add(hover); Finish(true); }
+                    // M10.9: it said nothing (a stale thick wall made every small room "not fit")
+                    else if (CurrentMode == Mode.Room) SceneView.lastActiveSceneView?.ShowNotification(new GUIContent($"Too small for its walls: more than {2f * (Style != null ? Style.thickness : Thickness) + 0.3f:0.##} m both ways (Wall Thickness {(Style != null ? Style.thickness : Thickness):0.##} m)."));
                 }
                 else if (closesLoop) Finish(true);
                 else if (doubleClick) Finish(CurrentMode == Mode.Floor);
