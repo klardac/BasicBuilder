@@ -261,9 +261,12 @@ namespace BasicBuilder.EditorTools
             }
             if (CurrentMode == Mode.House && points.Count > 0)
             {
-                // a house's corners are square: along X or Z from the last corner
+                // a house's corners are square: along X or Z from the last corner. M10.9: the second corner only when it is
+                // near an axis (within about 15°); away from both it is the opposite corner of a rectangle (two corners and
+                // Enter), which the axis lock made impossible
                 Vector3 last = points[points.Count - 1];
-                if (Mathf.Abs(p.x - last.x) > Mathf.Abs(p.z - last.z)) p.z = last.z; else p.x = last.x;
+                float dx = Mathf.Abs(p.x - last.x), dz = Mathf.Abs(p.z - last.z);
+                if (points.Count > 1 || dz < dx * 0.27f || dx < dz * 0.27f) { if (dx > dz) p.z = last.z; else p.x = last.x; }
             }
             p.y = y;
             return true;
