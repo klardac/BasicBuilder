@@ -30,6 +30,40 @@ namespace BasicBuilder.Tests
         static PlanWall Outer(BuildingPlan p, PartId level) =>
             p.walls.Where(w => w.closed && w.level == level).OrderByDescending(w => w.corners.Max(c => c.position.x) - w.corners.Min(c => c.position.x)).First();
 
+        // item 9 (option C): a ground-floor wall pulled out of a two-storey house is found open at the top; Add Roof covers it
+        [Test]
+        public void AGroundWallPulledOut_IsAnOpenTop_UntilARoofIsAdded()
+        {
+            var d = House();
+            Assert.IsEmpty(PlanOpenTops.Find(d.Plan), "the house as made: every storey covered");
+            var ground = Outer(d.Plan, d.Plan.levels[0].id);
+            int wi = d.Plan.walls.IndexOf(ground);
+            float x1 = ground.corners.Max(c => c.position.x);
+            // the +x side's first piece out by 2 m (as a drag of that piece does)
+            var c0 = ground.corners;
+            int edge = Enumerable.Range(0, c0.Count).First(i => c0[i].position.x > x1 - 0.01f && c0[(i + 1) % c0.Count].position.x > x1 - 0.01f);
+            Assert.IsTrue(PlanEdits.Edit(d, "Move Wall", p =>
+            {
+                for (int k = 0; k < 2; k++) { int i = (edge + k) % p.walls[wi].corners.Count; BuildingPlanOps.MoveCornerAt(p, wi, i, p.walls[wi].corners[i].position + new Vector2(2f, 0f)); }
+                return true;
+            }));
+            var open = PlanOpenTops.Find(d.Plan);
+            Assert.AreEqual(1, open.Count, "the part pulled out");
+            Assert.AreEqual(d.Plan.levels[0].id, open[0].level);
+            Assert.Greater(open[0].max.x, x1 + 1f);
+            Assert.IsTrue(PlanOpenTops.AddRoof(d, open[0]));
+            Assert.IsEmpty(PlanOpenTops.Find(d.Plan), "the flat roof covers it");
+            Assert.AreEqual(RoofType.Flat, d.Plan.roofs.Last().type);
+        }
+
+        [Test]
+        public void AOneStoreyHouse_IsNeverAnOpenTop()
+        {
+            var d = House(1);
+            d.Plan.roofs.Clear();
+            Assert.IsEmpty(PlanOpenTops.Find(d.Plan));
+        }
+
         // item 7: a click on the outer wall where an inside wall joins it selects the wall, not a corner
         [Test]
         public void AClickWhereAnInsideWallJoins_SelectsTheOuterWall_NotACorner()
