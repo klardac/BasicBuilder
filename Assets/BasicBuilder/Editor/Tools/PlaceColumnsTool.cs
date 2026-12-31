@@ -95,8 +95,9 @@ namespace BasicBuilder.EditorTools
 
         /// <summary>
         /// M10.12: the level a column clicked with <paramref name="active"/> on stands on, and where: the active level where one
-        /// of its floors is under the click, else the first level below with a floor there, else the lowest level (the ground).
-        /// Before, a click beside the building with an upper level active left the column hanging at that level's height.
+        /// of its floors is under the click, else the first level below with a floor there, else the ground floor (the lowest
+        /// level that is not a basement, M10.13: never a basement by mistake, outside the building). Before, a click beside the
+        /// building with an upper level active left the column hanging at that level's height.
         /// </summary>
         internal static PartId StandingLevel(BuildingData d, PartId active, Ray ray, out Vector3 at)
         {
@@ -106,23 +107,30 @@ namespace BasicBuilder.EditorTools
             if (ai < 0) return PartId.None;
             float top = p.levels[ai].elevation;
             var below = p.levels.Where(l => l.elevation <= top + 1e-4f).OrderByDescending(l => l.elevation).ToList();
-            PartId last = PartId.None;
             foreach (var l in below)
             {
-                var plane = new Plane(t.up, t.TransformPoint(new Vector3(0f, l.elevation, 0f)));
-                if (!plane.Raycast(ray, out float hit) || hit > 5000f) continue;
-                var w = ray.GetPoint(hit);
+                if (!Hit(l, out var w)) continue;
                 var local = t.InverseTransformPoint(w);
                 var q = new Vector2(local.x, local.z);
-                at = w; last = l.id;
                 foreach (var f in p.floors)
                 {
                     if (f.level != l.id) continue;
                     var o = PlanGeometry.FloorOutline(p, f);
-                    if (o.Count >= 3 && Shapes.PointInPolygon(q, o.ConvertAll(c => c.position))) return l.id;
+                    if (o.Count >= 3 && Shapes.PointInPolygon(q, o.ConvertAll(c => c.position))) { at = w; return l.id; }
                 }
             }
-            return last;
+            // no floor under it: the ground floor (else the lowest level, a building of basements only)
+            var ground = p.levels.Where(l => l.index >= 0).OrderBy(l => l.index).Concat(p.levels.OrderBy(l => l.elevation)).First();
+            return Hit(ground, out at) ? ground.id : PartId.None;
+
+            bool Hit(PlanLevel l, out Vector3 point)
+            {
+                point = default;
+                var plane = new Plane(t.up, t.TransformPoint(new Vector3(0f, l.elevation, 0f)));
+                if (!plane.Raycast(ray, out float hit) || hit > 5000f) return false;
+                point = ray.GetPoint(hit);
+                return true;
+            }
         }
 
         /// <summary>The clicked point on the active level's floor (or the ground), snapped in the level's space.</summary>

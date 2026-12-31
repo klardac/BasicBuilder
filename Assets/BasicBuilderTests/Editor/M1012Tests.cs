@@ -105,6 +105,26 @@ namespace BasicBuilder.Tests
             Assert.That(at.y, Is.EqualTo(t.position.y + upper.elevation).Within(1e-3f));
         }
 
+        [Test]
+        public void AColumnClickedBesideAHouseWithABasement_StandsOnTheGroundFloor_NotTheBasement()
+        {
+            house = PlanHouse.Create(new Vector3(30f, 0f, 20f), HouseOptions.Box(9f, 8f, 2, null, HouseSide.MinusZ), "M1013 House");
+            var groundId = house.Plan.levels.First(l => l.index == 0).id;
+            PlanEdits.Edit(house, "Add Basement", q => !BuildingPlanOps.AddLevel(q, false).IsNone);
+            var p = house.Plan;
+            var basement = p.levels.First(l => l.index < 0);
+            var ground = p.levels.First(l => l.id == groundId);
+            var upper = p.levels.OrderBy(l => l.index).Last();
+            Assert.That(basement.elevation, Is.LessThan(ground.elevation - 0.5f), "the basement is under the ground floor");
+            var t = house.transform;
+            foreach (var active in new[] { upper.id, ground.id, basement.id })
+            {
+                var lv = BasicBuilder.EditorTools.PlaceColumnsTool.StandingLevel(house, active, new Ray(t.TransformPoint(new Vector3(0f, 20f, -10f)), Vector3.down), out var at);
+                Assert.That(lv, Is.EqualTo(ground.id), $"beside the house, {p.levels.First(l => l.id == active).index} active: the ground floor");
+                Assert.That(at.y, Is.EqualTo(t.position.y + ground.elevation).Within(1e-3f));
+            }
+        }
+
         static Vector2 Centre(PlanWall w)
         {
             var s = Vector2.zero;
