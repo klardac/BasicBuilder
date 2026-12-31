@@ -42,6 +42,9 @@ namespace BasicBuilder.EditorTools
         static void Before(SceneView view)
         {
             var e = Event.current;
+            // M10.9: Ctrl+A while typing selects the typed size (the next key replaces it), not every object in the scene
+            if (editing != null && (e.type == EventType.ValidateCommand || e.type == EventType.ExecuteCommand) && e.commandName == "SelectAll") { fresh = true; e.Use(); return; }
+            if (editing != null && e.type == EventType.KeyDown && e.keyCode == KeyCode.A && (e.control || e.command)) { fresh = true; e.Use(); return; }
             if (e.type == EventType.KeyDown && editing != null) { if (Key(e)) { e.Use(); view.Repaint(); } return; }
             if (e.type != EventType.MouseDown || e.button != 0 || e.alt || !clickable.TryGetValue(view, out var list)) return;
             foreach (var c in list)

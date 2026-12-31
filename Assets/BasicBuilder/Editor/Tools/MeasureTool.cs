@@ -219,7 +219,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 130, 300, 98);
+            panel = ContextToolbar.ToolPanel(view, 300, 98);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Measure", EditorStyles.boldLabel);
             if (picked.Count == 2) GUILayout.Label("Distance: " + Units.Length((picked[1] - picked[0]).magnitude), EditorStyles.boldLabel);

@@ -60,7 +60,10 @@ namespace BasicBuilder.Tests
             Assert.IsTrue(d.TryFind(p.openings[window].id, out var wp));
             Assert.AreEqual(7, ContextToolbar.Items(d, p.openings[window].id, wp).Count, "Width, Height, Sill, Arch, Flip, Model, ⋯");
             Assert.IsTrue(d.TryFind(p.openings[door].id, out var dp));
-            Assert.AreEqual(9, ContextToolbar.Items(d, p.openings[door].id, dp).Count, "Width, Height, Preview, Start Open, Hinge, Direction, Flip, Model, ⋯");
+            // M10.9: Opens for a door with a leaf; Preview and Start Open only for one that opens in Play
+            var dr = p.openings[door];
+            int expect = 7 + (PlanGeometry.CanOpen(dr.model) && dr.fill == OpeningFill.Generated ? 1 : 0) + (PlanGeometry.Interactive(dr) ? 2 : 0);
+            Assert.AreEqual(expect, ContextToolbar.Items(d, p.openings[door].id, dp).Count, "Width, Height, (Opens, (Preview, Start Open)), Hinge, Direction, Flip, Model, ⋯");
             float full = 0f, small = 0f;
             foreach (var it in ContextToolbar.Items(d, p.openings[door].id, dp)) full += it.width;
             foreach (var it in ContextToolbar.Items(d, p.openings[door].id, dp, true)) small += it.width;

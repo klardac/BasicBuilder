@@ -126,7 +126,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 32 - panelHeight, 300, panelHeight);
+            panel = ContextToolbar.ToolPanel(view, 300, panelHeight);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             var sel = Selection.gameObjects;
             GUILayout.Label("Mirror", EditorStyles.boldLabel);

@@ -90,6 +90,19 @@ namespace BasicBuilder.EditorTools
         internal static string Seen = "";
         static readonly System.Text.StringBuilder seen = new System.Text.StringBuilder();
 
+        /// <summary>
+        /// M10.9: a tool's panel at the view's bottom left, above the overlays docked there (it was under the bottom bar), on a
+        /// solid background (call inside Handles.BeginGUI, then BeginArea in it).
+        /// </summary>
+        internal static Rect ToolPanel(SceneView view, float width, float height)
+        {
+            var room = Unhidden(view, new Rect(4f, 4f, view.position.width - 8f, view.position.height - 22f - 8f));
+            var r = new Rect(Mathf.Max(10f, room.xMin + 6f), Mathf.Max(room.yMin, Mathf.Min(view.position.height - 32f, room.yMax - 4f) - height), width, height);
+            if (Event.current.type == EventType.Repaint)
+                EditorGUI.DrawRect(r, EditorGUIUtility.isProSkin ? new Color(0.2f, 0.2f, 0.2f, 0.97f) : new Color(0.78f, 0.78f, 0.78f, 0.97f));
+            return r;
+        }
+
         static Rect Unhidden(SceneView view, Rect r)
         {
             var root = view.rootVisualElement;
@@ -318,8 +331,14 @@ namespace BasicBuilder.EditorTools
                     };
                     if (p.openings[i].kind == OpeningKind.Door)
                     {
-                        list.Add(Toggle("Preview", "Shows it open in the Scene view now (nothing in the scene changes; it ends before Play).", (b, x) => PlanDoors.Previewing(b, x), (b, x, v) => PlanDoors.Preview(b, x, v)));
-                        list.Add(Field("Start Open", "The door is open when the game starts.", (q, x) => OpeningOf(q, x).model.startOpen, (q, x, v) => Opening(q, x, o => { o.model.startOpen = v; return o; })));
+                        // M10.9: only a door that opens in Play has a leaf to show open (Preview did nothing on a Static one)
+                        if (PlanGeometry.CanOpen(p.openings[i].model) && p.openings[i].fill == OpeningFill.Generated)
+                            list.Add(Field("Opens", "It opens in Play (E or a click): Interactive. Off: Static, always shut.", (q, x) => OpeningOf(q, x).model.doorMode == DoorMode.Interactive, (q, x, v) => Opening(q, x, o => { o.model.doorMode = v ? DoorMode.Interactive : DoorMode.Static; return o; })));
+                        if (PlanGeometry.Interactive(p.openings[i]))
+                        {
+                            list.Add(Toggle("Preview", "Shows it open in the Scene view now (nothing in the scene changes; it ends before Play).", (b, x) => PlanDoors.Previewing(b, x), (b, x, v) => PlanDoors.Preview(b, x, v)));
+                            list.Add(Field("Start Open", "The door is open when the game starts.", (q, x) => OpeningOf(q, x).model.startOpen, (q, x, v) => Opening(q, x, o => { o.model.startOpen = v; return o; })));
+                        }
                         list.Add(Choice("Hinge", "Its leaf hinged on the left, on the right, or two leaves.", new[] { "Left", "Right", "Double" }, (q, x) => (int)OpeningOf(q, x).model.leaves, (q, x, v) => Opening(q, x, o => { o.model.leaves = (DoorLeaves)v; return o; })));
                         list.Add(Choice("Direction", "Which way it opens.", new[] { "Inward", "Outward" }, (q, x) => OpeningOf(q, x).model.swingsOut ? 1 : 0, (q, x, v) => Opening(q, x, o => { o.model.swingsOut = v == 1; return o; })));
                     }

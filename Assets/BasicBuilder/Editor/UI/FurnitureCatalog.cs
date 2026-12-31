@@ -164,12 +164,13 @@ namespace BasicBuilder.EditorTools
         /// selected (or a piece in one): the model is added to it. Neither, or no free place in the room: "Placing" (M10.5b:
         /// the model follows the mouse until a click on a floor, with why).
         /// </summary>
-        internal static string Click(FurnitureType t, int style, out string why)
+        internal static string Click(FurnitureType t, int style, out string why, bool replace = false)
         {
             why = null;
             if (DirectEdit.SelectedPart(out var d, out var id) && d != null && d.TryFind(id, out var part))
             {
-                if (part.kind == PartKind.Furniture && d.Plan.furniture[part.index].source == FurnitureSource.Generated)
+                // M10.9: only Shift+click replaces the selected piece (a plain click did, by accident): a plain click adds one to its room
+                if (replace && part.kind == PartKind.Furniture && d.Plan.furniture[part.index].source == FurnitureSource.Generated)
                 {
                     PlanEdits.Edit(d, "Replace Furniture", p =>
                     {
@@ -298,7 +299,7 @@ namespace BasicBuilder.EditorTools
                 if (st != Style) Style = st;
             }
             bool replacing = DirectEdit.SelectedPart(out var sd, out var sid) && sd != null && sd.TryFind(sid, out var sp) && sp.kind == PartKind.Furniture;
-            EditorGUILayout.LabelField(replacing ? "Click: the selected piece becomes the model. Drag: a new one onto a floor." : "Click: into the selected room. Drag: onto a floor.", EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(replacing ? "Click: a new one in its room. Shift+click: the selected piece becomes the model. Drag: onto a floor." : "Click: into the selected room. Drag: onto a floor.", EditorStyles.miniLabel);
             var list = Shown(shelf, category, search);
             if (list.Count == 0)
             {
@@ -354,7 +355,7 @@ namespace BasicBuilder.EditorTools
                     break;
                 case EventType.MouseUp when GUIUtility.hotControl == control:
                     GUIUtility.hotControl = 0;
-                    if (pic.Contains(e.mousePosition) && Click(t, Style, out var why) == "Placing") host.ShowNotification(new GUIContent(why), 2.5);
+                    if (pic.Contains(e.mousePosition) && Click(t, Style, out var why, e.shift) == "Placing") host.ShowNotification(new GUIContent(why), 2.5);
                     e.Use();
                     break;
                 case EventType.MouseMove when r.Contains(e.mousePosition):

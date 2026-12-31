@@ -317,7 +317,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 32 - panelHeight, 320, panelHeight);
+            panel = ContextToolbar.ToolPanel(view, 320, panelHeight);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Draw Walls, Floors and Railings", EditorStyles.boldLabel);
             CurrentMode = (Mode)GUILayout.Toolbar((int)CurrentMode, new[] { "Walls", "Floor", "Railing", "Room", "House", "Stairs" });
@@ -332,7 +332,7 @@ namespace BasicBuilder.EditorTools
                 HouseThickness = EditorGUILayout.FloatField(new GUIContent("Wall Thickness (m)", "Every wall's, inside and out."), HouseThickness);
                 var names = System.Array.ConvertAll(Library.Themes, d => d.name);
                 HouseTheme = EditorGUILayout.Popup(new GUIContent("Theme", "Materials, doors and windows."), Mathf.Clamp(HouseTheme, 0, names.Length - 1), names);
-                GUILayout.Label("Click its corners (they turn square); click the first one or press Enter to close it. Two corners and Enter: a rectangle. " +
+                GUILayout.Label("Click its corners (they turn square); click the first one or press Enter to close it. Two opposite corners and Enter: a rectangle. " +
                                 "Its front faces the camera. Drag the House's corners after to change it.", EditorStyles.wordWrappedMiniLabel);
                 PlanHousePreview.Panel();
             }
@@ -441,6 +441,12 @@ namespace BasicBuilder.EditorTools
         void FinishHouse()
         {
             var corners = new List<Vector3>(points);
+            // M10.9: two corners on one line (Snap puts them there easily) made a flat rectangle, refused as "four corners"
+            if (corners.Count == 2 && (Mathf.Abs(corners[0].x - corners[1].x) < 1f || Mathf.Abs(corners[0].z - corners[1].z) < 1f))
+            {
+                SceneView.lastActiveSceneView?.ShowNotification(new GUIContent("Two corners make a rectangle when they are opposite corners, 1 m apart or more both ways. Or click every corner."));
+                return;
+            }
             if (corners.Count == 2) corners = Square(corners[0], corners[1]).GetRange(0, 4);
             else
             {

@@ -71,6 +71,15 @@ namespace BasicBuilder.EditorTools
                     MaterialDrop.Pick(e.mousePosition, out var owner, out string field) ? $"{owner.name}: {ObjectNames.NicifyVariableName(field)}" : null;
                 view.Repaint();
             }
+            // M10.9: what a click paints, at the mouse (near a frame or the eaves it is the frame or the roof, not the wall)
+            if (e.type == EventType.Repaint && hover != null && Current != null && !panel.Contains(e.mousePosition))
+            {
+                Handles.BeginGUI();
+                var tip = new GUIContent(hover);
+                var size = EditorStyles.helpBox.CalcSize(tip);
+                GUI.Label(new Rect(e.mousePosition.x + 16f, e.mousePosition.y + 12f, size.x + 4f, size.y), tip, EditorStyles.helpBox);
+                Handles.EndGUI();
+            }
             // a 3.0 building: painted with the scope chosen; a stroke over several faces is one Undo step
             if (e.button == 0 && !e.alt && (e.type == EventType.MouseDown || e.type == EventType.MouseDrag && stroke >= 0) && !panel.Contains(e.mousePosition) && PlanHit(e.mousePosition, out var hit))
             {
@@ -161,7 +170,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 32 - 118, 300, 118);
+            panel = ContextToolbar.ToolPanel(view, 300, 118);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Paint Materials", EditorStyles.boldLabel);
             using (new EditorGUILayout.HorizontalScope())

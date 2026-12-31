@@ -224,7 +224,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 272, 300, 240);
+            panel = ContextToolbar.ToolPanel(view, 300, 240);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Place Openings", EditorStyles.boldLabel);
             Style = (OpeningStyle)EditorGUILayout.ObjectField(new GUIContent("Style", "A saved window or door (Tools > Basic Builder > Styles). Overrides the settings below."), Style, typeof(OpeningStyle), false);

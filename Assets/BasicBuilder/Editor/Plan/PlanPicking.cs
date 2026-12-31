@@ -349,9 +349,22 @@ namespace BasicBuilder.EditorTools
             }
 
             float zone = Mathf.Max(0.25f, w.thickness * 0.75f);
-            if (along < zone) { r.kind = DragKind.Corner; r.corner = r.edge; }
-            else if (along > length - zone) { r.kind = DragKind.Corner; r.corner = (r.edge + 1) % w.corners.Count; }
+            // M10.9: a corner in the middle of a straight run (where an inside wall joins a house's outer wall) is the wall's,
+            // not a corner to pick: a click there selected a thin corner line, not the wall
+            if (along < zone && Bends(w, r.edge)) { r.kind = DragKind.Corner; r.corner = r.edge; }
+            else if (along > length - zone && Bends(w, (r.edge + 1) % w.corners.Count)) { r.kind = DragKind.Corner; r.corner = (r.edge + 1) % w.corners.Count; }
             return r;
+        }
+
+        // whether the wall turns at a corner (an open wall's ends always count)
+        static bool Bends(PlanWall w, int c)
+        {
+            int n = w.corners.Count;
+            if (!w.closed && (c == 0 || c == n - 1)) return true;
+            Vector2 a = w.corners[(c + n - 1) % n].position, b = w.corners[c].position, d = w.corners[(c + 1) % n].position;
+            Vector2 u = b - a, v = d - b;
+            if (u.sqrMagnitude < 1e-8f || v.sqrMagnitude < 1e-8f) return true;
+            return Mathf.Abs(u.x * v.y - u.y * v.x) > 1e-3f * u.magnitude * v.magnitude || Vector2.Dot(u, v) < 0f;
         }
 
         /// <summary>

@@ -90,8 +90,16 @@ namespace BasicBuilder.Tests
             Assert.AreEqual(1, f.model.style, "in the style chosen");
             var id = f.id;
             Assert.IsTrue(DirectEdit.SelectedPart(out _, out var sel) && sel == id, "the new piece selected");
+            // M10.9: a plain click with a piece selected adds one to its room; Shift+click replaces it
+            int had = d.Plan.furniture.Count;
             Undo.IncrementCurrentGroup();
-            Assert.AreEqual("Replaced", FurnitureCatalog.Click(FurnitureType.Armchair, 2, out _));
+            Assert.AreEqual("Added", FurnitureCatalog.Click(FurnitureType.Nightstand, 0, out _));
+            Assert.AreEqual(had + 1, d.Plan.furniture.Count);
+            Assert.AreEqual(FurnitureType.Chair, BuildingPlanOps.Furniture(d.Plan, id).model.type, "the selected piece kept");
+            Undo.PerformUndo();
+            DirectEdit.SelectId(d, id);
+            Undo.IncrementCurrentGroup();
+            Assert.AreEqual("Replaced", FurnitureCatalog.Click(FurnitureType.Armchair, 2, out _, replace: true));
             var g = BuildingPlanOps.Furniture(d.Plan, id);
             Assert.AreEqual(FurnitureType.Armchair, g.model.type);
             Assert.AreEqual(f.position, g.position, "its place kept");

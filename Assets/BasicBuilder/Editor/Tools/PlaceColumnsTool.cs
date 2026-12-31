@@ -75,7 +75,7 @@ namespace BasicBuilder.EditorTools
         void DrawPanel(SceneView view)
         {
             Handles.BeginGUI();
-            panel = new Rect(10, view.position.height - 150, 300, 118);
+            panel = ContextToolbar.ToolPanel(view, 300, 118);
             GUILayout.BeginArea(panel, EditorStyles.helpBox);
             GUILayout.Label("Place Columns", EditorStyles.boldLabel);
             template = (BuilderColumn)EditorGUILayout.ObjectField(new GUIContent("Template (optional)", "A column to copy: new columns take its section, size, profile and materials."), template, typeof(BuilderColumn), true);
