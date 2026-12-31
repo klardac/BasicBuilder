@@ -1,3 +1,4 @@
+using System.Linq;
 using UnityEditor;
 using UnityEditor.EditorTools;
 using UnityEngine;
@@ -90,6 +91,40 @@ namespace BasicBuilder.EditorTools
             Handles.EndGUI();
         }
 
+        static PartId picked; // the level the last pick stands on (M10.12)
+
+        /// <summary>
+        /// M10.12: the level a column clicked with <paramref name="active"/> on stands on, and where: the active level where one
+        /// of its floors is under the click, else the first level below with a floor there, else the lowest level (the ground).
+        /// Before, a click beside the building with an upper level active left the column hanging at that level's height.
+        /// </summary>
+        internal static PartId StandingLevel(BuildingData d, PartId active, Ray ray, out Vector3 at)
+        {
+            at = default;
+            var p = d.Plan; var t = d.transform;
+            int ai = p.levels.FindIndex(l => l.id == active);
+            if (ai < 0) return PartId.None;
+            float top = p.levels[ai].elevation;
+            var below = p.levels.Where(l => l.elevation <= top + 1e-4f).OrderByDescending(l => l.elevation).ToList();
+            PartId last = PartId.None;
+            foreach (var l in below)
+            {
+                var plane = new Plane(t.up, t.TransformPoint(new Vector3(0f, l.elevation, 0f)));
+                if (!plane.Raycast(ray, out float hit) || hit > 5000f) continue;
+                var w = ray.GetPoint(hit);
+                var local = t.InverseTransformPoint(w);
+                var q = new Vector2(local.x, local.z);
+                at = w; last = l.id;
+                foreach (var f in p.floors)
+                {
+                    if (f.level != l.id) continue;
+                    var o = PlanGeometry.FloorOutline(p, f);
+                    if (o.Count >= 3 && Shapes.PointInPolygon(q, o.ConvertAll(c => c.position))) return l.id;
+                }
+            }
+            return last;
+        }
+
         /// <summary>The clicked point on the active level's floor (or the ground), snapped in the level's space.</summary>
         static bool Pick(Ray ray, bool snap, out Vector3 p, out Transform parent)
         {
@@ -99,9 +134,14 @@ namespace BasicBuilder.EditorTools
             {
                 // M7.1: a 3.0 building's level, snapped in its plan
                 parent = t.frame;
-                var floor = new Plane(t.frame != null ? t.frame.up : Vector3.up, new Vector3(0f, t.floorY, 0f));
-                if (!floor.Raycast(ray, out float hit) || hit > 5000f) return false;
-                p = ray.GetPoint(hit);
+                picked = t.level;
+                if (t.data != null) { picked = StandingLevel(t.data, t.level, ray, out p); if (picked.IsNone) return false; }
+                else
+                {
+                    var floor = new Plane(t.frame != null ? t.frame.up : Vector3.up, new Vector3(0f, t.floorY, 0f));
+                    if (!floor.Raycast(ray, out float hit) || hit > 5000f) return false;
+                    p = ray.GetPoint(hit);
+                }
                 if (!snap) return true;
                 float step = BuilderSettings.instance.SafeGrid;
                 var l = t.ToLocal(p);
@@ -133,7 +173,7 @@ namespace BasicBuilder.EditorTools
                 PlanDraw.Write(t, "Place Column", world, (q, d, level) =>
                 {
                     var l = d.transform.InverseTransformPoint(world);
-                    return BuildingPlanOps.AddColumn(q, level, new Vector2(l.x, l.z), JsonUtility.FromJson<PlanColumn>(JsonUtility.ToJson(copy)));
+                    return BuildingPlanOps.AddColumn(q, picked.IsNone ? level : picked, new Vector2(l.x, l.z), JsonUtility.FromJson<PlanColumn>(JsonUtility.ToJson(copy)));
                 });
                 return;
             }

@@ -40,6 +40,7 @@ namespace BasicBuilder.EditorTools
         readonly List<int> roofs = new List<int>(1); // sloped roofs that follow it: they must keep their square corners
         readonly List<int> scratch = new List<int>(8);
         bool startFits;
+        readonly List<int> clear = new List<int>(4); // M10.12: openings on the wall dragged that were where they may be at the start
         readonly Vector2[] partStart; // a part moved whole: where its point(s) were
 
         // the point(s) of a part moved whole: a roof part's middle, stairs' foot, a railing's own corners
@@ -162,6 +163,8 @@ namespace BasicBuilder.EditorTools
                 if (PlanGeometry.Follows(preview, preview.roofs[i], w.id) && PlanGeometry.RoofFits(preview, i)) roofs.Add(i);
             // a plan that came in broken (an older scene) is not held to the rules it already breaks
             startFits = BuildingPlanOps.Fits(preview, target.wall, wallHeight) && FollowersFit();
+            if (target.kind == DragKind.Edge || target.kind == DragKind.Corner)
+                for (int q = 0; q < openings.Length; q++) if (openings[q].wall == w.id && Placed(preview, q)) clear.Add(q);
         }
 
         bool FollowersFit()
@@ -221,6 +224,8 @@ namespace BasicBuilder.EditorTools
                 // over another opening or the end of a wall joining here: stays at the last place it fitted (M3.2)
                 else if ((Clash = PlanOpeningRules.Clash(preview, o, target.opening)) != null) { ok = false; scratch.Add(target.opening); }
             }
+            // M10.12: an opening that was clear of its edge's corners and joints stays so (slid along its edge, else the drag stops)
+            foreach (int q in clear) if (Slanted(q) && !Placed(preview, q)) { ok = false; scratch.Add(q); }
             if (bad != null) bad.AddRange(scratch);
             return ok || !startFits && target.opening < 0;
         }
@@ -310,9 +315,11 @@ namespace BasicBuilder.EditorTools
                     int b = (target.edge + 1) % n;
                     BuildingPlanOps.MoveCornerAt(preview, target.wall, target.edge, corners[target.edge].position + axis * v.x);
                     BuildingPlanOps.MoveCornerAt(preview, target.wall, b, corners[b].position + axis * v.x);
+                    Slide();
                     break;
                 case DragKind.Corner:
                     BuildingPlanOps.MoveCornerAt(preview, target.wall, target.corner, corners[target.corner].position + v);
+                    Slide();
                     break;
                 default:
                     var o = openings[target.opening];
@@ -330,6 +337,74 @@ namespace BasicBuilder.EditorTools
         }
 
         static void Move(List<PlanCorner> cs, int i, Vector2 to) { var c = cs[i]; c.position = to; cs[i] = c; }
+
+        /// <summary>
+        /// M10.12: a corner moved keeps the openings of its edges where they were, at the nearest place on the moved edge
+        /// (<see cref="BuildingPlanOps.MoveCornerAt"/>). On an edge the drag slants that place can be in a corner or where an inside
+        /// wall joins (the video's front door: 5 cm from a sharp inner corner, buried in it): each such opening slides along its
+        /// own edge to the nearest place it may be, in 5 cm steps (only on an edge the drag turned).
+        /// </summary>
+        void Slide()
+        {
+            foreach (int q in clear)
+            {
+                if (!Slanted(q) || Placed(preview, q)) continue;
+                var o = preview.openings[q];
+                var w = preview.walls[target.wall];
+                int e = BuildingPlanOps.EdgeStart(w, o.edge);
+                if (e < 0) continue;
+                float lo = o.width * 0.5f + PlanOpeningRules.Margin, hi = BuildingPlanOps.EdgeLength(w, e) - lo, from = o.along;
+                for (int k = 1; k * 0.05f <= hi - lo + 0.05f; k++)
+                {
+                    bool found = false;
+                    foreach (float along in new[] { from - k * 0.05f, from + k * 0.05f })
+                    {
+                        if (along < lo - 1e-4f || along > hi + 1e-4f) continue;
+                        o.along = along; preview.openings[q] = o;
+                        if (Placed(preview, q)) { found = true; break; }
+                    }
+                    if (found) break;
+                    o.along = from; preview.openings[q] = o;
+                }
+            }
+        }
+
+        // whether opening q's edge turned in the drag (an edge only made longer or shorter stops the drag at its openings, M3.2)
+        bool Slanted(int q)
+        {
+            var w = preview.walls[target.wall];
+            int e = BuildingPlanOps.EdgeStart(w, openings[q].edge);
+            if (e < 0) return false;
+            int f = (e + 1) % corners.Length;
+            return Vector2.Angle(corners[f].position - corners[e].position, w.corners[f].position - w.corners[e].position) > 0.5f;
+        }
+
+        /// <summary>
+        /// Whether opening <paramref name="q"/> is where it may be (<see cref="PlanOpeningRules.Clash"/>), and clear of a corner
+        /// sharper than square at its edge's ends by what more of it the joining wall covers there than at a square corner.
+        /// </summary>
+        static bool Placed(BuildingPlan p, int q)
+        {
+            var o = p.openings[q];
+            if (PlanOpeningRules.Clash(p, o, q) != null) return false;
+            var w = BuildingPlanOps.Wall(p, o.wall);
+            int e = w == null ? -1 : BuildingPlanOps.EdgeStart(w, o.edge);
+            if (e < 0) return false;
+            float len = BuildingPlanOps.EdgeLength(w, e);
+            return o.along - o.width * 0.5f >= PlanOpeningRules.Margin + Sharp(w, e) - 1e-4f
+                && o.along + o.width * 0.5f <= len - PlanOpeningRules.Margin - Sharp(w, (e + 1) % w.corners.Count) + 1e-4f;
+        }
+
+        // at a corner of angle θ the faces meet (thickness / 2)·cot(θ / 2) from it: this much more than at a square one
+        static float Sharp(PlanWall w, int c)
+        {
+            int n = w.corners.Count;
+            if (n < 3 || !w.closed && (c == 0 || c == n - 1)) return 0f;
+            Vector2 at = w.corners[c].position, a = w.corners[(c - 1 + n) % n].position - at, b = w.corners[(c + 1) % n].position - at;
+            if (a.sqrMagnitude < 1e-8f || b.sqrMagnitude < 1e-8f) return 0f;
+            float half = Mathf.Max(Vector2.Angle(a, b) * Mathf.Deg2Rad * 0.5f, 0.05f);
+            return Mathf.Max(0f, w.thickness * 0.5f / Mathf.Tan(half) - w.thickness * 0.5f);
+        }
 
         /// <summary>Shows the preview now.</summary>
         public void Show()
